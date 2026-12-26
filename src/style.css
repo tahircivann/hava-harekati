@@ -816,6 +816,15 @@ select {
   }
 }
 
+/* Room for the flap gauge next to the hull. */
+@media (max-width: 1150px) {
+  .panel.middle > span:first-child {
+    display: none;
+  }
+  .hull {
+    width: 130px;
+  }
+}
 @media (max-width: 900px) {
   .corner,
   .side {
