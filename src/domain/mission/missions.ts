@@ -366,9 +366,36 @@ const DOGFIGHTS: readonly MissionDefinition[] = [
   createDogfight('warsaw', 'dogfight-warsaw', 'the Vistula'),
 ];
 
+const createTeamBattle = (map: MapId, id: string, place: string): MissionDefinition => ({
+  id,
+  title: 'Team battle',
+  briefing: `Gold against Blue over ${place}. The first team to score ten kills wins, and you cannot hurt your own team. Computer pilots make the teams equal. Rearm low over the runway.`,
+  map,
+  timeOfDay: 'noon',
+  mode: 'teams',
+  spares: null,
+  raiderSites: [],
+  garrison: [],
+  objectives: [{ kind: 'duel', label: 'First team to ten kills wins', kills: 10 }],
+  rivals: [
+    { callsign: 'Poyraz', model: 'kestrel', skill: 'regular' },
+    { callsign: 'Lodos', model: 'swift', skill: 'regular' },
+    { callsign: 'Karayel', model: 'heron', skill: 'regular' },
+    { callsign: 'Meltem', model: 'kestrel', skill: 'rookie' },
+  ],
+});
+
+export const TEAM_BATTLE = createTeamBattle('bay', 'teams', 'the bay');
+
+const TEAM_BATTLES: readonly MissionDefinition[] = [
+  TEAM_BATTLE,
+  createTeamBattle('istanbul', 'teams-istanbul', 'the Bosphorus'),
+  createTeamBattle('warsaw', 'teams-warsaw', 'the Vistula'),
+];
+
 export const DEMO_ID = 'demo';
 
-export const ALL_MISSIONS: readonly MissionDefinition[] = [...CAMPAIGN, ...CITY_MISSIONS, ...DOGFIGHTS];
+export const ALL_MISSIONS: readonly MissionDefinition[] = [...CAMPAIGN, ...CITY_MISSIONS, ...DOGFIGHTS, ...TEAM_BATTLES];
 
 export const missionsOn = (map: MapId): MissionDefinition[] => ALL_MISSIONS.filter((mission) => mission.map === map);
 

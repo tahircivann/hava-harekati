@@ -86,9 +86,8 @@ export class WorldManager {
     return FlightController.launch({ ...position, y: this.runway.y + 38 }, yaw, 72, 0.12);
   }
 
-  /** Evenly spaced around the middle of the map, facing inwards. */
-  arenaLaunch(slot: number, slots: number): FlightState {
-    const angle = (slot / Math.max(1, slots)) * Math.PI * 2;
+  /** On a circle around the middle of the map, facing inwards. */
+  arenaLaunch(angle: number): FlightState {
     const position = vec3(Math.sin(angle) * 1300, 420, Math.cos(angle) * 1300);
     return FlightController.launch(position, angle, 90);
   }

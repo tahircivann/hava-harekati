@@ -4,7 +4,7 @@ import type { GameEvent } from '../../domain/shared/events';
 import { clamp } from '../../domain/shared/math';
 import type { Runway, WorldMap } from '../../domain/world/maps/WorldMap';
 import { h, setText } from '../dom';
-import { liveryOf } from '../liveries';
+import { liveryOf, TEAM_COLOURS, TEAM_NAMES } from '../liveries';
 import { MarkerLayer, type Steering, type ViewProjection } from './MarkerLayer';
 import { Radar } from './Radar';
 
@@ -180,7 +180,7 @@ export class GameHUD {
           if (event.id === ownId) this.say('Repaired and rearmed', true);
           break;
         case 'missionEnded':
-          if (frame.mission.kind === 'duel') this.say('The dogfight is over', true);
+          if (frame.mission.kind === 'duel') this.say(frame.mission.teams.length > 0 ? 'The battle is over' : 'The dogfight is over', true);
           else this.say(event.outcome === 'completed' ? 'Mission complete' : 'Mission failed', event.outcome === 'completed');
           break;
         default:
@@ -221,7 +221,7 @@ export class GameHUD {
 
   private updateMission(mission: MissionStatus): void {
     const versus = mission.kind === 'duel';
-    setText(this.step, versus ? 'Dogfight' : `Objective ${mission.objective + 1} of ${mission.objectiveCount}`);
+    setText(this.step, versus ? (mission.teams.length > 0 ? 'Team battle' : 'Dogfight') : `Objective ${mission.objective + 1} of ${mission.objectiveCount}`);
     if (this.objective.textContent !== mission.label) {
       setText(this.objective, mission.label);
       const banner = this.objective.parentElement;
@@ -233,14 +233,20 @@ export class GameHUD {
     setText(this.note, mission.note);
     setText(this.spares, mission.spares === null ? '' : `${mission.spares} spare aircraft`);
 
-    const text = mission.pilots.length > 1 ? JSON.stringify(mission.pilots.map((p) => [p.id, p.kills])) : '';
+    const text = mission.pilots.length > 1 ? JSON.stringify([mission.teams, mission.pilots.map((p) => [p.id, p.kills])]) : '';
     if (text !== this.scoreText) {
       this.scoreText = text;
       const ranked = text ? [...mission.pilots].sort((a, b) => b.kills - a.kills) : [];
+      const row = (name: string, kills: number, livery: string, className = ''): HTMLElement =>
+        h('li', { className, style: `--livery:${livery}` }, h('span', {}, name), h('b', {}, String(kills)));
+      const rowsOf = (pilots: typeof ranked): HTMLElement[] =>
+        pilots.map((p) => row(p.callsign, p.kills, liveryOf(p.id, mission.pilots)));
       this.scores.replaceChildren(
-        ...ranked.map((p) =>
-          h('li', { style: `--livery:${liveryOf(p.id, mission.pilots)}` }, h('span', {}, p.callsign), h('b', {}, String(p.kills))),
-        ),
+        ...mission.teams.flatMap(({ team, kills }) => [
+          row(TEAM_NAMES[team], kills, TEAM_COLOURS[team], 'team'),
+          ...rowsOf(ranked.filter((p) => p.team === team)),
+        ]),
+        ...rowsOf(ranked.filter((p) => p.team === null)),
       );
     }
   }

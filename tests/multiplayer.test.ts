@@ -8,7 +8,7 @@ import type { GuestNetwork, HostNetwork } from '../src/application/network';
 import { decodeGuestMessage, encode, packInput, PROTOCOL_VERSION, unpackInput } from '../src/application/protocol';
 import type { PlayerModel } from '../src/domain/aircraft/AircraftSpec';
 import { NEUTRAL_INPUT, type ControlInput } from '../src/domain/flight/ControlInput';
-import { CAMPAIGN, campaignIndex, DOGFIGHT, findMission } from '../src/domain/mission/missions';
+import { CAMPAIGN, campaignIndex, DOGFIGHT, findMission, TEAM_BATTLE } from '../src/domain/mission/missions';
 import type { GameEvent } from '../src/domain/shared/events';
 import { distance } from '../src/domain/shared/math';
 import { createRandom } from '../src/domain/shared/random';
@@ -176,6 +176,23 @@ describe('rooms', () => {
     expect(early.joined.session?.definition.timeOfDay).toBe(CAMPAIGN[1]!.timeOfDay);
   });
 
+  it('puts friends on the smaller team and lets them change sides', () => {
+    const internet = new FakeInternet(0.02, 0);
+    const room = openHostRoom(internet);
+    const guests = ['a', 'b', 'c'].map((id) => joinAs(internet, id));
+    internet.pass(1);
+    internet.pass(1);
+    expect(room.pilots.map((p) => p.team)).toEqual(['gold', 'blue', 'gold', 'blue']);
+    room.changeTeam('blue');
+    guests[0]!.room.changeTeam('gold');
+    internet.pass(1);
+    expect(room.pilots.map((p) => p.team)).toEqual(['blue', 'gold', 'gold', 'blue']);
+    expect(decodeGuestMessage('{"type":"changeTeam","team":"raiders"}')).toBeNull();
+    const session = room.start(TEAM_BATTLE);
+    session.advance(TICK, NEUTRAL_INPUT);
+    expect(session.frame().aircraft.map((a) => a.faction)).toEqual(['blue', 'gold', 'gold', 'blue']);
+  });
+
   it('takes everyone to the same city', () => {
     const internet = new FakeInternet(0.02, 0);
     const room = openHostRoom(internet);
@@ -280,6 +297,15 @@ describe('flying together over a slow connection', () => {
     expect(ownShots).toBeLessThan(seconds * 14 + 2);
     expect(guest.frame().own!.ammo).toBeLessThan(540);
     expect(guestEvents.some((e) => e.type === 'bombExploded')).toBe(true);
+  });
+
+  it('shows a guest the teams and their score', () => {
+    const { guest } = fly(2, () => NEUTRAL_INPUT, TEAM_BATTLE);
+    const { aircraft, own, mission } = guest.frame();
+    expect(own!.aircraft.faction).toBe('blue');
+    expect(aircraft.filter((a) => a.faction === 'gold')).toHaveLength(2);
+    expect(aircraft.filter((a) => a.faction === 'blue')).toHaveLength(2);
+    expect(mission.teams).toEqual([{ team: 'gold', kills: 0 }, { team: 'blue', kills: 0 }]);
   });
 
   it('puts friends on different sides in a dogfight', () => {

@@ -5,11 +5,11 @@ import type { TimeOfDay } from '../domain/mission/MissionDefinition';
 import type { MissionStatus } from '../domain/mission/MissionManager';
 import type { Aircraft, Loadout } from '../domain/aircraft/Aircraft';
 import type { GameEvent } from '../domain/shared/events';
-import type { Faction } from '../domain/shared/Faction';
+import { isTeam, type Faction, type Team } from '../domain/shared/Faction';
 import type { Pilot } from './GameSimulation';
 
 /** Raise whenever messages or game rules change, so old and new builds do not meet in one room. */
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 export interface AircraftState {
   readonly id: string;
@@ -55,6 +55,8 @@ export type GuestMessage =
   | { readonly type: 'hello'; readonly version: number; readonly callsign: string; readonly model: PlayerModel }
   /** Another aircraft for the next mission. */
   | { readonly type: 'choose'; readonly model: PlayerModel }
+  /** The other side in the next team battle. */
+  | { readonly type: 'changeTeam'; readonly team: Team }
   /** `inputs` are consecutive; the last one has the sequence number `sequence`. */
   | { readonly type: 'input'; readonly sequence: number; readonly inputs: readonly PackedInput[] };
 
@@ -138,6 +140,7 @@ export const decodeGuestMessage = (text: string): GuestMessage | null => {
     return { type: 'hello', version: Number(version), callsign: cleanCallsign(callsign), model: toPlayerModel(model) };
   }
   if (raw?.type === 'choose') return { type: 'choose', model: toPlayerModel(raw.model) };
+  if (raw?.type === 'changeTeam') return isTeam(raw.team) ? { type: 'changeTeam', team: raw.team } : null;
   if (raw?.type === 'input' && Number.isSafeInteger(raw.sequence) && Array.isArray(raw.inputs)) {
     const inputs = raw.inputs
       .slice(-MAX_INPUTS)

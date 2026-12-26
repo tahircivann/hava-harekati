@@ -552,6 +552,20 @@ select {
   background: rgb(9 38 47 / 0.6);
   font-weight: 600;
 }
+.scores .team {
+  font-size: 22px;
+  background: rgb(9 38 47 / 0.8);
+}
+.scores .team:not(:first-child) {
+  margin-top: 8px;
+}
+.scores li.team span::after {
+  content: ' team';
+}
+.result {
+  font-size: 24px;
+  font-weight: 700;
+}
 .feed {
   text-align: right;
   font-size: 16px;
@@ -926,6 +940,15 @@ select {
     .alert {
       bottom: 310px;
     }
+  }
+}
+/* The buttons need the room below: only the score of the teams stays. */
+@media (max-width: 560px), (max-height: 520px) {
+  .scores:has(.team) li:not(.team) {
+    display: none;
+  }
+  .scores .team:not(:first-child) {
+    margin-top: 0;
   }
 }
 @media (max-width: 560px), (max-height: 620px) {

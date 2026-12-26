@@ -1,6 +1,10 @@
+import type { Team } from '../shared/Faction';
+
 export interface PilotRecord {
   readonly id: string;
   readonly callsign: string;
+  /** Null unless this is a team battle. */
+  readonly team: Team | null;
   readonly kills: number;
   readonly structures: number;
   readonly losses: number;
@@ -36,10 +40,11 @@ export class PilotRoster {
     return this.records.has(id);
   }
 
-  enlist(id: string, callsign: string): void {
+  enlist(id: string, callsign: string, team: Team | null = null): void {
     this.records.set(id, {
       id,
       callsign,
+      team,
       kills: 0,
       structures: 0,
       losses: 0,
@@ -50,6 +55,10 @@ export class PilotRoster {
 
   discharge(id: string): void {
     this.records.delete(id);
+  }
+
+  teamOf(id: string): Team | null {
+    return this.records.get(id)?.team ?? null;
   }
 
   creditKill(id: string): void {

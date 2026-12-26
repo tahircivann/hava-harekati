@@ -3,7 +3,7 @@ import { GameSimulation, TICK } from '../src/application/GameSimulation';
 import type { Aircraft } from '../src/domain/aircraft/Aircraft';
 import { NEUTRAL_INPUT, type ControlInput } from '../src/domain/flight/ControlInput';
 import type { MissionDefinition } from '../src/domain/mission/MissionDefinition';
-import { ALL_MISSIONS, CAMPAIGN, DOGFIGHT, missionsOn, nextMission } from '../src/domain/mission/missions';
+import { ALL_MISSIONS, CAMPAIGN, DOGFIGHT, missionsOn, nextMission, TEAM_BATTLE } from '../src/domain/mission/missions';
 import { interceptPoint, predictBombImpact } from '../src/domain/shared/ballistics';
 import type { GameEvent } from '../src/domain/shared/events';
 import {
@@ -204,6 +204,92 @@ describe('dogfight alone', () => {
     const together = createSimulation(DOGFIGHT, 2);
     together.step(new Map());
     expect(idsOf(together)).toEqual(['p1', 'p2']);
+  });
+});
+
+describe('team battle', () => {
+  const BATTLES = ALL_MISSIONS.filter((mission) => mission.mode === 'teams');
+  const sidesOf = (simulation: GameSimulation) => {
+    const count = (team: string) => [...simulation.world.aircraft].filter((a) => a.faction === team).length;
+    return [count('gold'), count('blue')];
+  };
+  const join = (simulation: GameSimulation, id: string, team: 'gold' | 'blue') =>
+    simulation.addPilot({ id, callsign: id, model: 'kestrel', team });
+  const kill = (simulation: GameSimulation, by: string, id: string) =>
+    simulation.mission.observe({ type: 'aircraftDestroyed', id, by, position: vec3(0, 0, 0) });
+  const scoresOf = (simulation: GameSimulation) => simulation.mission.status().teams.map(({ kills }) => kills);
+
+  it.each(BATTLES.map((mission) => [mission.map, mission] as const))(
+    'over %s: two against two, everybody fights and nobody hurts the own team',
+    (_map, definition) => {
+      const simulation = createSimulation(definition);
+      simulation.step(new Map());
+      expect(sidesOf(simulation)).toEqual([2, 2]);
+      const teamOf = new Map(simulation.mission.roster.pilots.map((p) => [p.id, p.team]));
+      const events = run(simulation, 200, (id) => (id === 'p1' ? autopilot(simulation, id) : NEUTRAL_INPUT));
+      const kills = events.flatMap((e) => (e.type === 'aircraftDestroyed' && e.by !== null ? [e] : []));
+      expect(kills.length).toBeGreaterThan(2);
+      for (const { id, by } of kills) expect(teamOf.get(by!)).not.toBe(teamOf.get(id));
+      expect(scoresOf(simulation).reduce((a, b) => a + b, 0)).toBe(kills.length);
+      expect(events.filter((e) => e.type === 'aircraftDestroyed' && e.by === null && e.id !== 'p1')).toEqual([]);
+    },
+    30_000,
+  );
+
+  it('starts each team on its own side, clear of the ground on every map', () => {
+    for (const definition of BATTLES) {
+      const simulation = createSimulation(definition, 4);
+      simulation.step(new Map());
+      const { aircraft, terrain } = simulation.world;
+      expect(sidesOf(simulation)).toEqual([4, 4]);
+      const all = [...aircraft];
+      for (const a of all) {
+        for (let t = 0; t <= 5; t++) {
+          const { x, y, z } = addScaled(a.position, a.velocity, t);
+          expect(y - terrain.skylineAt(x, z)).toBeGreaterThan(60);
+        }
+        for (const b of all) {
+          if (a !== b) expect(distance(a.position, b.position)).toBeGreaterThan(a.faction === b.faction ? 150 : 1500);
+        }
+      }
+    }
+  });
+
+  it('keeps the teams equal while friends come and go, and keeps the score', () => {
+    const simulation = createSimulation(TEAM_BATTLE);
+    simulation.step(new Map());
+    join(simulation, 'p2', 'blue');
+    expect(sidesOf(simulation)).toEqual([2, 2]);
+    kill(simulation, 'p2', 'p1');
+    join(simulation, 'p3', 'blue');
+    join(simulation, 'p4', 'blue');
+    expect(sidesOf(simulation)).toEqual([3, 3]);
+    simulation.removePilot('p2');
+    expect(sidesOf(simulation)).toEqual([2, 2]);
+    expect(scoresOf(simulation)).toEqual([0, 1]);
+    simulation.removePilot('p3');
+    simulation.removePilot('p4');
+    expect(sidesOf(simulation)).toEqual([2, 2]);
+    const { pilots } = simulation.mission.roster;
+    expect(new Set(pilots.map((p) => p.callsign)).size).toBe(4);
+  });
+
+  it('ends at the kill limit of the team, with one winner', () => {
+    const simulation = createSimulation(TEAM_BATTLE);
+    join(simulation, 'p2', 'blue');
+    join(simulation, 'p3', 'gold');
+    simulation.step(new Map());
+    for (let i = 0; i < 9; i++) {
+      kill(simulation, i % 2 ? 'p1' : 'p3', 'p2');
+      kill(simulation, 'p2', 'p1');
+    }
+    simulation.step(new Map());
+    expect(simulation.mission.status().phase).toBe('active');
+    kill(simulation, 'p2', 'p1');
+    kill(simulation, 'p1', 'p2');
+    simulation.step(new Map());
+    expect(simulation.mission.status().phase).toBe('completed');
+    expect(scoresOf(simulation)).toEqual([9, 10]);
   });
 });
 

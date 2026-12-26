@@ -65,6 +65,14 @@ The rudder adds a sideways swing. While Q or E is held, `InputController.follow`
 
 A mission with `mode: 'versus'` makes every pilot a faction of their own. `rivals` lists AI pilots for somebody who starts alone. They are on the `PilotRoster` like players, so they have a name, a score and new aircraft. Every friend who joins takes the place of one of them.
 
+## Team battle
+
+With `mode: 'teams'` the faction of a pilot is their team, `gold` or `blue`. Everything that asks for friend or foe therefore works without knowing about teams.
+
+- Players choose a side in the lobby (`changeTeam`). `HostRoom` puts everybody who joins on the smaller side.
+- `GameSimulation.balanceTeams` runs at the start and whenever somebody joins or leaves. AI pilots from `rivals` fill both teams to two aircraft, or to the size of the larger group of players. So friends can also fly together against the computer.
+- `MissionManager` counts the score of a team apart from its pilots, so it stays when a pilot leaves.
+
 ## Multiplayer
 
 - The host's browser runs the only real simulation and sends its state 20 times per second.

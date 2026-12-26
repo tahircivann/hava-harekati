@@ -10,6 +10,7 @@ import { NO_NAME } from '../application/protocol';
 import type { CollisionWorld } from '../domain/combat/CollisionWorld';
 import type { MissionDefinition } from '../domain/mission/MissionDefinition';
 import { campaignIndex, createDemo, DEMO_ID } from '../domain/mission/missions';
+import type { Team } from '../domain/shared/Faction';
 import type { Vec3 } from '../domain/shared/math';
 import { WORLD_MAPS } from '../domain/world/maps';
 import type { MapId } from '../domain/world/maps/WorldMap';
@@ -180,12 +181,12 @@ export class App implements MenuActions {
         let pilots: Parameters<GuestRoom['onRosterChanged']>[0] = [];
         room.onRosterChanged = (current) => {
           pilots = current;
-          if (!this.flying) this.menu.showLobby({ ...lobby, pilots });
+          if (!this.flying) this.menu.showLobby({ ...lobby, pilotId: room.pilotId, pilots });
         };
         room.onMissionStarted = (session) => this.fly(session);
         room.onReturnToLobby = () => {
           this.land();
-          this.menu.showLobby({ ...lobby, pilots });
+          this.menu.showLobby({ ...lobby, pilotId: room.pilotId, pilots });
         };
         room.onClosed = (reason) => {
           this.company = SOLO;
@@ -229,6 +230,10 @@ export class App implements MenuActions {
     // The new aircraft flies past behind the menu.
     if (!this.flying) this.replaceSession(this.createDemo());
     if (this.company.role !== 'solo') this.company.room.chooseAircraft(this.settings.aircraft);
+  }
+
+  changeTeam(team: Team): void {
+    if (this.company.role !== 'solo') this.company.room.changeTeam(team);
   }
 
   skyChanged(): void {
@@ -352,7 +357,7 @@ export class App implements MenuActions {
     const link = new URL(location.href);
     link.search = `?join=${code}`;
     link.hash = '';
-    this.menu.showLobby({ code, inviteLink: link.href, pilots, isHost: true });
+    this.menu.showLobby({ code, inviteLink: link.href, pilots, isHost: true, pilotId: HOST_ID });
   }
 
   private readonly project = (point: Vec3): ScreenPoint => {

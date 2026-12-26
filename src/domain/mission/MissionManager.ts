@@ -2,13 +2,18 @@ import { Aircraft } from '../aircraft/Aircraft';
 import type { EnemyAI } from '../enemy/EnemyAI';
 import { FlightController } from '../flight/FlightController';
 import type { EmitEvent, GameEvent } from '../shared/events';
-import { GUARD, RAIDERS } from '../shared/Faction';
+import { RAIDERS, TEAMS, type Team } from '../shared/Faction';
 import { addScaled, headingOf, subtract, vec3, type Vec3 } from '../shared/math';
 import type { WorldManager } from '../world/WorldManager';
 import type { MissionDefinition, Objective, SquadronOrder } from './MissionDefinition';
 import { PilotRoster, type PilotRecord } from './PilotRoster';
 
 export type MissionPhase = 'active' | 'completed' | 'failed';
+
+export interface TeamScore {
+  readonly team: Team;
+  readonly kills: number;
+}
 
 export interface MissionStatus {
   readonly phase: MissionPhase;
@@ -23,6 +28,8 @@ export interface MissionStatus {
   readonly spares: number | null;
   readonly elapsed: number;
   readonly pilots: readonly PilotRecord[];
+  /** Score of both teams. Empty unless this is a team battle. */
+  readonly teams: readonly TeamScore[];
   /** Places the current objective wants pilots to go to. */
   readonly markers: readonly Vec3[];
 }
@@ -35,6 +42,8 @@ const EARLY_WAVE = 4;
 /** Runs one mission: places the opposition, tracks objectives and decides when it is won or lost. */
 export class MissionManager {
   readonly roster: PilotRoster;
+  /** Kept apart from the pilots' records: a team keeps the kills of a pilot who leaves. */
+  private readonly teamKills = new Map<Team, number>();
   private phase: MissionPhase = 'active';
   private objectiveIndex = -1;
   private elapsed = 0;
@@ -55,6 +64,7 @@ export class MissionManager {
     private readonly emit: EmitEvent,
   ) {
     this.roster = new PilotRoster(definition.spares);
+    if (definition.mode === 'teams') for (const team of TEAMS) this.teamKills.set(team, 0);
   }
 
   /** Call once, after the first pilots have been enlisted: the opposition scales with them. */
@@ -67,10 +77,19 @@ export class MissionManager {
     if (this.phase !== 'active') return;
     if (event.type === 'aircraftDestroyed') {
       this.roster.reportLoss(event.id);
-      if (event.by !== null && event.by !== event.id) this.roster.creditKill(event.by);
+      if (event.by !== null && event.by !== event.id) this.creditKill(event.by);
     } else if (event.type === 'structureDestroyed' && event.by !== null) {
       this.roster.creditStructure(event.by);
     }
+  }
+
+  private creditKill(by: string): void {
+    this.roster.creditKill(by);
+    const team = this.roster.teamOf(by);
+    const objective = this.current;
+    // The first team at the limit has won, even if the other gets there in the same moment.
+    if (!team || (objective && this.isAchieved(objective))) return;
+    this.teamKills.set(team, (this.teamKills.get(team) ?? 0) + 1);
   }
 
   step(dt: number): void {
@@ -100,6 +119,7 @@ export class MissionManager {
       spares: this.roster.spares,
       elapsed: this.elapsed,
       pilots: this.roster.pilots,
+      teams: [...this.teamKills].map(([team, kills]) => ({ team, kills })),
       markers: objective && this.phase === 'active' ? this.markersFor(objective) : [],
     };
   }
@@ -176,7 +196,8 @@ export class MissionManager {
       case 'returnToBase':
         return { done: this.home.size, total: Math.max(1, this.roster.size) };
       case 'duel': {
-        const best = Math.max(0, ...this.roster.pilots.map((p) => p.kills));
+        const scores = this.teamKills.size > 0 ? [...this.teamKills.values()] : this.roster.pilots.map((p) => p.kills);
+        const best = Math.max(0, ...scores);
         return { done: best, total: objective.kills };
       }
     }
@@ -260,8 +281,4 @@ export class MissionManager {
     return count;
   }
 }
-
-/** Side a pilot flies for in this mission. */
-export const factionForPilot = (definition: MissionDefinition, pilotId: string): string =>
-  definition.mode === 'versus' ? pilotId : GUARD;
 

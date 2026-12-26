@@ -24,7 +24,7 @@ export interface SquadronOrder {
   readonly faction?: Faction;
 }
 
-/** AI pilot who takes part in a dogfight like a player: with a name, a score and new aircraft. */
+/** AI pilot who takes part in a dogfight or team battle like a player: with a name, a score and new aircraft. */
 export interface Rival {
   readonly callsign: string;
   readonly model: PlayerModel;
@@ -69,14 +69,17 @@ export interface MissionDefinition {
   readonly briefing: string;
   readonly map: MapId;
   readonly timeOfDay: TimeOfDay;
-  /** 'coop': pilots share a side. 'versus': every pilot for themselves. */
-  readonly mode: 'coop' | 'versus';
+  /** 'coop': pilots share a side. 'versus': every pilot for themselves. 'teams': two teams. */
+  readonly mode: 'coop' | 'versus' | 'teams';
   /** Aircraft in reserve, shared by all pilots. Null means unlimited. */
   readonly spares: number | null;
   readonly raiderSites: readonly RaiderGroup[];
   /** Aircraft in the air from the start that are not an objective themselves. */
   readonly garrison: readonly SquadronOrder[];
   readonly objectives: readonly Objective[];
-  /** Opponents for a pilot who starts a dogfight alone. Friends who join later take their places. */
+  /**
+   * AI pilots. In a dogfight they are opponents for somebody who starts alone, and friends who join
+   * take their places. In a team battle as many of them fly as it takes to make the teams equal.
+   */
   readonly rivals?: readonly Rival[];
 }

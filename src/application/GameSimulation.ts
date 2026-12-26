@@ -8,10 +8,11 @@ import { EnemyAI } from '../domain/enemy/EnemyAI';
 import { TurretAI } from '../domain/enemy/TurretAI';
 import { NEUTRAL_INPUT, type ControlInput } from '../domain/flight/ControlInput';
 import type { FlightState } from '../domain/flight/FlightController';
-import type { MissionDefinition } from '../domain/mission/MissionDefinition';
-import { factionForPilot, MissionManager } from '../domain/mission/MissionManager';
+import type { MissionDefinition, Rival } from '../domain/mission/MissionDefinition';
+import { MissionManager } from '../domain/mission/MissionManager';
 import { placeStructures } from '../domain/mission/placeStructures';
 import type { GameEvent } from '../domain/shared/events';
+import { GUARD, TEAMS, type Faction, type Team } from '../domain/shared/Faction';
 import { vec3 } from '../domain/shared/math';
 import { createRandom } from '../domain/shared/random';
 import { keepInAirspace } from '../domain/world/airspace';
@@ -22,7 +23,11 @@ export const TICK_RATE = 60;
 export const TICK = 1 / TICK_RATE;
 
 const SERVICE_PER_SECOND = 0.4;
-const ARENA_SLOTS = 4;
+const LAUNCH_SLOTS = 4;
+/** Computer pilots fill a team up to this size, or to the size of the other team if that has more players. */
+export const TEAM_SIZE = 2;
+/** Radians between the places where a team appears, on its own side of the map. */
+const TEAM_SPREAD = 0.2;
 /** Where AI pilots look for a fight: around the middle of the map. */
 const ARENA_ROUTE = [vec3(0, 420, -500), vec3(500, 420, 0), vec3(0, 420, 500), vec3(-500, 420, 0)];
 
@@ -30,6 +35,8 @@ export interface Pilot {
   readonly id: string;
   readonly callsign: string;
   readonly model: PlayerModel;
+  /** Side in team battles, gold if left out. */
+  readonly team?: Team | undefined;
   /** Flies from another machine. */
   readonly remote?: boolean;
 }
@@ -51,7 +58,7 @@ export class GameSimulation {
   private readonly servicing = new Map<string, number>();
   private readonly remotePilots = new Set<string>();
   private pending: GameEvent[] = [];
-  private launches = 0;
+  private readonly launches = new Map<Faction, number>();
   private started = false;
   private ticks = 0;
 
@@ -87,30 +94,64 @@ export class GameSimulation {
   }
 
   addPilot(pilot: Pilot): void {
+    const { mode } = this.mission.definition;
     // Friends take the places of AI pilots.
-    const rival = this.mission.roster.pilots.find(({ id }) => this.ai.controls(id));
-    if (rival) this.removePilot(rival.id);
-    const faction = factionForPilot(this.mission.definition, pilot.id);
+    const rival = mode === 'versus' && this.mission.roster.pilots.find(({ id }) => this.ai.controls(id));
+    if (rival) this.discharge(rival.id);
     if (pilot.remote) this.remotePilots.add(pilot.id);
-    this.mission.roster.enlist(pilot.id, pilot.callsign);
-    const { id, callsign, model } = pilot;
-    this.world.addAircraft(new Aircraft({ id, callsign, faction, model }, this.launchState()));
+    this.enlist(pilot, mode === 'teams' ? (pilot.team ?? 'gold') : null);
     this.pending.push({ type: 'playerLaunched', id: pilot.id });
+    if (this.started) this.balanceTeams();
+  }
+
+  private enlist({ id, callsign, model }: Pilot, team: Team | null): void {
+    const faction = team ?? (this.mission.definition.mode === 'versus' ? id : GUARD);
+    this.mission.roster.enlist(id, callsign, team);
+    this.world.addAircraft(new Aircraft({ id, callsign, faction, model }, this.launchState(faction)));
+  }
+
+  private enlistRival({ callsign, model, skill }: Rival, id: string, team: Team | null): void {
+    this.enlist({ id, callsign, model }, team);
+    this.ai.assign(id, { skill, route: ARENA_ROUTE });
   }
 
   /** Somebody who starts a dogfight alone gets AI opponents. */
   private inviteRivals(): void {
     const { rivals, mode } = this.mission.definition;
     if (mode !== 'versus' || !rivals || this.mission.roster.size !== 1) return;
-    rivals.forEach(({ callsign, model, skill }, i) => {
-      const id = `rival-${i + 1}`;
-      this.mission.roster.enlist(id, callsign);
-      this.world.addAircraft(new Aircraft({ id, callsign, faction: id, model }, this.launchState()));
-      this.ai.assign(id, { skill, route: ARENA_ROUTE });
+    rivals.forEach((rival, i) => this.enlistRival(rival, `rival-${i + 1}`, null));
+  }
+
+  /** AI pilots come and go until both teams have the same number of aircraft. */
+  private balanceTeams(): void {
+    const { rivals = [], mode } = this.mission.definition;
+    if (mode !== 'teams') return;
+    const { roster } = this.mission;
+    const crews = TEAMS.map((team) => {
+      const members = roster.pilots.filter((pilot) => pilot.team === team);
+      const hired = members.filter(({ id }) => this.ai.controls(id));
+      return { team, hired, players: members.length - hired.length };
     });
+    const size = Math.max(TEAM_SIZE, ...crews.map(({ players }) => players));
+    // First everybody who has to go, because the other team may need them.
+    for (const { hired, players } of crews) {
+      for (const { id } of hired.slice(size - players)) this.discharge(id);
+    }
+    for (const { team, hired, players } of crews) {
+      for (let missing = size - players - hired.length; missing > 0; missing--) {
+        const free = rivals.findIndex((_, i) => !roster.has(`rival-${i + 1}`));
+        const rival = rivals[free];
+        if (rival) this.enlistRival(rival, `rival-${free + 1}`, team);
+      }
+    }
   }
 
   removePilot(id: string): void {
+    this.discharge(id);
+    if (this.started) this.balanceTeams();
+  }
+
+  private discharge(id: string): void {
     this.mission.roster.discharge(id);
     this.remotePilots.delete(id);
     this.removeAircraft(id);
@@ -120,6 +161,7 @@ export class GameSimulation {
     if (!this.started) {
       this.started = true;
       this.inviteRivals();
+      this.balanceTeams();
       this.mission.start();
     }
     this.ticks += 1;
@@ -214,14 +256,21 @@ export class GameSimulation {
   }
 
   private relaunch(id: string): void {
-    this.world.findAircraft(id)?.relaunch(this.launchState());
+    const aircraft = this.world.findAircraft(id);
+    aircraft?.relaunch(this.launchState(aircraft.faction));
     this.pending.push({ type: 'playerLaunched', id });
   }
 
-  private launchState(): FlightState {
-    const slot = this.launches++;
-    return this.mission.definition.mode === 'versus'
-      ? this.world.arenaLaunch(slot % ARENA_SLOTS, ARENA_SLOTS)
-      : this.world.runwayLaunch(slot % ARENA_SLOTS);
+  private launchState(faction: Faction): FlightState {
+    const { mode } = this.mission.definition;
+    // Teams start apart, everybody else shares the same places.
+    const queue = mode === 'teams' ? faction : '';
+    const launched = this.launches.get(queue) ?? 0;
+    this.launches.set(queue, launched + 1);
+    const slot = launched % LAUNCH_SLOTS;
+    if (mode === 'coop') return this.world.runwayLaunch(slot);
+    if (mode === 'versus') return this.world.arenaLaunch((slot / LAUNCH_SLOTS) * Math.PI * 2);
+    const side = faction === 'blue' ? Math.PI : 0;
+    return this.world.arenaLaunch(side + (slot - (LAUNCH_SLOTS - 1) / 2) * TEAM_SPREAD);
   }
 }

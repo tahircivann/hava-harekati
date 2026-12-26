@@ -1,5 +1,6 @@
 import type { PlayerModel } from '../domain/aircraft/AircraftSpec';
 import type { MissionDefinition, TimeOfDay } from '../domain/mission/MissionDefinition';
+import { TEAMS, type Team } from '../domain/shared/Faction';
 import type { Pilot } from './GameSimulation';
 import { HostSession } from './HostSession';
 import type { HostNetwork } from './network';
@@ -21,13 +22,15 @@ export type StartHostSession = (
 export class HostRoom {
   onRosterChanged: (pilots: readonly Pilot[]) => void = () => {};
   private readonly guests = new Map<string, Pilot>();
+  private host: Pilot;
   private session: HostSession | null = null;
 
   constructor(
     private readonly network: HostNetwork,
-    private host: Pilot,
+    host: Pilot,
     private readonly startSession: StartHostSession,
   ) {
+    this.host = { ...host, team: host.team ?? 'gold' };
     network.onMessage = (guestId, text) => this.receive(guestId, text);
     network.onDisconnect = (guestId) => this.dismiss(guestId);
   }
@@ -55,6 +58,12 @@ export class HostRoom {
     this.announceRoster();
   }
 
+  /** The host's side, from the next team battle on. */
+  changeTeam(team: Team): void {
+    this.host = { ...this.host, team };
+    this.announceRoster();
+  }
+
   /** Ends the current mission for everyone and goes back to choosing the next one. */
   returnToLobby(): void {
     this.session?.dispose();
@@ -71,14 +80,15 @@ export class HostRoom {
   private receive(guestId: string, text: string): void {
     const message = decodeGuestMessage(text);
     if (message?.type === 'hello') this.admit(guestId, message);
-    else if (message?.type === 'choose') this.reequip(guestId, message.model);
+    else if (message?.type === 'choose') this.update(guestId, { model: message.model });
+    else if (message?.type === 'changeTeam') this.update(guestId, { team: message.team });
     else if (message?.type === 'input') this.session?.receiveInput(guestId, message);
   }
 
-  private reequip(guestId: string, model: PlayerModel): void {
+  private update(guestId: string, change: Partial<Pick<Pilot, 'model' | 'team'>>): void {
     const pilot = this.guests.get(guestId);
-    if (!pilot || pilot.model === model) return;
-    this.guests.set(guestId, { ...pilot, model });
+    if (!pilot) return;
+    this.guests.set(guestId, { ...pilot, ...change });
     this.announceRoster();
   }
 
@@ -95,7 +105,7 @@ export class HostRoom {
       this.send(guestId, { type: 'refused', reason: `This room is full (${MAX_PILOTS} pilots).` });
       return;
     }
-    const pilot: Pilot = { id: guestId, callsign: this.uniqueCallsign(callsign), model };
+    const pilot: Pilot = { id: guestId, callsign: this.uniqueCallsign(callsign), model, team: this.smallerTeam() };
     this.guests.set(guestId, pilot);
     this.send(guestId, { type: 'welcome', pilotId: guestId });
     this.announceRoster();
@@ -111,6 +121,11 @@ export class HostRoom {
     this.announceRoster();
   }
 
+  private smallerTeam(): Team {
+    const sizeOf = (team: Team): number => this.pilots.filter((pilot) => pilot.team === team).length;
+    return sizeOf(TEAMS[1]) < sizeOf(TEAMS[0]) ? TEAMS[1] : TEAMS[0];
+  }
+
   private uniqueCallsign(wanted: string): string {
     const taken = new Set(this.pilots.map((p) => p.callsign));
     let callsign = wanted;
@@ -119,7 +134,7 @@ export class HostRoom {
   }
 
   private announceRoster(): void {
-    const pilots = this.pilots.map(({ id, callsign, model }) => ({ id, callsign, model }));
+    const pilots = this.pilots.map(({ id, callsign, model, team }) => ({ id, callsign, model, team }));
     this.broadcast({ type: 'roster', pilots });
     this.onRosterChanged(pilots);
   }

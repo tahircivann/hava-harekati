@@ -7,7 +7,8 @@ import { CAMPAIGN, missionsOn, nextMission } from '../../domain/mission/missions
 import { WORLD_MAPS } from '../../domain/world/maps';
 import { MAP_IDS } from '../../domain/world/maps/WorldMap';
 import { h, setText } from '../dom';
-import { liveryOf } from '../liveries';
+import { TEAMS, type Team } from '../../domain/shared/Faction';
+import { liveryOf, TEAM_NAMES } from '../liveries';
 import type { Quality, Settings } from '../settings';
 
 /** What the menu can ask the application to do. */
@@ -21,6 +22,7 @@ export interface MenuActions {
   restart(): void;
   leave(): void;
   aircraftChanged(): void;
+  changeTeam(team: Team): void;
   skyChanged(): void;
   mapChanged(): void;
   settingsChanged(): void;
@@ -31,6 +33,7 @@ export interface LobbyView {
   readonly inviteLink: string;
   readonly pilots: readonly Pilot[];
   readonly isHost: boolean;
+  readonly pilotId: string;
 }
 
 export interface FlightContext {
@@ -112,8 +115,8 @@ export class Menu {
   showMissions(): void {
     const { map, progress } = this.settings;
     const missions = missionsOn(map);
-    // The campaign over the bay opens up mission by mission, the cities and dogfights are open to everybody.
-    const open = (index: number): boolean => map !== 'bay' || index <= progress || missions[index]?.mode === 'versus';
+    // The campaign over the bay opens up mission by mission, the cities and battles between players are open to everybody.
+    const open = (index: number): boolean => map !== 'bay' || index <= progress || missions[index]?.mode !== 'coop';
     const next = map === 'bay' ? Math.min(progress, CAMPAIGN.length - 1) : 0;
     const done = map === 'bay' ? progress : 0;
     let chosen = missions[next]!;
@@ -184,15 +187,21 @@ export class Menu {
       'ul',
       { className: 'roster' },
       ...lobby.pilots.map((pilot, i) => {
-        const pilots = lobby.pilots.map((p) => ({ ...p, kills: 0, structures: 0, losses: 0, relaunchIn: null, grounded: false }));
-        return h('li', { style: `--livery:${liveryOf(pilot.id, pilots)}` }, pilot.callsign, h('small', {}, `${AIRCRAFT_SPECS[pilot.model].name}${i === 0 ? ', host' : ''}`));
+        const pilots = lobby.pilots.map((p) => ({ id: p.id, team: null }));
+        const details = [AIRCRAFT_SPECS[pilot.model].name, pilot.team ? `${TEAM_NAMES[pilot.team]} team` : '', i === 0 ? 'host' : ''];
+        return h('li', { style: `--livery:${liveryOf(pilot.id, pilots)}` }, pilot.callsign, h('small', {}, details.filter(Boolean).join(', ')));
       }),
+    );
+    const ownTeam = lobby.pilots.find(({ id }) => id === lobby.pilotId)?.team ?? 'gold';
+    const teamPicker = chips('team', 'Your side in a team battle', TEAMS.map((team) => [team, TEAM_NAMES[team]] as const), ownTeam, (team) =>
+      this.actions.changeTeam(team),
     );
     if (!lobby.isHost) {
       this.show(
         h('h2', {}, 'On the airfield'),
         roster,
         this.aircraftPicker(),
+        teamPicker,
         h('p', { className: 'wait' }, 'Waiting for the host to start a mission.'),
         button('Leave', () => this.actions.leave()),
       );
@@ -213,6 +222,7 @@ export class Menu {
       copy,
       roster,
       this.aircraftPicker(),
+      teamPicker,
       this.mapPicker(() => this.showLobby(lobby)),
       missionList(choices, this.lobbyChoice, () => true, () => false, (mission) => {
         this.lobbyChoice = mission;
@@ -242,15 +252,19 @@ export class Menu {
     const won = status.phase === 'completed';
     const next = nextMission(context.mission);
     const ranked = [...status.pilots].sort((a, b) => b.kills + b.structures - (a.kills + a.structures));
-    const winner = ranked[0];
-    const versus = context.mission.mode === 'versus';
-    const best = winner?.id === context.pilotId;
-    const title = versus ? (best ? 'You win' : `${winner?.callsign ?? 'Nobody'} wins`) : won ? 'Mission complete' : 'Mission failed';
+    const teams = [...status.teams].sort((a, b) => b.kills - a.kills);
+    const winners = teams[0]?.team ?? null;
+    if (winners) ranked.sort((a, b) => Number(b.team === winners) - Number(a.team === winners));
+    const versus = context.mission.mode !== 'coop';
+    const best = winners ? ranked.some((p) => p.id === context.pilotId && p.team === winners) : ranked[0]?.id === context.pilotId;
+    const winner = winners ? `${TEAM_NAMES[winners]} team` : (ranked[0]?.callsign ?? 'Nobody');
+    const title = versus ? (best ? (winners ? 'Your team wins' : 'You win') : `${winner} wins`) : won ? 'Mission complete' : 'Mission failed';
     const minutes = Math.floor(status.elapsed / 60);
     const seconds = String(Math.floor(status.elapsed % 60)).padStart(2, '0');
     this.show(
       h('h2', { className: (versus ? best : won) ? 'won' : 'lost' }, title),
       h('p', {}, `${context.mission.title}, ${minutes}:${seconds} in the air`),
+      winners ? h('p', { className: 'result' }, teams.map(({ team, kills }) => `${TEAM_NAMES[team]} ${kills}`).join(', ')) : null,
       h(
         'table',
         {},
@@ -450,6 +464,12 @@ export class Menu {
 const button = (label: string, action: () => void, className = ''): HTMLButtonElement =>
   h('button', { type: 'button', className, onclick: action }, label);
 
+const MODE_NOTES: Readonly<Record<MissionDefinition['mode'], string>> = {
+  coop: '',
+  versus: 'Everyone against everyone',
+  teams: 'Gold against Blue',
+};
+
 const missionList = (
   missions: readonly MissionDefinition[],
   chosen: MissionDefinition,
@@ -473,7 +493,7 @@ const missionList = (
           onchange: () => choose(mission),
         }),
         h('span', {}, mission.title),
-        h('small', {}, unlocked(i) ? (done(i) ? 'Completed' : mission.mode === 'versus' ? 'Everyone against everyone' : '') : 'Locked'),
+        h('small', {}, unlocked(i) ? (done(i) ? 'Completed' : MODE_NOTES[mission.mode]) : 'Locked'),
       ),
     ),
   );
