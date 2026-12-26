@@ -1,0 +1,146 @@
+import {
+  BackSide,
+  Color,
+  DirectionalLight,
+  Fog,
+  Group,
+  HemisphereLight,
+  Mesh,
+  ShaderMaterial,
+  SphereGeometry,
+  Vector3,
+  type Scene,
+} from 'three';
+import { createRandom } from '../../domain/shared/random';
+import type { Atmosphere } from './atmosphere';
+import { Sprites } from './Sprites';
+
+export const FOG_NEAR = 1400;
+export const FOG_FAR = 6800;
+const SHADOW_REACH = 170;
+
+/** Sky dome, sun, fog and clouds. */
+export class Sky {
+  readonly group = new Group();
+  readonly sunDirection = new Vector3(0, 1, 0);
+  readonly horizon = new Color();
+  private readonly dome: Mesh<SphereGeometry, ShaderMaterial>;
+  private readonly sun = new DirectionalLight();
+  private readonly ambient = new HemisphereLight();
+  private readonly clouds = new Sprites(900, 90);
+
+  constructor(private readonly scene: Scene) {
+    this.dome = new Mesh(
+      new SphereGeometry(9000, 32, 16),
+      new ShaderMaterial({
+        side: BackSide,
+        depthWrite: false,
+        uniforms: {
+          uZenith: { value: new Color() },
+          uHorizon: { value: this.horizon },
+          uSun: { value: new Color() },
+          uSunDirection: { value: this.sunDirection },
+        },
+        vertexShader: /* glsl */ `
+          varying vec3 vDirection;
+          void main() {
+            vDirection = position;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }`,
+        fragmentShader: /* glsl */ `
+          uniform vec3 uZenith;
+          uniform vec3 uHorizon;
+          uniform vec3 uSun;
+          uniform vec3 uSunDirection;
+          varying vec3 vDirection;
+          void main() {
+            vec3 d = normalize(vDirection);
+            float height = max(d.y, 0.0);
+            vec3 colour = mix(uHorizon, uZenith, 1.0 - pow(1.0 - height, 3.2));
+            float toSun = max(dot(d, uSunDirection), 0.0);
+            colour += uSun * (pow(toSun, 7.0) * 0.22 + pow(toSun, 90.0) * 0.45);
+            colour = mix(colour, uSun * 1.25 + 0.2, smoothstep(0.9988, 0.9993, toSun));
+            gl_FragColor = vec4(colour, 1.0);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }`,
+      }),
+    );
+    this.dome.renderOrder = -10;
+
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    const { camera } = this.sun.shadow;
+    Object.assign(camera, {
+      left: -SHADOW_REACH,
+      right: SHADOW_REACH,
+      top: SHADOW_REACH,
+      bottom: -SHADOW_REACH,
+      near: 10,
+      far: 1600,
+    });
+    this.sun.shadow.normalBias = 0.6;
+    this.group.add(this.dome, this.ambient, this.sun, this.sun.target, this.clouds.mesh);
+    this.clouds.mesh.renderOrder = 5;
+  }
+
+  apply(atmosphere: Atmosphere): void {
+    const elevation = (atmosphere.sunElevation * Math.PI) / 180;
+    const azimuth = (atmosphere.sunAzimuth * Math.PI) / 180;
+    this.sunDirection.set(
+      Math.sin(azimuth) * Math.cos(elevation),
+      Math.sin(elevation),
+      -Math.cos(azimuth) * Math.cos(elevation),
+    );
+    this.horizon.set(atmosphere.horizon);
+    const { uniforms } = this.dome.material;
+    uniforms.uZenith!.value.set(atmosphere.zenith);
+    uniforms.uSun!.value.set(atmosphere.sun);
+    this.sun.color.set(atmosphere.sun);
+    this.sun.intensity = atmosphere.sunIntensity;
+    this.ambient.color.set(atmosphere.skyLight);
+    this.ambient.groundColor.set(atmosphere.groundLight);
+    this.ambient.intensity = atmosphere.ambientIntensity;
+    this.scene.fog = new Fog(this.horizon, FOG_NEAR, FOG_FAR);
+    this.clouds.setFog(this.horizon, FOG_NEAR * 1.6, FOG_FAR * 1.25);
+    this.placeClouds(new Color(atmosphere.cloudTop), new Color(atmosphere.cloudBase));
+  }
+
+  /** Keeps the dome around the camera and the sharp shadows around what the player looks at. */
+  follow(camera: Vector3, focus: Vector3): void {
+    this.dome.position.copy(camera);
+    this.sun.target.position.copy(focus);
+    this.sun.position.copy(focus).addScaledVector(this.sunDirection, 800);
+  }
+
+  private placeClouds(top: Color, base: Color): void {
+    const random = createRandom(12);
+    const colour = new Color();
+    const puffs: { x: number; y: number; z: number; size: number; shade: number }[] = [];
+    for (let c = 0; c < 62; c++) {
+      const angle = random() * Math.PI * 2;
+      const reach = Math.sqrt(random()) * 5600;
+      const cx = Math.cos(angle) * reach;
+      const cz = Math.sin(angle) * reach;
+      const cy = 560 + random() * 420;
+      const width = 90 + random() * 190;
+      const count = 8 + Math.floor(random() * 6);
+      for (let i = 0; i < count; i++) {
+        const u = (i / (count - 1)) * 2 - 1;
+        const lift = random() * (1 - u * u);
+        puffs.push({
+          x: cx + u * width,
+          y: cy + lift * width * 0.36,
+          z: cz + (random() - 0.5) * width * 0.7,
+          size: width * (0.55 + random() * 0.4) * (1.15 - Math.abs(u) * 0.55),
+          shade: lift,
+        });
+      }
+    }
+    puffs.slice(0, 900).forEach((p, i) => {
+      colour.copy(base).lerp(top, 0.35 + p.shade * 0.65);
+      this.clouds.set(i, p.x, p.y, p.z, p.size, colour, 0.5, 0, random() * 6);
+    });
+    this.clouds.commit(Math.min(900, puffs.length));
+  }
+}

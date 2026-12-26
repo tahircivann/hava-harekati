@@ -1,0 +1,229 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { TICK } from '../src/application/GameSimulation';
+import { GuestRoom } from '../src/application/GuestRoom';
+import { GuestSession } from '../src/application/GuestSession';
+import { HostRoom, MAX_PILOTS } from '../src/application/HostRoom';
+import { HostSession } from '../src/application/HostSession';
+import type { GuestNetwork, HostNetwork } from '../src/application/network';
+import { decodeGuestMessage, encode, packInput, PROTOCOL_VERSION, unpackInput } from '../src/application/protocol';
+import { NEUTRAL_INPUT, type ControlInput } from '../src/domain/flight/ControlInput';
+import { CAMPAIGN, DOGFIGHT } from '../src/domain/mission/missions';
+import type { GameEvent } from '../src/domain/shared/events';
+import { distance } from '../src/domain/shared/math';
+import { createRandom } from '../src/domain/shared/random';
+import { loadRapier, RapierCollisionWorld } from '../src/infrastructure/physics/RapierCollisionWorld';
+import { terrain } from './helpers';
+
+beforeAll(loadRapier);
+
+/** Delivers messages in order after a delay, like a reliable data channel over the internet. */
+class FakeInternet {
+  private now = 0;
+  private queue: { due: number; deliver: () => void }[] = [];
+  private readonly random = createRandom(9);
+  private readonly guests = new Map<string, GuestNetwork>();
+  readonly host: HostNetwork = {
+    roomCode: 'TEST2',
+    onMessage: () => {},
+    onDisconnect: () => {},
+    send: (id, text) => this.post(() => this.guests.get(id)?.onMessage(text)),
+    close: () => {},
+  };
+
+  constructor(
+    private readonly delay: number,
+    private readonly jitter: number,
+  ) {}
+
+  connect(id: string): GuestNetwork {
+    const guest: GuestNetwork = {
+      onMessage: () => {},
+      onDisconnect: () => {},
+      send: (text) => this.post(() => this.host.onMessage(id, text)),
+      close: () => this.post(() => this.host.onDisconnect(id)),
+    };
+    this.guests.set(id, guest);
+    return guest;
+  }
+
+  pass(seconds: number): void {
+    this.now += seconds;
+    while (this.queue[0] && this.queue[0].due <= this.now) this.queue.shift()!.deliver();
+  }
+
+  private post(deliver: () => void): void {
+    const due = this.now + this.delay + this.random() * this.jitter;
+    this.queue.push({ due: Math.max(due, this.queue.at(-1)?.due ?? 0), deliver });
+  }
+}
+
+const openHostRoom = (internet: FakeInternet): HostRoom => {
+  const host = { id: 'host', callsign: 'Host' };
+  return new HostRoom(
+    internet.host,
+    host,
+    (definition, send) =>
+      new HostSession(definition, terrain, new RapierCollisionWorld(terrain), 3, host, send),
+  );
+};
+
+const joinAs = (internet: FakeInternet, id: string, callsign = id) => {
+  const joined = { session: null as GuestSession | null, roster: [] as string[], closed: '' };
+  const room = new GuestRoom(
+    internet.connect(id),
+    callsign,
+    (definition, pilotId, send) =>
+      new GuestSession(definition, terrain, new RapierCollisionWorld(terrain), pilotId, send),
+  );
+  room.onMissionStarted = (session) => (joined.session = session);
+  room.onRosterChanged = (pilots) => (joined.roster = pilots.map((p) => p.callsign));
+  room.onReturnToLobby = () => (joined.session = null);
+  room.onClosed = (reason) => (joined.closed = reason);
+  return { room, joined };
+};
+
+describe('protocol', () => {
+  it('survives garbage from guests', () => {
+    for (const text of ['', '{', 'null', '[]', '{"type":"snapshot"}', '{"type":"input","sequence":"x","inputs":[]}']) {
+      expect(decodeGuestMessage(text)).toBeNull();
+    }
+    expect(decodeGuestMessage('{"type":"input","sequence":4,"inputs":[[1,2],"x",[100,-999,1,3]]}')).toEqual({
+      type: 'input',
+      sequence: 4,
+      inputs: [[100, -999, 1, 3]],
+    });
+    const hello = decodeGuestMessage(encode({ type: 'hello', version: 1, callsign: `  ${'x'.repeat(80)} ` }));
+    expect(hello).toMatchObject({ callsign: 'x'.repeat(14) });
+  });
+
+  it('packs inputs without losing buttons', () => {
+    const input: ControlInput = { steerX: -0.42, steerY: 1, throttle: -1, boost: true, fire: false, bomb: true };
+    expect(unpackInput(packInput(input))).toEqual(input);
+  });
+});
+
+describe('rooms', () => {
+  it('admits friends, announces them and turns away the fifth pilot', () => {
+    const internet = new FakeInternet(0.05, 0);
+    const room = openHostRoom(internet);
+    const guests = ['a', 'b', 'c', 'd'].map((id) => joinAs(internet, id, 'Ace'));
+    internet.pass(1);
+    internet.pass(1);
+    expect(room.pilots).toHaveLength(MAX_PILOTS);
+    expect(guests[0]!.joined.roster).toEqual(['Host', 'Ace', 'Ace 2', 'Ace 3']);
+    expect(guests[3]!.joined.closed).toContain('full');
+  });
+
+  it('refuses a different version of the game', () => {
+    const internet = new FakeInternet(0, 0);
+    const room = openHostRoom(internet);
+    let answer = '';
+    const network = internet.connect('old');
+    network.onMessage = (text) => (answer = text);
+    network.send(encode({ type: 'hello', version: PROTOCOL_VERSION + 1, callsign: 'Old' }));
+    internet.pass(0.1);
+    internet.pass(0.1);
+    expect(answer).toContain('refused');
+    expect(room.pilots).toHaveLength(1);
+  });
+
+  it('lets friends join a mission in progress, leave, and return to the lobby together', () => {
+    const internet = new FakeInternet(0.02, 0);
+    const room = openHostRoom(internet);
+    const session = room.start(CAMPAIGN[0]!);
+    const early = joinAs(internet, 'early');
+    const late = joinAs(internet, 'late');
+    const settle = () => {
+      for (let i = 0; i < 30; i++) {
+        internet.pass(TICK);
+        session.advance(TICK, NEUTRAL_INPUT);
+      }
+    };
+    settle();
+    expect(session.frame().aircraft.map((a) => a.id)).toEqual(expect.arrayContaining(['host', 'early', 'late']));
+    late.room.leave();
+    settle();
+    expect(session.frame().aircraft.map((a) => a.id)).not.toContain('late');
+    expect(early.joined.roster).toEqual(['Host', 'early']);
+    expect(early.joined.session).not.toBeNull();
+    room.returnToLobby();
+    internet.pass(1);
+    expect(early.joined.session).toBeNull();
+  });
+});
+
+describe('flying together over a slow connection', () => {
+  const fly = (seconds: number, pilot: (t: number) => ControlInput, definition = CAMPAIGN[0]!) => {
+    // 80 ms each way with up to 40 ms jitter.
+    const internet = new FakeInternet(0.08, 0.04);
+    const room = openHostRoom(internet);
+    const { joined } = joinAs(internet, 'guest');
+    internet.pass(1);
+    const host = room.start(definition);
+    let largestJump = 0;
+    let previous: { x: number; y: number; z: number } | null = null;
+    const guestEvents: GameEvent[] = [];
+    const hostEvents: GameEvent[] = [];
+    for (let t = 0; t < seconds; t += TICK) {
+      internet.pass(TICK);
+      host.advance(TICK, { ...NEUTRAL_INPUT, steerX: 0.2 });
+      hostEvents.push(...host.drainEvents());
+      const guest = joined.session;
+      if (!guest) continue;
+      guest.advance(TICK, pilot(t));
+      guestEvents.push(...guest.drainEvents());
+      const own = guest.frame().own?.aircraft;
+      if (own && previous && t > 1.5) largestJump = Math.max(largestJump, distance(previous, own.position));
+      previous = own?.position ?? null;
+    }
+    return { host, guest: joined.session!, largestJump, guestEvents, hostEvents };
+  };
+
+  const weave = (t: number): ControlInput => ({
+    ...NEUTRAL_INPUT,
+    steerX: Math.sin(t * 1.7),
+    steerY: 0.15 + Math.sin(t) * 0.2,
+    boost: t > 4 && t < 6,
+  });
+
+  it('shows the guest their own aircraft smoothly and close to where the host has it', () => {
+    const { host, guest, largestJump } = fly(12, weave);
+    // At 140 m/s one step is 2.3 m. Anything much larger would be visible as a stutter.
+    expect(largestJump).toBeLessThan(3.2);
+    const shown = guest.frame().own!.aircraft;
+    const actual = host.frame().aircraft.find((a) => a.id === 'guest')!;
+    // The guest is ahead by one trip through the network, not more.
+    expect(distance(shown.position, actual.position)).toBeLessThan(35);
+  });
+
+  it('shows the same aircraft, mission and score on both sides', () => {
+    const { host, guest } = fly(8, weave);
+    const hostFrame = host.frame();
+    const guestFrame = guest.frame();
+    expect(guestFrame.aircraft.map((a) => a.id).sort()).toEqual(hostFrame.aircraft.map((a) => a.id).sort());
+    expect(guestFrame.mission.label).toBe(hostFrame.mission.label);
+    expect(guestFrame.mission.pilots.map((p) => p.callsign)).toEqual(['Host', 'guest']);
+    for (const aircraft of guestFrame.aircraft) {
+      const actual = hostFrame.aircraft.find((a) => a.id === aircraft.id)!;
+      expect(distance(aircraft.position, actual.position)).toBeLessThan(40);
+    }
+  });
+
+  it('counts what the guest shoots on the host', () => {
+    // Long enough to leave the runway, where the ammunition is topped up all the time.
+    const seconds = 14;
+    const { guest, hostEvents, guestEvents } = fly(seconds, () => ({ ...NEUTRAL_INPUT, fire: true, bomb: true }));
+    expect(hostEvents.filter((e) => e.type === 'gunFired' && e.by === 'guest').length).toBeGreaterThan(150);
+    // Fired once locally, not a second time when the host reports it.
+    const ownShots = guestEvents.filter((e) => e.type === 'gunFired' && e.by === 'guest').length;
+    expect(ownShots).toBeLessThan(seconds * 14 + 2);
+    expect(guest.frame().own!.ammo).toBeLessThan(540);
+    expect(guestEvents.some((e) => e.type === 'bombExploded')).toBe(true);
+  });
+
+  it('puts friends on different sides in a dogfight', () => {
+    const { guest } = fly(2, () => NEUTRAL_INPUT, DOGFIGHT);
+    const factions = guest.frame().aircraft.map((a) => a.faction);
+    expect(new Set(factions).size).toBe(2);
+  });
+});

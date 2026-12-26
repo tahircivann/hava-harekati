@@ -1,0 +1,70 @@
+import type { AircraftModel } from '../aircraft/AircraftSpec';
+import type { SkillLevel } from '../enemy/EnemyAI';
+import type { Faction } from '../shared/Faction';
+import type { Vec3 } from '../shared/math';
+
+export type TimeOfDay = 'dawn' | 'noon' | 'dusk';
+/** Which raider installations exist in a mission. */
+export type RaiderGroup = 'fuel' | 'radar' | 'flak' | 'ships';
+
+export interface SquadronOrder {
+  /** Objectives refer to aircraft by group. */
+  readonly group: string;
+  readonly model: AircraftModel;
+  readonly count: number;
+  /** Additional aircraft for every human pilot beyond the first. */
+  readonly extraPerPilot: number;
+  readonly skill: SkillLevel;
+  readonly start: Vec3;
+  readonly route: readonly Vec3[];
+  readonly strikeGroup?: string;
+  /** Raiders unless stated otherwise. */
+  readonly faction?: Faction;
+}
+
+export interface Wave {
+  /** Seconds after the previous wave. */
+  readonly delay: number;
+  readonly squadrons: readonly SquadronOrder[];
+}
+
+export type Objective =
+  | {
+      readonly kind: 'eliminate';
+      readonly label: string;
+      readonly group: string;
+      readonly squadrons: readonly SquadronOrder[];
+    }
+  | {
+      readonly kind: 'destroy';
+      readonly label: string;
+      readonly group: RaiderGroup;
+      readonly reinforcements?: readonly SquadronOrder[];
+    }
+  | {
+      readonly kind: 'defend';
+      readonly label: string;
+      /** Structures that must survive. */
+      readonly protect: string;
+      readonly minimumStanding: number;
+      /** Aircraft group that has to be stopped. */
+      readonly group: string;
+      readonly waves: readonly Wave[];
+    }
+  | { readonly kind: 'returnToBase'; readonly label: string }
+  | { readonly kind: 'duel'; readonly label: string; readonly kills: number };
+
+export interface MissionDefinition {
+  readonly id: string;
+  readonly title: string;
+  readonly briefing: string;
+  readonly timeOfDay: TimeOfDay;
+  /** 'coop': pilots share a side. 'versus': every pilot for themselves. */
+  readonly mode: 'coop' | 'versus';
+  /** Aircraft in reserve, shared by all pilots. Null means unlimited. */
+  readonly spares: number | null;
+  readonly raiderSites: readonly RaiderGroup[];
+  /** Aircraft in the air from the start that are not an objective themselves. */
+  readonly garrison: readonly SquadronOrder[];
+  readonly objectives: readonly Objective[];
+}

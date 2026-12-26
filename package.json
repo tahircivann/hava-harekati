@@ -1,0 +1,32 @@
+{
+  "name": "hava-harekati",
+  "version": "0.1.0",
+  "description": "Arcade 3D flight combat in the browser, solo or with friends.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "broker": "peerjs --host 0.0.0.0 --port 9000",
+    "models": "python3 tools/blender/build_models.py"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "@fontsource/saira-semi-condensed": "^6.0.0",
+    "@fontsource/saira-stencil-one": "^6.0.0",
+    "peerjs": "^1.5.5",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "peer": "^1.0.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

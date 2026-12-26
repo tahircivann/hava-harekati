@@ -1,1 +1,88 @@
-# hava-harekati
+# Hava Harekatı
+
+An arcade flight combat game for the browser. Defend an island bay against raiders, alone or with up to three friends.
+
+![A Kestrel fighter flying towards an island with raiders ahead](docs/screenshot.jpg)
+
+Built with TypeScript, Three.js, Rapier and Vite. All models, sounds, missions and names were made for this project.
+
+## Play
+
+| Control | Action |
+| --- | --- |
+| Mouse | Steer |
+| Left mouse button or F | Machine gun |
+| Right mouse button or B | Drop bomb |
+| W / S | Throttle up / down |
+| Space or left Shift | Boost |
+| C | Look back |
+| Arrow keys | Steer without a mouse |
+| Esc or P | Pause |
+| M | Sound on / off |
+
+- **Aiming:** shoot at the yellow circle ahead of a raider, not at the raider.
+- **Bombing:** fly low and straight, and release when the sight on the ground turns yellow.
+- **Repair and rearm:** fly low over your own runway. You do not need to land.
+
+There are four missions, played in order, and a dogfight for two to four pilots.
+
+## Play with friends
+
+1. Choose **Fly with friends**, then **Open a room**.
+2. Send your friends the invite link or the five-character code.
+3. Pick a campaign mission (you fly together) or **Dogfight** (first to ten kills), then **Take off together**.
+
+The game runs in the host's browser, so the room closes when the host leaves. The host may switch to another tab, but should not let the computer sleep.
+
+No server of your own is needed. Browsers find each other through the free public [PeerJS](https://peerjs.com) broker and then connect to each other. This has two consequences:
+
+- Direct connections show the players' IP addresses to each other, so share codes only with people you know.
+- Some company, school and mobile networks block direct connections. If joining fails, try another network.
+
+To use your own broker, run a [PeerServer](https://github.com/peers/peerjs-server) and set `VITE_PEER_HOST` and `VITE_PEER_PORT` when building. For GitHub Pages, add them as repository variables.
+
+## Develop
+
+You need Node.js 22.12 or newer.
+
+```bash
+npm install
+npm run dev
+```
+
+| Command | What it does |
+| --- | --- |
+| `npm test` | Run the tests |
+| `npm run typecheck` | Check the types |
+| `npm run build` | Check the types and build into `dist/` |
+| `npm run preview` | Serve the build locally |
+| `npm run broker` | Run a local broker for offline multiplayer work |
+| `npm run models` | Rebuild the GLB models (needs `pip install bpy`) |
+
+For multiplayer without internet access, run `npm run broker` in one terminal and this in another:
+
+```bash
+VITE_PEER_HOST=localhost VITE_PEER_PORT=9000 npm run dev
+```
+
+How the code is organised is described in [docs/architecture.md](docs/architecture.md).
+
+## Publish on GitHub Pages
+
+1. Push this folder to a GitHub repository, on the branch `main`.
+2. In the repository, open **Settings > Pages** and set **Source** to **GitHub Actions**.
+3. Open **Actions**, choose **Test and publish**, and run it. After that it runs on every push to `main`.
+
+The game is then at `https://<your-name>.github.io/<repository>/`. On a free GitHub plan the repository must be public.
+
+## Replace the placeholder models
+
+The files in `public/models/` are simple models built by [a Blender script](tools/blender/build_models.py). To use your own, export a GLB with the same file name. In Blender:
+
+- 1 unit is 1 metre, +Y is forward and +Z is up.
+- Aircraft have their origin at the centre, buildings and ships at the base.
+- Name the main object `Body`. Objects named `Prop…` spin like propellers and `Dish` turns like a radar.
+- Give parts that should show the pilot's colour a material named `Livery`.
+- Use plain material colours. Textures are not read yet.
+
+Hit boxes do not come from the models. They are set in `src/domain/aircraft/AircraftSpec.ts` and `src/domain/world/Structure.ts`.

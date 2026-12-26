@@ -1,0 +1,193 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { GameSimulation, TICK } from '../src/application/GameSimulation';
+import type { Aircraft } from '../src/domain/aircraft/Aircraft';
+import { NEUTRAL_INPUT, type ControlInput } from '../src/domain/flight/ControlInput';
+import type { MissionDefinition } from '../src/domain/mission/MissionDefinition';
+import { CAMPAIGN, DOGFIGHT } from '../src/domain/mission/missions';
+import { interceptPoint, predictBombImpact } from '../src/domain/shared/ballistics';
+import type { GameEvent } from '../src/domain/shared/events';
+import {
+  addScaled,
+  clamp,
+  distance,
+  headingOf,
+  horizontalDistance,
+  subtract,
+  vec3,
+  wrapAngle,
+  type Vec3,
+} from '../src/domain/shared/math';
+import { loadRapier, RapierCollisionWorld } from '../src/infrastructure/physics/RapierCollisionWorld';
+import { terrain } from './helpers';
+
+beforeAll(loadRapier);
+
+const createSimulation = (definition: MissionDefinition, pilots = 1, seed = 5): GameSimulation => {
+  const simulation = new GameSimulation(definition, terrain, new RapierCollisionWorld(terrain), seed);
+  for (let i = 1; i <= pilots; i++) simulation.addPilot({ id: `p${i}`, callsign: `Pilot ${i}` });
+  return simulation;
+};
+
+const steerTo = (self: Aircraft, point: Vec3): ControlInput => {
+  const wanted = headingOf(subtract(point, self.position));
+  const { attitude, yawRate, pitchRate } = self.flight;
+  return {
+    ...NEUTRAL_INPUT,
+    steerX: clamp(-(wrapAngle(wanted.yaw - attitude.yaw) * 3 - yawRate * 0.7), -1, 1),
+    steerY: clamp((clamp(wanted.pitch, -0.8, 0.8) - attitude.pitch) * 3 - pitchRate * 0.7, -1, 1),
+    throttle: 1,
+  };
+};
+
+/** A plain pilot with the same controls and information as a human player. */
+const autopilot = (simulation: GameSimulation, id: string): ControlInput => {
+  const self = simulation.world.findAircraft(id);
+  if (!self?.alive) return NEUTRAL_INPUT;
+  const { markers, label } = simulation.mission.status();
+  const goal = [...markers].sort((a, b) => distance(a, self.position) - distance(b, self.position))[0];
+  const runway = simulation.world.runway;
+  let input: ControlInput;
+
+  const structure = [...simulation.world.structures].find((s) => s.standing && s.position === goal);
+  const foe = simulation.world.nearestHostile(self.position, self.faction, structure ? 500 : 6000);
+  const lowOnAmmo = self.loadout.ammo < 60 || self.loadout.health < 35 || (structure && self.loadout.bombs < 1);
+  if (label.startsWith('Return') || lowOnAmmo) {
+    const near = horizontalDistance(self.position, runway) < 900;
+    input = steerTo(self, vec3(runway.x, runway.y + (near ? 70 : 220), runway.z));
+  } else if (structure) {
+    const impact = predictBombImpact(self.position, self.velocity, (x, z) => terrain.heightAt(x, z));
+    const range = horizontalDistance(self.position, structure.position);
+    const tooClose = range < 420 && horizontalDistance(impact, structure.position) > range;
+    const over = vec3(structure.position.x, structure.position.y + 170, structure.position.z);
+    const aim = tooClose ? addScaled(self.position, self.velocity, 5) : over;
+    input = { ...steerTo(self, aim), bomb: horizontalDistance(impact, structure.position) < 18 };
+  } else if (foe) {
+    const shotSpeed = self.spec.gun.muzzleSpeed + self.flight.speed;
+    const lead = interceptPoint(self.position, shotSpeed, foe.position, foe.velocity)?.point ?? foe.position;
+    const wanted = headingOf(subtract(lead, self.position));
+    const error = Math.hypot(wrapAngle(wanted.yaw - self.flight.attitude.yaw), wanted.pitch - self.flight.attitude.pitch);
+    const range = distance(self.position, foe.position);
+    input = { ...steerTo(self, lead), fire: error < 0.06 && range < 650, throttle: range < 200 ? -1 : 1 };
+    if (range < 70) input = { ...input, steerY: 1, steerX: 1 };
+  } else {
+    input = steerTo(self, goal ?? vec3(0, 300, 0));
+  }
+  // Terrain ahead: pull up.
+  for (const t of [0.8, 1.8, 3]) {
+    const ahead = addScaled(self.position, self.velocity, t);
+    if (ahead.y - terrain.surfaceAt(ahead.x, ahead.z) < 45) input = { ...input, steerY: 1 };
+  }
+  return input;
+};
+
+const run = (
+  simulation: GameSimulation,
+  seconds: number,
+  pilot: (id: string) => ControlInput,
+  until: () => boolean = () => false,
+): GameEvent[] => {
+  const events: GameEvent[] = [];
+  for (let t = 0; t < seconds && !until(); t += TICK) {
+    const inputs = new Map(simulation.mission.roster.pilots.map((p) => [p.id, pilot(p.id)]));
+    simulation.step(inputs);
+    events.push(...simulation.drainEvents());
+  }
+  return events;
+};
+
+describe('campaign', () => {
+  it.each(CAMPAIGN.map((mission) => [mission.title, mission] as const))(
+    '%s can be won from take-off to return to base',
+    (_title, definition) => {
+      const simulation = createSimulation(definition);
+      const ended = () => simulation.mission.status().phase !== 'active';
+      const events = run(simulation, 900, (id) => autopilot(simulation, id), ended);
+      const status = simulation.mission.status();
+      expect(status).toMatchObject({ phase: 'completed' });
+      expect(events.filter((e) => e.type === 'objectiveCompleted')).toHaveLength(definition.objectives.length);
+      console.info(
+        `${definition.title}: ${status.elapsed.toFixed(0)} s, ${status.pilots[0]?.kills} kills, ${status.pilots[0]?.losses} losses`,
+      );
+    },
+    60_000,
+  );
+});
+
+describe('MissionManager', () => {
+  const [patrol, , defence] = CAMPAIGN as [MissionDefinition, MissionDefinition, MissionDefinition];
+
+  it('advances through the objectives in order', () => {
+    const simulation = createSimulation(patrol);
+    simulation.step(new Map());
+    expect(simulation.mission.status()).toMatchObject({ objective: 0, done: 0, total: 2 });
+    for (const aircraft of simulation.world.aircraft) if (aircraft.id !== 'p1') aircraft.takeDamage(999);
+    simulation.step(new Map());
+    expect(simulation.mission.status()).toMatchObject({ objective: 1, done: 0, total: 3 });
+  });
+
+  it('sends more raiders against more pilots', () => {
+    const simulation = createSimulation(patrol, 3);
+    simulation.step(new Map());
+    expect(simulation.mission.status().total).toBe(4);
+  });
+
+  it('replaces lost aircraft until the spares run out, then fails', () => {
+    const simulation = createSimulation(patrol);
+    const dive = () => ({ ...NEUTRAL_INPUT, steerY: -1 });
+    const events = run(simulation, 120, dive, () => simulation.mission.status().phase !== 'active');
+    expect(simulation.mission.status()).toMatchObject({ phase: 'failed', spares: 0 });
+    expect(events.filter((e) => e.type === 'aircraftDestroyed' && e.id === 'p1')).toHaveLength(4);
+    expect(events.at(-1)).toEqual({ type: 'missionEnded', outcome: 'failed' });
+  });
+
+  it('is lost when nobody stops the bombers', () => {
+    const simulation = createSimulation(defence);
+    // Circles over the sea and lets it happen.
+    const idle = () => ({ ...NEUTRAL_INPUT, steerX: -0.6 });
+    run(simulation, 600, idle, () => simulation.mission.status().phase !== 'active');
+    expect(simulation.world.structuresIn('hangars').some((h) => h.standing)).toBe(false);
+    expect(simulation.mission.status().phase).toBe('failed');
+  }, 30_000);
+
+  it('makes every pilot an opponent in a dogfight and ends it at the kill limit', () => {
+    const simulation = createSimulation(DOGFIGHT, 2);
+    simulation.step(new Map());
+    const [first, second] = [...simulation.world.aircraft];
+    expect(first!.faction).not.toBe(second!.faction);
+    for (let i = 0; i < 10; i++) simulation.mission.observe({ type: 'aircraftDestroyed', id: 'p2', by: 'p1', position: second!.position });
+    simulation.step(new Map());
+    expect(simulation.mission.status().phase).toBe('completed');
+  });
+});
+
+describe('EnemyAI', () => {
+  it('patrols, then pursues, attacks and hits a pilot who comes close', () => {
+    const simulation = createSimulation(CAMPAIGN[0]!);
+    simulation.step(new Map());
+    const raider = [...simulation.world.aircraft].find((a) => a.id !== 'p1')!;
+    expect(simulation.ai.behaviourOf(raider.id)).toBe('patrol');
+
+    const seen = new Set<string>();
+    const events: GameEvent[] = [];
+    // The player circles over Middle Rock and never shoots.
+    const circle = vec3(-150, 330, 250);
+    for (let t = 0; t < 120; t += TICK) {
+      const self = simulation.world.findAircraft('p1')!;
+      const far = distance(self.position, circle) > 500;
+      simulation.step(new Map([['p1', far ? steerTo(self, circle) : { ...NEUTRAL_INPUT, steerX: 0.3 }]]));
+      for (const a of simulation.world.aircraft) seen.add(simulation.ai.behaviourOf(a.id) ?? 'player');
+      events.push(...simulation.drainEvents());
+    }
+    expect([...seen]).toEqual(expect.arrayContaining(['patrol', 'pursue', 'attack']));
+    expect(events.some((e) => e.type === 'aircraftHit' && e.id === 'p1')).toBe(true);
+  }, 30_000);
+
+  it('does not fly into the ground on its own', () => {
+    for (const definition of CAMPAIGN) {
+      const simulation = createSimulation(definition, 1, 11);
+      const events = run(simulation, 150, () => ({ ...NEUTRAL_INPUT, steerX: -0.5 }));
+      const crashes = events.filter((e) => e.type === 'aircraftDestroyed' && e.id !== 'p1' && e.by === null);
+      expect(crashes).toEqual([]);
+    }
+  }, 60_000);
+});

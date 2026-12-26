@@ -1,0 +1,316 @@
+import type { Aircraft } from '../aircraft/Aircraft';
+import type { ControlInput } from '../flight/ControlInput';
+import { interceptPoint, predictBombImpact } from '../shared/ballistics';
+import {
+  add,
+  addScaled,
+  clamp,
+  distance,
+  dot,
+  forwardOf,
+  headingOf,
+  horizontalDistance,
+  length,
+  rotateByAttitude,
+  subtract,
+  vec3,
+  wrapAngle,
+  type Vec3,
+} from '../shared/math';
+import { between, type Random } from '../shared/random';
+import type { WorldManager } from '../world/WorldManager';
+
+export type Behaviour = 'patrol' | 'pursue' | 'attack' | 'evade' | 'strike' | 'withdraw';
+export type SkillLevel = 'rookie' | 'regular' | 'veteran';
+
+interface Skill {
+  /** Radians the aim wanders off the perfect lead. */
+  readonly aimError: number;
+  readonly burst: number;
+  readonly pause: number;
+  readonly sight: number;
+  /** Chance to break away when hit. */
+  readonly nerve: number;
+}
+
+const SKILLS: Readonly<Record<SkillLevel, Skill>> = {
+  rookie: { aimError: 0.035, burst: 0.7, pause: 1.9, sight: 1100, nerve: 0.1 },
+  regular: { aimError: 0.024, burst: 1.0, pause: 1.4, sight: 1400, nerve: 0.2 },
+  veteran: { aimError: 0.014, burst: 1.4, pause: 0.9, sight: 1800, nerve: 0.35 },
+};
+
+export interface PilotOrders {
+  readonly skill: SkillLevel;
+  /** Waypoints flown in a loop while there is nothing to fight. */
+  readonly route: readonly Vec3[];
+  /** Bombers: the group of structures to destroy. */
+  readonly strikeGroup?: string;
+}
+
+interface PilotMind {
+  readonly orders: PilotOrders;
+  readonly phase: number;
+  behaviour: Behaviour;
+  time: number;
+  waypoint: number;
+  targetId: string | null;
+  evadeUntil: number;
+  evadeSide: number;
+  burstClock: number;
+  /** Bombers fly on after a pass before they turn back. */
+  runningOut: boolean;
+}
+
+const ATTACK_RANGE = 620;
+const ATTACK_CONE = 0.45;
+const FIRE_CONE = 0.075;
+const LOSE_RANGE = 2400;
+const BREAK_OFF_RANGE = 130;
+/** More than this many attackers at once stops being fun. */
+const MAX_ATTACKERS = 2;
+const WITHDRAWN_AT = 3300;
+const WINGMAN_GAP = 75;
+
+/**
+ * Flies every aircraft that has no human pilot. AI pilots only produce a ControlInput, so they are
+ * bound by exactly the same flight model and weapons as players.
+ */
+export class EnemyAI {
+  private readonly minds = new Map<string, PilotMind>();
+
+  constructor(
+    private readonly world: WorldManager,
+    private readonly random: Random,
+  ) {}
+
+  assign(aircraftId: string, orders: PilotOrders): void {
+    this.minds.set(aircraftId, {
+      orders,
+      phase: this.random() * 100,
+      behaviour: orders.strikeGroup ? 'strike' : 'patrol',
+      time: 0,
+      waypoint: 0,
+      targetId: null,
+      evadeUntil: 0,
+      evadeSide: 1,
+      burstClock: 0,
+      runningOut: false,
+    });
+  }
+
+  dismiss(aircraftId: string): void {
+    this.minds.delete(aircraftId);
+  }
+
+  controls(aircraftId: string): boolean {
+    return this.minds.has(aircraftId);
+  }
+
+  behaviourOf(aircraftId: string): Behaviour | null {
+    return this.minds.get(aircraftId)?.behaviour ?? null;
+  }
+
+  /** True once a bomber without bombs has left the fight for good. */
+  hasLeft(aircraft: Aircraft): boolean {
+    return (
+      this.minds.get(aircraft.id)?.behaviour === 'withdraw' &&
+      Math.hypot(aircraft.position.x, aircraft.position.z) > WITHDRAWN_AT
+    );
+  }
+
+  noticeHit(aircraftId: string): void {
+    const mind = this.minds.get(aircraftId);
+    if (!mind || mind.orders.strikeGroup || mind.behaviour === 'evade') return;
+    if (this.random() < SKILLS[mind.orders.skill].nerve) this.breakAway(mind, 1.6, 2.8);
+  }
+
+  decide(self: Aircraft, dt: number): ControlInput {
+    const mind = this.minds.get(self.id);
+    if (!mind) throw new Error(`No AI pilot assigned to aircraft ${self.id}`);
+    mind.time += dt;
+    const input = mind.orders.strikeGroup
+      ? this.flyBomber(self, mind, mind.orders.strikeGroup)
+      : this.flyFighter(self, mind, dt);
+    return this.avoidGround(self, input.fire ? input : this.keepApart(self, input));
+  }
+
+  private flyFighter(self: Aircraft, mind: PilotMind, dt: number): ControlInput {
+    const target = this.selectTarget(self, mind);
+    if (!target) {
+      mind.behaviour = 'patrol';
+      return this.followRoute(self, mind);
+    }
+    const range = distance(self.position, target.position);
+    if (mind.behaviour === 'evade') {
+      if (mind.time < mind.evadeUntil) return this.evade(mind);
+      mind.behaviour = 'pursue';
+    }
+    if (range < BREAK_OFF_RANGE) {
+      this.breakAway(mind, 1.2, 2.2);
+      return this.evade(mind);
+    }
+
+    const offNose = angleBetween(self, target.position);
+    const inPosition = range < ATTACK_RANGE && offNose < ATTACK_CONE;
+    const mayAttack = mind.behaviour === 'attack' || this.attackersOn(target.id) < MAX_ATTACKERS;
+    mind.behaviour = inPosition && mayAttack ? 'attack' : 'pursue';
+
+    return mind.behaviour === 'attack'
+      ? this.attack(self, target, mind, dt)
+      : this.pursue(self, target, range);
+  }
+
+  private selectTarget(self: Aircraft, mind: PilotMind): Aircraft | null {
+    const current = mind.targetId === null ? undefined : this.world.findAircraft(mind.targetId);
+    if (current?.alive && distance(current.position, self.position) < LOSE_RANGE) return current;
+    const sight = SKILLS[mind.orders.skill].sight;
+    const found = this.world.nearestHostile(self.position, self.faction, sight);
+    mind.targetId = found?.id ?? null;
+    return found;
+  }
+
+  private followRoute(self: Aircraft, mind: PilotMind): ControlInput {
+    const { route } = mind.orders;
+    const waypoint = route[mind.waypoint % route.length];
+    if (!waypoint) return steer(self, addScaled(self.position, forwardOf(self.flight.attitude), 500));
+    if (horizontalDistance(self.position, waypoint) < 220) mind.waypoint += 1;
+    return { ...steer(self, waypoint), throttle: throttleTo(self, 0.6) };
+  }
+
+  private pursue(self: Aircraft, target: Aircraft, range: number): ControlInput {
+    // Aim slightly ahead so the chase cuts the corner instead of trailing behind.
+    const ahead = addScaled(target.position, target.velocity, clamp(range / 400, 0, 2));
+    const aligned = angleBetween(self, ahead) < 0.5;
+    return {
+      ...steer(self, ahead),
+      throttle: throttleTo(self, range > 350 || !aligned ? 1 : 0.6),
+      boost: range > 800 && aligned,
+    };
+  }
+
+  private attack(self: Aircraft, target: Aircraft, mind: PilotMind, dt: number): ControlInput {
+    const skill = SKILLS[mind.orders.skill];
+    const shotSpeed = self.spec.gun.muzzleSpeed + self.flight.speed;
+    const lead = interceptPoint(self.position, shotSpeed, target.position, target.velocity);
+    const aim = lead?.point ?? target.position;
+    const range = distance(self.position, aim);
+    // Wandering aim: misses look like near misses, not like dice rolls.
+    const wander = skill.aimError * range;
+    const t = mind.time + mind.phase;
+    const offset = vec3(Math.sin(t * 1.3), Math.sin(t * 1.9 + 1), Math.cos(t * 1.1));
+    const input = steer(self, addScaled(aim, offset, wander));
+
+    mind.burstClock = (mind.burstClock + dt) % (skill.burst + skill.pause);
+    const fire = mind.burstClock < skill.burst && angleBetween(self, aim) < FIRE_CONE + skill.aimError;
+    return { ...input, throttle: throttleTo(self, range > 250 ? 0.9 : 0.35), fire };
+  }
+
+  private breakAway(mind: PilotMind, minSeconds: number, maxSeconds: number): void {
+    mind.behaviour = 'evade';
+    mind.evadeUntil = mind.time + between(this.random, minSeconds, maxSeconds);
+    mind.evadeSide = this.random() < 0.5 ? -1 : 1;
+  }
+
+  private evade(mind: PilotMind): ControlInput {
+    const weave = Math.sin((mind.time + mind.phase) * 2.2);
+    return {
+      steerX: mind.evadeSide,
+      steerY: 0.35 + weave * 0.6,
+      throttle: 1,
+      boost: true,
+      fire: false,
+      bomb: false,
+    };
+  }
+
+  private flyBomber(self: Aircraft, mind: PilotMind, strikeGroup: string): ControlInput {
+    const target = this.world
+      .structuresIn(strikeGroup)
+      .filter((s) => s.standing)
+      .sort((a, b) => distance(a.position, self.position) - distance(b.position, self.position))[0];
+
+    if (!target || self.loadout.bombs < 1 || mind.behaviour === 'withdraw') {
+      mind.behaviour = 'withdraw';
+      const out = Math.max(1, Math.hypot(self.position.x, self.position.z));
+      const away = WITHDRAWN_AT + 600;
+      const exit = vec3((self.position.x / out) * away, 320, (self.position.z / out) * away);
+      return { ...steer(self, exit), throttle: 1 };
+    }
+
+    const range = horizontalDistance(self.position, target.position);
+    if (range > 1000) mind.runningOut = false;
+    else if (range < 160) mind.runningOut = true;
+
+    const height = target.position.y + 190;
+    const heading = mind.runningOut
+      ? addScaled(self.position, forwardOf({ ...self.flight.attitude, pitch: 0 }), 600)
+      : target.position;
+    const impact = predictBombImpact(self.position, self.velocity, (x, z) => this.world.terrain.heightAt(x, z));
+    const reach = Math.max(target.spec.hull.x, target.spec.hull.z) + 14;
+    return {
+      ...steer(self, { ...heading, y: height }),
+      throttle: 1,
+      bomb: horizontalDistance(impact, target.position) < reach,
+    };
+  }
+
+  /** Edges away from wingmen, so squadrons that chase the same target do not merge into one. */
+  private keepApart(self: Aircraft, input: ControlInput): ControlInput {
+    const right = rotateByAttitude({ ...self.flight.attitude, bank: 0 }, vec3(1, 0, 0));
+    let push = 0;
+    for (const other of this.world.aircraft) {
+      if (other === self || !other.alive || other.faction !== self.faction) continue;
+      const gap = distance(other.position, self.position);
+      if (gap > WINGMAN_GAP) continue;
+      const side = dot(subtract(other.position, self.position), right);
+      const otherIsRight = Math.abs(side) > 0.5 ? side > 0 : other.id > self.id;
+      push += (otherIsRight ? -1 : 1) * (1 - gap / WINGMAN_GAP);
+    }
+    return push === 0 ? input : { ...input, steerX: clamp(input.steerX + push, -1, 1) };
+  }
+
+  private avoidGround(self: Aircraft, input: ControlInput): ControlInput {
+    const { position, velocity } = self;
+    let pull = 0;
+    for (const seconds of [0.6, 1.4, 2.4, 3.6]) {
+      const ahead = add(position, vec3(velocity.x * seconds, velocity.y * seconds, velocity.z * seconds));
+      const clearance = ahead.y - this.world.terrain.surfaceAt(ahead.x, ahead.z);
+      pull = Math.max(pull, clamp((60 - clearance) / 40, 0, 1));
+    }
+    return pull > 0 ? { ...input, steerY: Math.max(input.steerY * (1 - pull), pull), bomb: input.bomb } : input;
+  }
+
+  private attackersOn(targetId: string): number {
+    let count = 0;
+    for (const mind of this.minds.values()) {
+      if (mind.behaviour === 'attack' && mind.targetId === targetId) count += 1;
+    }
+    return count;
+  }
+}
+
+/** Turns the nose towards a point. The rate terms stop it from swinging past. */
+const steer = (self: Aircraft, point: Vec3): ControlInput => {
+  const { attitude, yawRate, pitchRate } = self.flight;
+  const wanted = headingOf(subtract(point, self.position));
+  const yawError = wrapAngle(wanted.yaw - attitude.yaw);
+  const pitchError = clamp(wanted.pitch, -0.9, 0.9) - attitude.pitch;
+  return {
+    steerX: clamp(-(yawError * 3.2 - yawRate * 0.8), -1, 1),
+    steerY: clamp(pitchError * 3.2 - pitchRate * 0.8, -1, 1),
+    throttle: 0,
+    boost: false,
+    fire: false,
+    bomb: false,
+  };
+};
+
+const throttleTo = (self: Aircraft, wanted: number): number =>
+  clamp((wanted - self.flight.throttle) * 8, -1, 1);
+
+const angleBetween = (self: Aircraft, point: Vec3): number => {
+  const nose = forwardOf(self.flight.attitude);
+  const to = subtract(point, self.position);
+  const cosine = (nose.x * to.x + nose.y * to.y + nose.z * to.z) / Math.max(1e-6, length(to));
+  return Math.acos(clamp(cosine, -1, 1));
+};

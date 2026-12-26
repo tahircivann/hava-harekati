@@ -1,0 +1,231 @@
+import type { Frame, OwnFrame } from '../../application/Frame';
+import type { MissionStatus } from '../../domain/mission/MissionManager';
+import type { GameEvent } from '../../domain/shared/events';
+import { clamp } from '../../domain/shared/math';
+import { h, setText } from '../dom';
+import { liveryOf } from '../liveries';
+import { MarkerLayer, type ViewProjection } from './MarkerLayer';
+import { Radar } from './Radar';
+
+const MESSAGE_SECONDS = 4;
+const SVG = 'http://www.w3.org/2000/svg';
+const DIAL_RADIUS = 52;
+/** The dials are open at the bottom. */
+const DIAL_SWEEP = 0.72;
+
+/** Round instrument: an arc that fills up around a large number. */
+class Dial {
+  readonly root: HTMLElement;
+  private readonly value = h('b');
+  private readonly arc: SVGCircleElement;
+
+  constructor(className: string, unit: string) {
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('viewBox', '0 0 120 120');
+    const circle = (name: string): SVGCircleElement => {
+      const element = document.createElementNS(SVG, 'circle');
+      element.setAttribute('class', name);
+      element.setAttribute('cx', '60');
+      element.setAttribute('cy', '60');
+      element.setAttribute('r', String(DIAL_RADIUS));
+      element.setAttribute('pathLength', '1');
+      element.setAttribute('transform', `rotate(${90 + (1 - DIAL_SWEEP) * 180} 60 60)`);
+      svg.append(element);
+      return element;
+    };
+    circle('track').style.strokeDasharray = `${DIAL_SWEEP} 1`;
+    this.arc = circle('fill');
+    this.root = h('div', { className: `dial ${className}` }, svg, h('p', {}, this.value, h('span', {}, unit)));
+  }
+
+  set(text: string, fraction: number, alarm = false): void {
+    setText(this.value, text);
+    this.arc.style.strokeDasharray = `${(clamp(fraction, 0, 1) * DIAL_SWEEP).toFixed(3)} 1`;
+    this.root.classList.toggle('alarm', alarm);
+  }
+}
+
+/** Everything drawn over the battle: instruments, objective, messages, radar and target markers. */
+export class GameHUD {
+  readonly root: HTMLElement;
+  private readonly markers = new MarkerLayer();
+  private readonly radar = new Radar();
+  private readonly speed = new Dial('speed', 'km/h');
+  private readonly ammo = new Dial('ammo', 'rounds');
+  private readonly throttle = h('i');
+  private readonly boost = h('i');
+  private readonly altitude = h('b');
+  private readonly bombs = h('div', { className: 'bombs' });
+  private readonly hull = h('i');
+  private readonly spares = h('span', { className: 'spares' });
+  private readonly step = h('span');
+  private readonly objective = h('strong');
+  private readonly progress = h('em');
+  private readonly note = h('small');
+  private readonly alert = h('p', { className: 'alert' });
+  private readonly messages = h('div', { className: 'messages' });
+  private readonly feed = h('ul', { className: 'feed' });
+  private readonly scores = h('ol', { className: 'scores' });
+  private readonly hurt = h('div', { className: 'hurt' });
+  private hurtLevel = 0;
+  private scoreText = '';
+
+  constructor() {
+    this.root = h(
+      'div',
+      { className: 'hud', hidden: true },
+      this.hurt,
+      this.markers.canvas,
+      h('div', { className: 'corner' }, this.radar.canvas),
+      h('div', { className: 'objective' }, this.step, h('p', {}, this.objective, this.progress), this.note),
+      this.messages,
+      this.alert,
+      h('div', { className: 'side' }, this.scores, this.feed),
+      h(
+        'div',
+        { className: 'panel left' },
+        this.speed.root,
+        h(
+          'dl',
+          {},
+          h('dt', {}, 'Altitude'),
+          h('dd', {}, this.altitude, ' m'),
+          h('dt', {}, 'Throttle'),
+          h('dd', { className: 'bar' }, this.throttle),
+          h('dt', {}, 'Boost'),
+          h('dd', { className: 'bar boost' }, this.boost),
+        ),
+      ),
+      h('div', { className: 'panel middle' }, h('span', {}, 'Hull'), h('div', { className: 'bar hull' }, this.hull), this.spares),
+      h('div', { className: 'panel right' }, h('div', { className: 'load' }, h('span', {}, 'Bombs'), this.bombs), this.ammo.root),
+    );
+  }
+
+  begin(): void {
+    this.messages.replaceChildren();
+    this.feed.replaceChildren();
+    this.hurtLevel = 0;
+  }
+
+  notice(events: readonly GameEvent[], frame: Frame, ownId: string): void {
+    const nameOf = (id: string): string =>
+      frame.mission.pilots.find((p) => p.id === id)?.callsign ?? (frame.structures.some((s) => s.id === id) ? 'Flak' : 'Raider');
+    for (const event of events) {
+      switch (event.type) {
+        case 'aircraftHit':
+          if (event.id === ownId) this.hurtLevel = Math.min(1, this.hurtLevel + 0.4);
+          else if (event.by === ownId) this.markers.confirmHit(false);
+          break;
+        case 'structureHit':
+          if (event.by === ownId) this.markers.confirmHit(false);
+          break;
+        case 'aircraftDestroyed': {
+          if (event.by === ownId) this.markers.confirmHit(true);
+          if (event.id === ownId) this.report(event.by === null ? 'You crashed' : `${nameOf(event.by)} shot you down`, true);
+          else if (event.by === ownId) this.report(`You shot down ${withArticle(nameOf(event.id))}`, true);
+          else this.report(event.by === null ? `${nameOf(event.id)} crashed` : `${nameOf(event.by)} shot down ${withArticle(nameOf(event.id))}`, false);
+          break;
+        }
+        case 'structureDestroyed':
+          if (event.by === ownId) this.markers.confirmHit(true);
+          break;
+        case 'objectiveCompleted':
+          this.say('Objective complete', true);
+          break;
+        case 'reinforcements':
+          this.say(event.text);
+          break;
+        case 'resupplied':
+          if (event.id === ownId) this.say('Repaired and rearmed', true);
+          break;
+        case 'missionEnded':
+          this.say(event.outcome === 'completed' ? 'Mission complete' : 'Mission failed', event.outcome === 'completed');
+          break;
+        default:
+          break;
+      }
+    }
+  }
+
+  update(frame: Frame, view: ViewProjection, stick: { x: number; y: number }, dt: number): void {
+    this.hurtLevel = Math.max(0, this.hurtLevel - dt * 1.6);
+    this.hurt.style.opacity = this.hurtLevel.toFixed(2);
+    this.markers.draw(frame, view, stick, dt);
+    this.radar.draw(frame);
+    this.updateMission(frame.mission);
+    if (frame.own) this.updateInstruments(frame.own);
+    setText(this.alert, this.alertFor(frame));
+  }
+
+  private updateInstruments(own: OwnFrame): void {
+    const { aircraft } = own;
+    this.speed.set(String(Math.round(aircraft.speed * 3.6)), aircraft.speed / 145);
+    this.ammo.set(String(own.ammo), own.ammo / own.maxAmmo, own.ammo < 80);
+    setText(this.altitude, String(Math.max(0, Math.round(own.altitude))));
+    this.throttle.style.width = `${Math.round(own.throttle * 100)}%`;
+    this.boost.style.width = `${Math.round(own.boostCharge * 100)}%`;
+    this.hull.style.width = `${Math.round(aircraft.health * 100)}%`;
+    this.hull.parentElement?.classList.toggle('alarm', aircraft.health < 0.35);
+    if (this.bombs.childElementCount !== own.maxBombs) {
+      this.bombs.replaceChildren(...Array.from({ length: own.maxBombs }, () => h('i')));
+    }
+    [...this.bombs.children].forEach((pip, i) => pip.classList.toggle('spent', i >= own.bombs));
+  }
+
+  private updateMission(mission: MissionStatus): void {
+    const versus = mission.kind === 'duel';
+    setText(this.step, versus ? 'Dogfight' : `Objective ${mission.objective + 1} of ${mission.objectiveCount}`);
+    if (this.objective.textContent !== mission.label) {
+      setText(this.objective, mission.label);
+      const banner = this.objective.parentElement;
+      banner?.getAnimations().forEach((animation) => animation.cancel());
+      banner?.animate([{ scale: 1.35, color: '#ffc94a' }, { scale: 1 }], { duration: 1400, easing: 'ease-out' });
+    }
+    const counted = mission.total > 1 && !versus && mission.kind !== 'returnToBase';
+    setText(this.progress, counted ? `${mission.done}/${mission.total}` : '');
+    setText(this.note, mission.note);
+    setText(this.spares, mission.spares === null ? '' : `${mission.spares} spare aircraft`);
+
+    const text = mission.pilots.length > 1 ? JSON.stringify(mission.pilots.map((p) => [p.id, p.kills])) : '';
+    if (text !== this.scoreText) {
+      this.scoreText = text;
+      const ranked = text ? [...mission.pilots].sort((a, b) => b.kills - a.kills) : [];
+      this.scores.replaceChildren(
+        ...ranked.map((p) =>
+          h('li', { style: `--livery:${liveryOf(p.id, mission.pilots)}` }, h('span', {}, p.callsign), h('b', {}, String(p.kills))),
+        ),
+      );
+    }
+  }
+
+  private alertFor(frame: Frame): string {
+    const { own, mission } = frame;
+    if (!own || mission.phase !== 'active') return '';
+    if (!own.aircraft.alive) {
+      const record = mission.pilots.find((p) => p.id === own.aircraft.id);
+      if (record?.grounded) return 'No spare aircraft left. Your friends are still flying.';
+      return `New aircraft in ${Math.ceil(record?.relaunchIn ?? 0)}`;
+    }
+    if (own.outsideAirspace) return 'Turning back to the bay';
+    const needsService = own.ammo < own.maxAmmo * 0.95 || own.bombs < own.maxBombs || own.aircraft.health < 1;
+    if (own.overBase && needsService) return 'Repairing and rearming';
+    if (own.ammo === 0) return 'Out of ammunition. Rearm low over the runway.';
+    return '';
+  }
+
+  private say(text: string, good = false): void {
+    const line = h('p', { className: good ? 'good' : '' }, text);
+    this.messages.append(line);
+    while (this.messages.childElementCount > 3) this.messages.firstElementChild?.remove();
+    setTimeout(() => line.remove(), MESSAGE_SECONDS * 1000);
+  }
+
+  private report(text: string, own: boolean): void {
+    const line = h('li', { className: own ? 'own' : '' }, text);
+    this.feed.append(line);
+    while (this.feed.childElementCount > 5) this.feed.firstElementChild?.remove();
+    setTimeout(() => line.remove(), 6000);
+  }
+}
+
+const withArticle = (name: string): string => (name === 'Raider' ? 'a raider' : name);

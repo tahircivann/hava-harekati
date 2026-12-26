@@ -1,0 +1,85 @@
+import type { MissionDefinition } from '../domain/mission/MissionDefinition';
+import { findMission } from '../domain/mission/missions';
+import type { Pilot } from './GameSimulation';
+import type { GuestSession } from './GuestSession';
+import type { GuestNetwork } from './network';
+import { decodeHostMessage, encode, PROTOCOL_VERSION, type HostMessage, type PackedInput } from './protocol';
+
+export type StartGuestSession = (
+  definition: MissionDefinition,
+  pilotId: string,
+  sendInputs: (sequence: number, inputs: readonly PackedInput[]) => void,
+) => GuestSession;
+
+/** A friend's side of the room. The host decides when missions start and end. */
+export class GuestRoom {
+  onRosterChanged: (pilots: readonly Pilot[]) => void = () => {};
+  onMissionStarted: (session: GuestSession) => void = () => {};
+  onReturnToLobby: () => void = () => {};
+  /** The connection is over. `reason` can be shown to the player as it is. */
+  onClosed: (reason: string) => void = () => {};
+  private pilotId = '';
+  private session: GuestSession | null = null;
+  private closed = false;
+
+  constructor(
+    private readonly network: GuestNetwork,
+    callsign: string,
+    private readonly startSession: StartGuestSession,
+  ) {
+    network.onMessage = (text) => {
+      const message = decodeHostMessage(text);
+      if (message) this.receive(message);
+    };
+    network.onDisconnect = () => this.finish('The connection to the host was lost.');
+    network.send(encode({ type: 'hello', version: PROTOCOL_VERSION, callsign }));
+  }
+
+  leave(): void {
+    this.closed = true;
+    this.endSession();
+    this.network.close();
+  }
+
+  private receive(message: HostMessage): void {
+    switch (message.type) {
+      case 'welcome':
+        this.pilotId = message.pilotId;
+        break;
+      case 'refused':
+        this.finish(message.reason);
+        break;
+      case 'roster':
+        this.onRosterChanged(message.pilots);
+        break;
+      case 'start': {
+        const definition = findMission(message.missionId);
+        if (!definition) return this.finish('The host started a mission this version does not know.');
+        this.endSession();
+        this.session = this.startSession(definition, this.pilotId, (sequence, inputs) =>
+          this.network.send(encode({ type: 'input', sequence, inputs })),
+        );
+        this.onMissionStarted(this.session);
+        break;
+      }
+      case 'snapshot':
+        this.session?.receive(message);
+        break;
+      case 'lobby':
+        this.endSession();
+        this.onReturnToLobby();
+        break;
+    }
+  }
+
+  private endSession(): void {
+    this.session?.dispose();
+    this.session = null;
+  }
+
+  private finish(reason: string): void {
+    if (this.closed) return;
+    this.leave();
+    this.onClosed(reason);
+  }
+}

@@ -1,0 +1,324 @@
+import { Vector3 } from 'three';
+import type { GameSession } from '../application/GameSession';
+import { GuestRoom } from '../application/GuestRoom';
+import { GuestSession } from '../application/GuestSession';
+import { HostRoom } from '../application/HostRoom';
+import { HostSession } from '../application/HostSession';
+import { normalizeCode, type Matchmaking } from '../application/network';
+import type { CollisionWorld } from '../domain/combat/CollisionWorld';
+import type { MissionDefinition } from '../domain/mission/MissionDefinition';
+import { CAMPAIGN, DEMO } from '../domain/mission/missions';
+import type { Vec3 } from '../domain/shared/math';
+import type { Terrain } from '../domain/world/Terrain';
+import { SoundSystem } from './audio/SoundSystem';
+import { CameraController } from './camera/CameraController';
+import { GameHUD } from './hud/GameHUD';
+import type { ScreenPoint } from './hud/MarkerLayer';
+import { InputController } from './input/InputController';
+import { Menu, type FlightContext, type MenuActions } from './menu/Menu';
+import { GameRenderer } from './rendering/GameRenderer';
+import type { ModelLibrary } from './rendering/ModelLibrary';
+import { saveSettings, type Settings } from './settings';
+
+type Company =
+  | { readonly role: 'solo' }
+  | { readonly role: 'host'; readonly room: HostRoom }
+  | { readonly role: 'guest'; readonly room: GuestRoom };
+
+const SOLO: Company = { role: 'solo' };
+const HOST_ID = 'host';
+const DEBRIEF_DELAY = 2800;
+const DEMO_SECONDS = 100;
+
+/** Connects menu, sessions and everything that presents them. */
+export class App implements MenuActions {
+  private readonly renderer: GameRenderer;
+  private readonly camera: CameraController;
+  private readonly input: InputController;
+  private readonly sound: SoundSystem;
+  private readonly hud = new GameHUD();
+  private readonly menu: Menu;
+
+  private session: GameSession;
+  private ownsSession = true;
+  private company: Company = SOLO;
+  private flying = false;
+  private paused = false;
+  private muted = false;
+  private demoAge = 0;
+  /** Counts attempts to connect, so an answer that arrives after "Cancel" is ignored. */
+  private attempt = 0;
+
+  constructor(
+    stage: HTMLElement,
+    private readonly terrain: Terrain,
+    models: ModelLibrary,
+    private readonly createCollision: () => CollisionWorld,
+    private readonly matchmaking: Matchmaking,
+    private readonly settings: Settings,
+  ) {
+    const canvas = document.createElement('canvas');
+    canvas.className = 'view';
+    this.renderer = new GameRenderer(canvas, models, terrain);
+    this.camera = new CameraController(terrain);
+    this.input = new InputController(canvas, settings);
+    this.sound = new SoundSystem(settings.volume);
+    this.menu = new Menu(settings, this);
+    stage.replaceChildren(canvas, this.hud.root, this.menu.root);
+
+    this.input.onPause = () => this.pause();
+    this.input.onToggleSound = () => {
+      this.muted = !this.muted;
+      this.sound.setVolume(this.muted ? 0 : this.settings.volume);
+    };
+    window.addEventListener('pointerdown', () => this.sound.unlock());
+    window.addEventListener('beforeunload', (event) => {
+      if (this.company.role === 'host' && this.flying) event.preventDefault();
+    });
+
+    this.session = this.createDemo();
+    this.present(this.session);
+  }
+
+  /** `inviteCode` comes from a link a friend sent. */
+  open(inviteCode: string | null): void {
+    if (inviteCode) this.menu.showFriends(normalizeCode(inviteCode));
+    else this.menu.showTitle();
+  }
+
+  advance(seconds: number): void {
+    const input = this.input.sample();
+    if (this.paused && this.company.role === 'solo') return;
+    this.session.advance(seconds, input);
+    // Nobody sees or hears a background tab. Without this, events would pile up until it returns.
+    if (document.hidden) this.watchForEnd(this.session.drainEvents());
+  }
+
+  draw(seconds: number): void {
+    if (!this.flying) this.keepDemoAlive(seconds);
+    const { session } = this;
+    const frame = session.frame();
+    const events = session.drainEvents();
+    this.camera.feel(events, session.pilotId);
+    this.camera.update(frame, this.input.lookBack, seconds);
+    this.renderer.render(frame, events, this.camera.camera, seconds);
+    if (this.flying) {
+      this.hud.notice(events, frame, session.pilotId);
+      this.hud.update(frame, this.project, this.input.stick, seconds);
+      this.sound.play(events, session.pilotId, this.camera.camera.position);
+      this.watchForEnd(events);
+    }
+    this.sound.hum(frame, !this.flying || this.paused);
+  }
+
+  // Menu actions
+
+  flySolo = (mission: MissionDefinition): void => {
+    this.company = SOLO;
+    this.fly(
+      new HostSession(mission, this.terrain, this.createCollision(), seed(), {
+        id: HOST_ID,
+        callsign: this.settings.callsign,
+      }),
+    );
+  };
+
+  startInRoom = (mission: MissionDefinition): void => {
+    if (this.company.role === 'host') this.fly(this.company.room.start(mission));
+  };
+
+  openRoom(): void {
+    const attempt = ++this.attempt;
+    this.menu.showConnecting('Opening a room');
+    this.matchmaking.openRoom().then(
+      (network) => {
+        if (attempt !== this.attempt) return network.close();
+        const host = { id: HOST_ID, callsign: this.settings.callsign };
+        const room = new HostRoom(
+          network,
+          host,
+          (definition, send) => new HostSession(definition, this.terrain, this.createCollision(), seed(), host, send),
+        );
+        room.onRosterChanged = () => {
+          if (!this.flying) this.showLobby();
+        };
+        this.company = { role: 'host', room };
+        this.showLobby();
+      },
+      (error: Error) => attempt === this.attempt && this.menu.showFriends('', error.message),
+    );
+  }
+
+  joinRoom(rawCode: string): void {
+    const code = normalizeCode(rawCode);
+    const attempt = ++this.attempt;
+    this.menu.showConnecting('Joining your friend');
+    this.matchmaking.joinRoom(code).then(
+      (network) => {
+        if (attempt !== this.attempt) return network.close();
+        const room = new GuestRoom(
+          network,
+          this.settings.callsign,
+          (definition, pilotId, send) =>
+            new GuestSession(definition, this.terrain, this.createCollision(), pilotId, send),
+        );
+        this.company = { role: 'guest', room };
+        const lobby = { code, inviteLink: '', isHost: false };
+        let pilots: Parameters<GuestRoom['onRosterChanged']>[0] = [];
+        room.onRosterChanged = (current) => {
+          pilots = current;
+          if (!this.flying) this.menu.showLobby({ ...lobby, pilots });
+        };
+        room.onMissionStarted = (session) => this.fly(session);
+        room.onReturnToLobby = () => {
+          this.land();
+          this.menu.showLobby({ ...lobby, pilots });
+        };
+        room.onClosed = (reason) => {
+          this.company = SOLO;
+          this.land();
+          this.menu.showFriends('', reason);
+        };
+      },
+      (error: Error) => attempt === this.attempt && this.menu.showFriends(code, error.message),
+    );
+  }
+
+  returnToLobby(): void {
+    if (this.company.role !== 'host') return;
+    this.land();
+    this.company.room.returnToLobby();
+    this.showLobby();
+  }
+
+  resume(): void {
+    this.paused = false;
+    this.menu.hide();
+    this.input.engage();
+  }
+
+  restart(): void {
+    this.flySolo(this.session.definition);
+  }
+
+  leave(): void {
+    this.attempt += 1;
+    const { company } = this;
+    this.company = SOLO;
+    if (this.flying) this.land();
+    if (company.role === 'host') company.room.close();
+    else if (company.role === 'guest') company.room.leave();
+    this.menu.showTitle();
+  }
+
+  settingsChanged(): void {
+    this.muted = false;
+    this.sound.setVolume(this.settings.volume);
+    saveSettings(this.settings);
+  }
+
+  // Flying
+
+  private fly(session: GameSession): void {
+    this.replaceSession(session);
+    this.flying = true;
+    this.paused = false;
+    this.menu.hide();
+    this.hud.begin();
+    this.hud.root.hidden = false;
+    this.input.engage();
+  }
+
+  private pause(): void {
+    if (!this.flying || this.paused) return;
+    this.paused = true;
+    this.input.release();
+    this.menu.showPause(this.context());
+  }
+
+  /** Back to the demo behind the menu. */
+  private land(): void {
+    this.flying = false;
+    this.paused = false;
+    this.input.release();
+    this.hud.root.hidden = true;
+    this.replaceSession(this.createDemo());
+  }
+
+  private replaceSession(session: GameSession): void {
+    // Sessions that belong to a room are disposed by the room.
+    if (this.ownsSession) this.session.dispose();
+    this.ownsSession = session.definition === DEMO || this.company.role === 'solo';
+    this.session = session;
+    this.present(session);
+  }
+
+  private present(session: GameSession): void {
+    this.demoAge = 0;
+    this.renderer.begin(session.definition);
+    this.camera.reset();
+  }
+
+  private context(): FlightContext {
+    return { mission: this.session.definition, role: this.company.role, pilotId: this.session.pilotId };
+  }
+
+  private watchForEnd(events: ReturnType<GameSession['drainEvents']>): void {
+    const end = events.find((e) => e.type === 'missionEnded');
+    if (!end || !this.flying) return;
+    const { session } = this;
+    if (end.type === 'missionEnded' && end.outcome === 'completed') this.recordProgress(session.definition);
+    setTimeout(() => {
+      if (this.session !== session || !this.flying) return;
+      this.paused = true;
+      this.input.release();
+      this.menu.showDebrief(this.context(), session.frame().mission);
+    }, DEBRIEF_DELAY);
+  }
+
+  private recordProgress(mission: MissionDefinition): void {
+    const index = CAMPAIGN.indexOf(mission);
+    if (index < 0 || index !== this.settings.progress) return;
+    this.settings.progress = index + 1;
+    saveSettings(this.settings);
+  }
+
+  private createDemo(): GameSession {
+    return new HostSession(DEMO, this.terrain, this.createCollision(), seed(), null);
+  }
+
+  private keepDemoAlive(seconds: number): void {
+    this.demoAge += seconds;
+    const sides = new Set(this.session.frame().aircraft.map((a) => a.faction));
+    const over = this.demoAge > 5 && sides.size < 2;
+    if (over || this.demoAge > DEMO_SECONDS) this.replaceSession(this.createDemo());
+  }
+
+  private showLobby(): void {
+    if (this.company.role !== 'host') return;
+    const { code, pilots } = this.company.room;
+    const link = new URL(location.href);
+    link.search = `?join=${code}`;
+    link.hash = '';
+    this.menu.showLobby({ code, inviteLink: link.href, pilots, isHost: true });
+  }
+
+  private readonly project = (point: Vec3): ScreenPoint => {
+    const { camera } = this.camera;
+    const view = new Vector3(point.x, point.y, point.z).applyMatrix4(camera.matrixWorldInverse);
+    const inFront = view.z < -0.5;
+    if (!inFront) {
+      // Behind the camera: far out in the direction to turn.
+      const reach = Math.max(1e-3, Math.hypot(view.x, view.y));
+      return {
+        x: window.innerWidth / 2 + (view.x / reach) * 5000,
+        y: window.innerHeight / 2 - (view.y / reach) * 5000,
+        inFront,
+      };
+    }
+    view.applyMatrix4(camera.projectionMatrix);
+    return { x: ((view.x + 1) / 2) * window.innerWidth, y: ((1 - view.y) / 2) * window.innerHeight, inFront };
+  };
+}
+
+const seed = (): number => Math.floor(Math.random() * 2 ** 31);

@@ -1,0 +1,70 @@
+# Architecture
+
+The game rules are plain TypeScript that knows nothing about Three.js, Rapier, the network or the browser. Everything else is attached around them. That is why the tests can fly whole missions in Node.
+
+## Layers
+
+| Layer | Folder | Contains | May import |
+| --- | --- | --- | --- |
+| Domain | `src/domain` | The rules of flight, combat, enemies, missions and the world | Only itself |
+| Application | `src/application` | One simulation step, solo, host and guest sessions, rooms, message format | Domain |
+| Infrastructure | `src/infrastructure` | Rapier collision queries, PeerJS connections | Domain, application, libraries |
+| Presentation | `src/presentation` | Rendering, HUD, menu, input, camera, sound | Domain, application, libraries |
+
+`src/main.ts` creates the adapters and hands them to the game. `tests/architecture.test.ts` fails if the domain or application layer imports a library or an outer layer, or if the presentation layer imports an adapter.
+
+## Domain
+
+| Context | Folder | Main types |
+| --- | --- | --- |
+| Flight | `flight` | `FlightController` turns a flight state and a `ControlInput` into the next state |
+| Aircraft | `aircraft` | `Aircraft` is the aggregate root that owns health, ammunition and flight state |
+| Combat | `combat` | `WeaponSystem`, `ProjectileSystem`, `DamageResolver`, and the `CollisionWorld` port |
+| Enemy | `enemy` | `EnemyAI` (patrol, pursue, attack, evade, strike, withdraw), `TurretAI` |
+| Mission | `mission` | `MissionManager`, `PilotRoster`, and the missions as data in `missions.ts` |
+| World | `world` | `WorldManager`, `Terrain`, `Structure`, the map of the bay |
+
+Contexts report what happened as events (`src/domain/shared/events.ts`). Missions, sound, effects and the kill feed all react to the same events.
+
+### Words used in the code
+
+- **Guard**: the players' side. **Raiders**: the enemy side.
+- **Kestrel**: the players' fighter. **Shrike**: the raider fighter. **Pelican**: the raider bomber.
+- **Structure**: anything on the ground or at anchor that can be hit or defended.
+- **Group**: a name that mission objectives use for their targets.
+- **Spares**: replacement aircraft, shared by all pilots in a mission.
+- **Service**: repair and rearm while flying low over the base.
+
+## One step of the game
+
+`GameSimulation.step` runs 60 times per second, independent of the frame rate:
+
+1. Every pilot provides a `ControlInput`: the mouse, the network or `EnemyAI`. Players and AI fly under the same rules.
+2. Aircraft move, then weapons and flak fire.
+3. Projectiles move, and hits and collisions become damage.
+4. Aircraft over the base are serviced, and the mission checks its objectives.
+
+The presentation layer never touches this state. It reads a `Frame` from the current `GameSession` and draws it. Solo, host and guest sessions all provide the same `Frame`.
+
+Rapier only answers questions: what does this shot hit, and what does this aircraft touch. Flight is not a rigid-body simulation, because the arcade handling is easier to tune directly.
+
+## Multiplayer
+
+- The host's browser runs the only real simulation and sends its state 20 times per second.
+- Guests send only their control input. They cannot claim hits or positions.
+- A guest's own aircraft reacts immediately: the guest predicts it with the same `FlightController`, then replays the inputs the host has not confirmed yet.
+- All other aircraft are drawn about 0.12 seconds in the past, so their movement stays smooth.
+- Guests hit slightly more easily (`AIM_ASSIST.remote`) to make up for that delay.
+- A worker timer keeps the host running while its tab is in the background.
+
+Raise `PROTOCOL_VERSION` in `src/application/protocol.ts` whenever messages or rules change. Rooms refuse players with a different version.
+
+## Common changes
+
+| To change | Edit |
+| --- | --- |
+| Handling, health or weapons of an aircraft | `src/domain/aircraft/AircraftSpec.ts` |
+| Buildings, ships and flak | `src/domain/world/Structure.ts` |
+| Missions | `src/domain/mission/missions.ts` |
+| Islands and target positions | `src/domain/world/bayMap.ts` |
+| Enemy skill | `src/domain/enemy/EnemyAI.ts` |
