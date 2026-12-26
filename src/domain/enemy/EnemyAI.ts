@@ -296,7 +296,8 @@ const steer = (self: Aircraft, point: Vec3): ControlInput => {
   const pitchError = clamp(wanted.pitch, -0.9, 0.9) - attitude.pitch;
   return {
     ...NEUTRAL_INPUT,
-    steerX: clamp(-(yawError * 3.2 - yawRate * 0.8), -1, 1),
+    // The turn goes on until the wings are level again, so the bank counts as well.
+    steerX: clamp(-(yawError * 3.2 - yawRate * 0.8 - Math.sin(attitude.bank) * 0.45), -1, 1),
     steerY: clamp(pitchError * 3.2 - pitchRate * 0.8, -1, 1),
   };
 };

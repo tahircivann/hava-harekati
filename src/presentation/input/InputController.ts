@@ -5,7 +5,12 @@ import { TouchControls } from './TouchControls';
 
 const DEAD_ZONE = 0.05;
 /** Above 1: fine near the centre, strong at the edge. */
-const RESPONSE = 1.45;
+const RESPONSE = 1.5;
+/** Mouse travel from the centre to full deflection, as a share of the window. */
+const MOUSE_TRAVEL = 0.6;
+/** Stick travel per second with the arrow keys: a tap is a small correction, holding is a full turn. */
+const KEY_PUSH = 2;
+const KEY_RETURN = 3.5;
 const ARROW_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] as const;
 
 /**
@@ -119,7 +124,7 @@ export class InputController {
   private moveStick(event: MouseEvent): void {
     if (!this.engaged || (event.movementX === 0 && event.movementY === 0)) return;
     this.steersWithKeys = false;
-    const radius = (Math.min(window.innerWidth, window.innerHeight) * 0.4) / this.settings.sensitivity;
+    const radius = (Math.min(window.innerWidth, window.innerHeight) * MOUSE_TRAVEL) / this.settings.sensitivity;
     this.stick.x += event.movementX / radius;
     this.stick.y -= event.movementY / radius;
     const reach = Math.hypot(this.stick.x, this.stick.y);
@@ -134,8 +139,8 @@ export class InputController {
     if (!this.steersWithKeys) return;
     const x = this.axis('ArrowLeft', 'ArrowRight');
     const y = this.axis('ArrowDown', 'ArrowUp');
-    this.stick.x = approach(this.stick.x, x * 0.9, dt * 4);
-    this.stick.y = approach(this.stick.y, y * 0.9, dt * 4);
+    this.stick.x = approach(this.stick.x, x, dt * keySpeed(this.stick.x, x));
+    this.stick.y = approach(this.stick.y, y, dt * keySpeed(this.stick.y, y));
   }
 
   private setButton(button: number, down: boolean): void {
@@ -161,6 +166,9 @@ export class InputController {
     this.keys.clear();
   }
 }
+
+/** Back towards the centre the stick moves faster than away from it. */
+const keySpeed = (from: number, to: number): number => (to === 0 || from * to < 0 ? KEY_RETURN : KEY_PUSH);
 
 const shape = (v: number): number => {
   const strength = clamp((Math.abs(v) - DEAD_ZONE) / (1 - DEAD_ZONE), 0, 1);

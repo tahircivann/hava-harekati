@@ -26,6 +26,7 @@ Built with TypeScript, Three.js, Rapier and Vite. All models, sounds, missions a
 
 On phones and tablets, steer with the left thumb and use the buttons on the right. The aircraft flies at full power unless you hold **Brake**.
 
+- **Steering:** the aircraft has weight. It banks first and then turns, and hard turns cost speed. Small, early movements work best. If the mouse feels too strong or too weak, change **Mouse sensitivity** under **Controls and settings**.
 - **Aiming:** shoot at the yellow circle ahead of a raider, not at the raider.
 - **Bombing:** fly low and straight, and release when the sight on the ground turns yellow.
 - **Repair and rearm:** fly low over your own runway. You do not need to land.

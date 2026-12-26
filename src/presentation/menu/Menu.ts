@@ -360,7 +360,7 @@ export class Menu {
             'span',
             { className: 'stats' },
             bar('Speed', (flight.boostSpeed - 90) / 66),
-            bar('Turning', (flight.turnRate - 0.5) / 0.7),
+            bar('Turning', (flight.turnRate - 0.4) / 0.56),
             bar('Armour', maxHealth / 165),
             bar('Bombs', maxBombs / 12),
           ),

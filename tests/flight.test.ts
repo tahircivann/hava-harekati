@@ -26,12 +26,35 @@ describe('FlightController', () => {
   it('turns right and drops the right wing when steering right', () => {
     const state = fly(1, { steerX: 1 });
     expect(state.position.x).toBeGreaterThan(5);
-    expect(state.attitude.yaw).toBeLessThan(-0.5);
+    expect(state.attitude.yaw).toBeLessThan(-0.25);
     expect(state.attitude.bank).toBeLessThan(-0.5);
   });
 
+  it('has weight: a tap barely moves it, and the turn follows the bank', () => {
+    const tap = fly(1.5, {}, fly(0.1, { steerX: 1, steerY: 1 }));
+    expect(Math.abs(tap.attitude.yaw)).toBeLessThan(0.08);
+    expect(tap.attitude.pitch).toBeLessThan(0.1);
+    const early = fly(0.25, { steerX: 1 });
+    expect(Math.abs(early.attitude.bank)).toBeGreaterThan(Math.abs(early.attitude.yaw) * 5);
+  });
+
+  it('holds a gentle turn with a little stick, without swinging past the bank', () => {
+    let steepest = 0;
+    let state = start;
+    for (let i = 0; i < 60 * 4; i++) {
+      state = controller.step(state, { ...NEUTRAL_INPUT, steerX: 0.3 }, 1 / 60);
+      steepest = Math.max(steepest, Math.abs(state.attitude.bank));
+    }
+    expect(steepest).toBeLessThan(Math.abs(state.attitude.bank) * 1.06);
+    expect(Math.abs(state.yawRate)).toBeLessThan(profile.turnRate * 0.5);
+  });
+
+  it('loses speed in a hard turn', () => {
+    expect(fly(4, { steerX: 1 }).speed).toBeLessThan(fly(4, {}).speed - 5);
+  });
+
   it('levels the wings again after a turn', () => {
-    expect(fly(2, {}, fly(1, { steerX: 1 })).attitude.bank).toBeCloseTo(0, 2);
+    expect(fly(3, {}, fly(1, { steerX: 1 })).attitude.bank).toBeCloseTo(0, 2);
   });
 
   it('trades speed for height and back', () => {
@@ -56,11 +79,11 @@ describe('FlightController', () => {
   });
 
   it('rolls right round while held, turns with the wings, and levels itself when released', () => {
-    const banked = fly(0.45, { roll: 1 });
+    const banked = fly(0.7, { roll: 1 });
     expect(banked.attitude.bank).toBeLessThan(-1);
     let state = start;
     let upsideDown = false;
-    for (let i = 0; i < 60 * 2; i++) {
+    for (let i = 0; i < 60 * 3; i++) {
       state = controller.step(state, { ...NEUTRAL_INPUT, roll: 1 }, 1 / 60);
       upsideDown ||= Math.abs(state.attitude.bank) > 2.8;
     }
@@ -71,7 +94,7 @@ describe('FlightController', () => {
 
   it('swings the nose with the rudder while the wings stay level', () => {
     const state = fly(1, { rudder: 1 });
-    expect(state.attitude.yaw).toBeLessThan(-0.2);
+    expect(state.attitude.yaw).toBeLessThan(-0.08);
     expect(state.attitude.bank).toBeCloseTo(0);
   });
 
