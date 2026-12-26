@@ -157,16 +157,57 @@ describe('FlightController', () => {
     expect(fly(4, {}, banked).attitude.bank).toBeCloseTo(0, 1);
   });
 
-  it('swings the nose with the rudder while the wings stay level', () => {
-    const state = fly(1, { rudder: 1 });
-    expect(state.attitude.yaw).toBeLessThan(-0.08);
-    expect(Math.abs(state.attitude.bank)).toBeLessThan(0.05);
+  describe('rudder', () => {
+    it.each([1, -1])('swings the nose sideways with the wings nearly level and costs speed: %i', (rudder) => {
+      const state = fly(2, { rudder });
+      expect(-state.attitude.yaw * rudder).toBeGreaterThan(0.45);
+      expect(-state.attitude.bank * rudder).toBeGreaterThan(0.1);
+      expect(Math.abs(state.attitude.bank)).toBeLessThan(0.3);
+      expect(state.speed).toBeLessThan(fly(2, {}).speed - 1);
+      expect(fly(1, {}, state).swing).toBeCloseTo(0, 2);
+    });
+
+    it('works together with an aim point that goes along with it', () => {
+      let state = start;
+      let steepest = 0;
+      let yaw = 0;
+      for (let i = 0; i < 120; i++) {
+        yaw -= state.swing / 60;
+        state = fly(1 / 60, { rudder: 1, aim: { yaw, pitch: 0 } }, state);
+        steepest = Math.max(steepest, Math.abs(state.attitude.bank));
+      }
+      expect(state.attitude.yaw).toBeLessThan(-0.45);
+      expect(steepest).toBeLessThan(0.35);
+    });
   });
 
-  it('slows down with the airbrake, and flaps help to turn when slow', () => {
+  it('slows down with the airbrake', () => {
     expect(fly(2, { airbrake: true }).speed).toBeLessThan(fly(2, {}).speed - 12);
+  });
+
+  describe('flaps', () => {
     const slow: FlightState = { ...start, speed: 50 };
-    expect(liftLimit(profile, fly(1, { flaps: true }, slow))).toBeGreaterThan(liftLimit(profile, slow) * 1.2);
+
+    it('take a moment to come down, then carry more and brake', () => {
+      expect(fly(0.5, { flaps: true }, slow).flaps).toBeLessThan(0.5);
+      const down = fly(1.5, { flaps: true }, slow);
+      expect(down.flaps).toBe(1);
+      expect(liftLimit(profile, down)).toBeGreaterThan(liftLimit(profile, { ...down, flaps: 0 }) * 1.3);
+      expect(fly(8, { flaps: true }).speed).toBeLessThan(fly(8, {}).speed - 5);
+      expect(fly(1.5, {}, down).flaps).toBe(0);
+    });
+
+    it('tighten a slow turn', () => {
+      const turn = { steerX: 1, steerY: 1, throttle: 1 };
+      expect(turnRate(fly(1.3, { ...turn, flaps: true }, slow), { ...turn, flaps: true })).toBeGreaterThan(
+        turnRate(fly(1.3, turn, slow), turn) * 1.15,
+      );
+    });
+
+    it('are pushed back up by fast air', () => {
+      const down = fly(1.5, { flaps: true }, slow);
+      expect(fly(1.5, { flaps: true }, { ...down, speed: 115 }).flaps).toBeLessThan(0.3);
+    });
   });
 
   it('is deterministic, so inputs can be replayed', () => {

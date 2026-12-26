@@ -57,6 +57,10 @@ Rapier only answers questions: what does this shot hit, and what does this aircr
 - Speed comes from thrust, drag, the extra drag of pulling, and height.
 - An input either has an `aim` (mouse and AI) or a stick (keys and touch). `flyTo` turns an aim point into roll and load, `flyByStick` does the same for the stick.
 
+The rudder adds a sideways swing. While Q or E is held, `InputController.follow` moves the aim point by the same swing. Without that, the aircraft would steer back to the old aim point and cancel the rudder.
+
+`AircraftFrame.surfaces` says where flaps, ailerons, elevator and rudder are, for every aircraft and on every machine. `rendering/ControlSurfaces.ts` turns the parts of the model with those names around their hinges.
+
 ## Dogfight
 
 A mission with `mode: 'versus'` makes every pilot a faction of their own. `rivals` lists AI pilots for somebody who starts alone. They are on the `PilotRoster` like players, so they have a name, a score and new aircraft. Every friend who joins takes the place of one of them.

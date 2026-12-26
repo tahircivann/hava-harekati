@@ -33,6 +33,7 @@ import { SERVICE_HEIGHT, SERVICE_RADIUS } from '../../domain/world/WorldManager'
 import { liveryOf } from '../liveries';
 import type { Quality } from '../settings';
 import { ATMOSPHERES } from './atmosphere';
+import { SurfaceRig } from './ControlSurfaces';
 import { Effects } from './Effects';
 import { createDetailTexture } from './detail';
 import { Landscape } from './Landscape';
@@ -50,6 +51,7 @@ const WING_TIP: Readonly<Record<AircraftFrame['model'], number>> = { kestrel: 5.
 interface AircraftView {
   readonly object: Object3D;
   readonly propellers: readonly Object3D[];
+  readonly rig: SurfaceRig;
 }
 
 interface StructureView {
@@ -259,7 +261,11 @@ export class GameRenderer {
       }
       pose(view.object, aircraft.position, aircraft.attitude);
       // The wings need an angle to the air to pull, the more so the slower it goes.
-      view.object.rotateX(clamp(aircraft.load * 0.016 * (80 / aircraft.speed) ** 2, -0.08, 0.17));
+      // Flaps give lift without it, and the rudder pushes the nose off the flight path.
+      const { surfaces } = aircraft;
+      view.object.rotateX(clamp(aircraft.load * 0.016 * (80 / aircraft.speed) ** 2, -0.08, 0.17) - surfaces.flaps * 0.05);
+      view.object.rotateY(-surfaces.rudder * 0.09);
+      view.rig.move(surfaces);
       for (const propeller of view.propellers) propeller.rotation.z += dt * (26 + aircraft.speed * 0.16);
       this.trail(aircraft, dt);
     }
@@ -272,7 +278,7 @@ export class GameRenderer {
 
   private createAircraft(aircraft: AircraftFrame, pilots: readonly PilotRecord[]): AircraftView {
     const object = this.models.create(aircraft.model, liveryOf(aircraft.id, pilots));
-    return { object, propellers: object.children.filter((child) => child.name.startsWith('Prop')) };
+    return { object, rig: new SurfaceRig(object), propellers: object.children.filter((child) => child.name.startsWith('Prop')) };
   }
 
   private trail(aircraft: AircraftFrame, dt: number): void {

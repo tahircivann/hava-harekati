@@ -103,10 +103,14 @@ export class ModelLibrary {
     for (const [part, geometry] of this.geometries(name, livery)) {
       const mesh = new Mesh(geometry, modelMaterial);
       mesh.name = part;
-      mesh.castShadow = true;
+      // Control surfaces are too small for their missing shadow to be noticed.
+      mesh.castShadow = !(name in AIRCRAFT_SPECS) || part === 'Body' || part.startsWith('Prop');
       mesh.receiveShadow = true;
       const node = this.source(name).getObjectByName(part);
-      if (node) mesh.position.copy(node.position);
+      if (node) {
+        mesh.position.copy(node.position);
+        mesh.quaternion.copy(node.quaternion);
+      }
       root.add(mesh);
     }
     return root;

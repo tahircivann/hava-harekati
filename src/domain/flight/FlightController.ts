@@ -74,7 +74,9 @@ const BOOST_SECONDS = 5;
 const BOOST_RECHARGE_SECONDS = 10;
 /** Charge needed to light the boost again after it has run out. */
 const BOOST_RELIGHT = 0.25;
-const FLAP_SECONDS = 0.8;
+const FLAP_SECONDS = 1.2;
+/** The air pushes the flaps back up from the first speed on, and fully at the second. In corner speeds. */
+const FLAP_SPEEDS = [1.15, 1.45] as const;
 const FLAP_LIFT = 0.35;
 const FLAP_DRAG = 0.45;
 const BRAKE_DRAG = 2.6;
@@ -87,7 +89,14 @@ const BANK_GAIN = 4.5;
 const MAX_BANK = 1.31;
 /** In g. */
 const TRIM = 0.25;
-const RUDDER_TURN = 0.2;
+/** Swing at full rudder. */
+export const RUDDER_TURN = 0.32;
+/** The outer wing runs faster and lifts, so the rudder drops the inner one a little, radians. */
+const RUDDER_LEAN = 0.2;
+/** Flying sideways costs speed. */
+const SLIP_DRAG = 0.6;
+/** How much rudder the mouse and the AI use for fine aiming. */
+const AIM_SWING = 0.14;
 /** How eagerly the nose goes to the aim point. */
 const AIM_GAIN = 3.3;
 /** Below about this angle to the aim point, small errors no longer call for a steep bank. */
@@ -98,6 +107,10 @@ const AIM_PUSH_RANGE = 0.7;
 /** What the wings can deliver at this speed, in g. Below 1 the nose drops: a stall. */
 export const liftLimit = (profile: FlightProfile, { speed, flaps }: Pick<FlightState, 'speed' | 'flaps'>): number =>
   profile.maxLoad * Math.min(1, (speed / profile.cornerSpeed) ** 2 * (1 + flaps * FLAP_LIFT));
+
+/** 0..1, how far the flaps can go down against the air. */
+export const flapRoom = (profile: FlightProfile, speed: number): number =>
+  1 - smoothstep(FLAP_SPEEDS[0], FLAP_SPEEDS[1], speed / profile.cornerSpeed);
 
 /**
  * Flight model of a fighter with propeller. The wings pull along the aircraft's own "up", gravity
@@ -137,7 +150,7 @@ export class FlightController {
     const throttle = clamp(state.throttle + input.throttle * THROTTLE_RATE * dt, 0, 1);
     const boosting = input.boost && state.boostCharge > (state.boosting ? 0 : BOOST_RELIGHT);
     const boostCharge = clamp(state.boostCharge + (boosting ? -dt / BOOST_SECONDS : dt / BOOST_RECHARGE_SECONDS), 0, 1);
-    const flaps = approach(state.flaps, input.flaps ? 1 : 0, dt / FLAP_SECONDS);
+    const flaps = approach(state.flaps, input.flaps ? flapRoom(p, state.speed) : 0, dt / FLAP_SECONDS);
     const braking = input.airbrake && !boosting;
 
     const forward = forwardOf(state.attitude);
@@ -147,14 +160,14 @@ export class FlightController {
     const maxRoll = p.rollRate * clamp(state.speed / 62, 0.4, 1);
 
     const wanted = input.aim
-      ? flyTo(input.aim, state, { forward, right, up }, lift, maxRoll)
+      ? flyTo(input.aim, input.rudder, state, { forward, right, up }, lift, maxRoll)
       : flyByStick(input, state, lift, maxRoll);
     const wantedRoll = Math.abs(input.roll) > 0.05 ? -input.roll * maxRoll : wanted.roll;
     const wantedSwing = clamp(wanted.swing + input.rudder * RUDDER_TURN, -RUDDER_TURN, RUDDER_TURN);
 
     const load = clamp(damp(state.load, wanted.load, p.response, dt), -PUSH * lift, lift);
     const rollRate = damp(state.rollRate, wantedRoll, p.response * 2.2, dt);
-    const swing = damp(state.swing, wantedSwing, p.response, dt);
+    const swing = damp(state.swing, wantedSwing, p.response * 1.5, dt);
 
     // The flight path bends towards the sum of lift and gravity.
     const weight = subtract(scale(forward, forward.y), UP);
@@ -165,7 +178,7 @@ export class FlightController {
 
     const { speed } = state;
     const thrust = p.acceleration * (boosting ? (p.boostSpeed / p.maxSpeed) ** 2 : lerp(IDLE, 1, throttle));
-    const roughness = 1 + flaps * FLAP_DRAG + (braking ? BRAKE_DRAG : 0);
+    const roughness = 1 + flaps * FLAP_DRAG + (braking ? BRAKE_DRAG : 0) + SLIP_DRAG * (swing / RUDDER_TURN) ** 2;
     const drag = this.drag * roughness * speed ** 2 + (this.inducedDrag * load ** 2) / speed ** 2;
     const change = thrust - drag - GRAVITY * forward.y;
 
@@ -187,10 +200,10 @@ export class FlightController {
 
 /** Keys and touch: sideways sets the bank and the aircraft holds its height in the turn, back pulls. */
 const flyByStick = (input: ControlInput, { attitude }: FlightState, lift: number, maxRoll: number): Handling => {
-  const { steerX, steerY } = input;
+  const { steerX, steerY, rudder } = input;
   const { bank, pitch } = attitude;
   const level = Math.cos(pitch);
-  const wantedBank = -steerX * (MAX_BANK + 0.12 * Math.max(0, steerY));
+  const wantedBank = -steerX * (MAX_BANK + 0.12 * Math.max(0, steerY)) - rudder * RUDDER_LEAN;
   // Half way through a loop the wings stay as they are until the pilot stops pulling.
   const looping = Math.abs(bank) > 1.75 && steerY > 0.3 && Math.abs(steerX) < 0.2;
   const toBank = looping ? 0 : clamp(wrapAngle(wantedBank - bank) * BANK_GAIN, -maxRoll, maxRoll);
@@ -216,7 +229,7 @@ interface Axes {
  * Mouse and AI: flies the way a trained pilot would to bring the nose to a point. Works out which
  * way the wings have to pull, rolls there and pulls. Close to the point the rudder does the rest.
  */
-const flyTo = (aim: AimPoint, { speed }: FlightState, { forward, right, up }: Axes, lift: number, maxRoll: number): Handling => {
+const flyTo = (aim: AimPoint, rudder: number, { speed }: FlightState, { forward, right, up }: Axes, lift: number, maxRoll: number): Handling => {
   const target = forwardOf({ ...aim, bank: 0 });
   const across = subtract(target, scale(forward, dot(target, forward)));
   const off = Math.acos(clamp(dot(target, forward), -1, 1));
@@ -234,11 +247,11 @@ const flyTo = (aim: AimPoint, { speed }: FlightState, { forward, right, up }: Ax
     // Lower targets close by: push the nose down with the wings nearly level.
     if (height < 0.4) along = addScaled(pull, zenith, 0.4 - height);
   }
-  const bankError = Math.atan2(-dot(along, right), dot(along, up));
+  const bankError = wrapAngle(Math.atan2(-dot(along, right), dot(along, up)) - rudder * RUDDER_LEAN);
   const fine = 1 - smoothstep(0.15, 0.4, off);
   return {
     load: clamp(dot(pull, up), -PUSH * lift, lift),
     roll: clamp(bankError * BANK_GAIN, -maxRoll, maxRoll),
-    swing: clamp(dot(target, right) * 3, -RUDDER_TURN, RUDDER_TURN) * 0.7 * fine,
+    swing: clamp(dot(target, right) * 2.1, -AIM_SWING, AIM_SWING) * fine,
   };
 };

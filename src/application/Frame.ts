@@ -1,11 +1,11 @@
 import type { Aircraft } from '../domain/aircraft/Aircraft';
 import type { AircraftModel } from '../domain/aircraft/AircraftSpec';
 import type { ProjectileSystem } from '../domain/combat/ProjectileSystem';
-import { liftLimit } from '../domain/flight/FlightController';
+import { liftLimit, RUDDER_TURN, flapRoom } from '../domain/flight/FlightController';
 import type { MissionStatus } from '../domain/mission/MissionManager';
 import { predictBombImpact } from '../domain/shared/ballistics';
 import type { Faction } from '../domain/shared/Faction';
-import type { Attitude, Vec3 } from '../domain/shared/math';
+import { clamp, type Attitude, type Vec3 } from '../domain/shared/math';
 import { isOutsideAirspace } from '../domain/world/airspace';
 import type { StructureKind } from '../domain/world/Structure';
 import type { WorldManager } from '../domain/world/WorldManager';
@@ -28,6 +28,18 @@ export interface Pose {
   readonly attitude: Attitude;
 }
 
+/** Where the moving parts of the wings and tail are. */
+export interface ControlSurfaces {
+  /** 0 up .. 1 fully down */
+  readonly flaps: number;
+  /** -1 rolling left .. 1 rolling right */
+  readonly ailerons: number;
+  /** -1 pushing .. 1 pulling */
+  readonly elevator: number;
+  /** -1 left .. 1 right */
+  readonly rudder: number;
+}
+
 export interface AircraftFrame extends Pose {
   readonly id: string;
   readonly callsign: string;
@@ -37,6 +49,7 @@ export interface AircraftFrame extends Pose {
   readonly speed: number;
   /** Pull on the wings in g. */
   readonly load: number;
+  readonly surfaces: ControlSurfaces;
   readonly boosting: boolean;
   readonly alive: boolean;
   /** 0..1 */
@@ -65,7 +78,10 @@ export interface OwnFrame {
   readonly altitude: number;
   readonly throttle: number;
   readonly boostCharge: number;
-  readonly flaps: number;
+  /** Radians per second the rudder moves the nose to the right. */
+  readonly swing: number;
+  /** Too fast for the flaps to come down all the way. */
+  readonly flapsHeldUp: boolean;
   readonly braking: boolean;
   readonly ammo: number;
   readonly maxAmmo: number;
@@ -117,9 +133,17 @@ const describe = (aircraft: Aircraft, pose: Pose): AircraftFrame => ({
   velocity: aircraft.velocity,
   speed: aircraft.flight.speed,
   load: aircraft.flight.load,
+  surfaces: surfacesOf(aircraft),
   boosting: aircraft.flight.boosting,
   alive: aircraft.alive,
   health: aircraft.loadout.health / aircraft.spec.maxHealth,
+});
+
+const surfacesOf = ({ flight, spec }: Aircraft): ControlSurfaces => ({
+  flaps: flight.flaps,
+  ailerons: clamp(-flight.rollRate / spec.flight.rollRate, -1, 1),
+  elevator: clamp((flight.load - 1) / (spec.flight.maxLoad - 1), -1, 1),
+  rudder: clamp(flight.swing / RUDDER_TURN, -1, 1),
 });
 
 const describeOwn = (world: WorldManager, aircraft: Aircraft, frame: AircraftFrame): OwnFrame => {
@@ -130,7 +154,8 @@ const describeOwn = (world: WorldManager, aircraft: Aircraft, frame: AircraftFra
     altitude: frame.position.y,
     throttle: flight.throttle,
     boostCharge: flight.boostCharge,
-    flaps: flight.flaps,
+    swing: flight.swing,
+    flapsHeldUp: flapRoom(spec.flight, flight.speed) < 0.9,
     braking: flight.braking,
     ammo: loadout.ammo,
     maxAmmo: spec.maxAmmo,

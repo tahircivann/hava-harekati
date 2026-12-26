@@ -97,8 +97,9 @@ export class App implements MenuActions {
   }
 
   advance(seconds: number): void {
-    const own = this.flying ? this.session.frame().own?.aircraft : undefined;
-    this.input.follow(own?.alive ? own.attitude : null, this.camera.hidesOwnAircraft);
+    const own = this.flying ? this.session.frame().own : null;
+    const flight = own?.aircraft.alive ? { attitude: own.aircraft.attitude, swing: own.swing } : null;
+    this.input.follow(flight, this.camera.hidesOwnAircraft, seconds);
     const input = this.input.sample();
     if (this.paused && this.company.role === 'solo') return;
     this.session.advance(seconds, input);

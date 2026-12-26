@@ -1,5 +1,5 @@
 import { NEUTRAL_INPUT, type AimPoint, type ControlInput } from '../../domain/flight/ControlInput';
-import { approach, clamp, dot, forwardOf, headingOf, lerpVec, wrapAngle, type Attitude, type Vec3 } from '../../domain/shared/math';
+import { addScaled, approach, clamp, dot, forwardOf, headingOf, lerpVec, rotateByAttitude, vec3, wrapAngle, type Attitude, type Vec3 } from '../../domain/shared/math';
 import type { Settings } from '../settings';
 import { TouchControls } from './TouchControls';
 
@@ -42,7 +42,8 @@ export class InputController {
   private fire = false;
   private bomb = false;
   private readonly keys = new Set<string>();
-  private flaps = false;
+  /** Position of the lever. The flaps themselves need a moment to follow. */
+  flaps = false;
   private steersWithKeys = false;
   private lastSample = 0;
   private wasLocked = false;
@@ -103,14 +104,25 @@ export class InputController {
     if (this.locked) document.exitPointerLock();
   }
 
-  /** Call before `sample` with the own aircraft, or null while there is none. */
-  follow(attitude: Attitude | null, fromNose: boolean): void {
-    if (!attitude || !this.engaged || this.usesTouch || this.steersWithKeys) {
+  /**
+   * Call before `sample` with the own aircraft, or null while there is none. `swing` is how fast its
+   * rudder moves the nose to the right.
+   */
+  follow(own: { readonly attitude: Attitude; readonly swing: number } | null, fromNose: boolean, dt: number): void {
+    // A new aircraft starts with its flaps up.
+    if (!own && this.engaged) this.flaps = false;
+    if (!own || !this.engaged || this.usesTouch || this.steersWithKeys) {
       this.aim = null;
       return;
     }
+    const { attitude, swing } = own;
     const nose = forwardOf(attitude);
     if (!this.aim) this.aim = aimAlong(nose);
+    if (this.axis('KeyQ', 'KeyE') !== 0) {
+      // The rudder takes the aim point along. Otherwise the aircraft would fight its own rudder to get back there.
+      const right = rotateByAttitude(attitude, vec3(1, 0, 0));
+      this.aim = aimAlong(addScaled(forwardOf({ ...this.aim, bank: 0 }), right, swing * dt));
+    }
     const wanted = forwardOf({ ...this.aim, bank: 0 });
     const angle = Math.acos(clamp(dot(wanted, nose), -1, 1));
     const reach = fromNose ? AIM_REACH_NOSE : AIM_REACH;

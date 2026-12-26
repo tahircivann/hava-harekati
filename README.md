@@ -16,10 +16,10 @@ Built with TypeScript, Three.js, Rapier and Vite. All models, sounds, missions a
 | Right mouse button or B | Drop bomb |
 | W / S | Throttle up / down |
 | A / D | Roll by hand |
-| Q / E | Rudder left / right |
+| Q / E | Rudder: swing the nose left / right |
 | Space or left Shift | Boost |
 | X | Airbrake |
-| G | Flaps: tighter turns at low speed, but more drag |
+| G | Flaps down / up: tighter turns at low speed, but more drag |
 | V | Change view: chase, far, nose |
 | C | Look back |
 | Esc or P | Pause |
@@ -30,6 +30,8 @@ On phones and tablets, steer with the left thumb and use the buttons on the righ
 - **Steering with the mouse:** move the yellow ring to where you want to go. The aircraft rolls, pulls and follows. The white crosshair shows where the guns point. You can change **Mouse sensitivity** under **Controls and settings**.
 - **Steering with keys or thumb:** sideways banks and turns, and up pulls. Do both together for a tight turn, or hold up for a loop.
 - **Speed is everything:** hard turns and climbs cost speed, and a dive brings it back. Each aircraft turns best at medium speed (Kestrel: about 270 km/h). Below about 100 km/h the wings stop carrying and the nose drops: lower the nose and add power.
+- **Rudder (Q / E):** swings the nose sideways with the wings nearly level, and the yellow ring goes along. Good for small aiming corrections. It costs some speed.
+- **Flaps (G):** lower them for slow, tight turns and raise them to go fast. You can see them move on the wings and in the **Flaps** gauge. Above about 300 km/h the air pushes them back up.
 - **Aiming:** shoot at the yellow circle ahead of a raider, not at the raider.
 - **Bombing:** fly low and straight, and release when the sight on the ground turns yellow.
 - **Repair and rearm:** fly low over your own runway. You do not need to land.

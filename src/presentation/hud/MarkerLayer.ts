@@ -15,6 +15,8 @@ export type ViewProjection = (point: Vec3) => ScreenPoint;
 
 export interface Steering {
   readonly aim: AimPoint | null;
+  /** Position of the flap lever. */
+  readonly flaps: boolean;
   /** x right, y up, inside the unit circle. */
   readonly stick: { readonly x: number; readonly y: number };
 }

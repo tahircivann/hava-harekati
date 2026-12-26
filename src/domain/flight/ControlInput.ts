@@ -18,10 +18,10 @@ export interface ControlInput {
   readonly throttle: number;
   /** -1 roll left .. 1 roll right. Held, the aircraft keeps rolling; released, it levels itself. */
   readonly roll: number;
-  /** -1 left .. 1 right. Swings the nose without banking, for small aiming corrections. */
+  /** -1 left .. 1 right. Swings the nose sideways with the wings nearly level. */
   readonly rudder: number;
   readonly airbrake: boolean;
-  /** Flaps down: tighter turns, lower top speed. */
+  /** Flaps down: more lift when slow, more drag. Fast air pushes them back up. */
   readonly flaps: boolean;
   readonly boost: boolean;
   readonly fire: boolean;

@@ -46,6 +46,38 @@ class Dial {
   }
 }
 
+/** Largest angle in degrees, as shown. */
+const FLAP_ANGLE = 40;
+
+/** Cross-section of the wing with its flap, and the angle in degrees. */
+class FlapGauge {
+  readonly root: HTMLElement;
+  private readonly flap: SVGPathElement;
+  private readonly angle = h('b');
+
+  constructor() {
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('viewBox', '0 0 64 26');
+    const path = (name: string, d: string): SVGPathElement => {
+      const element = document.createElementNS(SVG, 'path');
+      element.setAttribute('class', name);
+      element.setAttribute('d', d);
+      svg.append(element);
+      return element;
+    };
+    path('wing', 'M2 9 C6 3 18 2 41 6 L41 11 C22 13 8 13 2 9 Z');
+    this.flap = path('flap', 'M43 6.4 L62 9 L43 11 Z');
+    this.root = h('span', {}, svg, this.angle);
+  }
+
+  set(flaps: number): void {
+    const degrees = Math.round(flaps * FLAP_ANGLE);
+    this.flap.setAttribute('transform', `rotate(${degrees} 43 8.5)`);
+    setText(this.angle, flaps < 0.02 ? 'Up' : `${degrees}°`);
+    this.root.classList.toggle('down', flaps >= 0.02);
+  }
+}
+
 /** Everything drawn over the battle: instruments, objective, messages, radar and target markers. */
 export class GameHUD {
   readonly root: HTMLElement;
@@ -57,7 +89,7 @@ export class GameHUD {
   private readonly throttle = h('i');
   private readonly boost = h('i');
   private readonly altitude = h('b');
-  private readonly flaps = h('span');
+  private readonly flaps = new FlapGauge();
   private readonly load = h('b');
   private readonly bombs = h('div', { className: 'bombs' });
   private readonly hull = h('i');
@@ -101,7 +133,7 @@ export class GameHUD {
           h('dt', {}, 'Boost'),
           h('dd', { className: 'bar boost' }, this.boost),
           h('dt', {}, 'Flaps'),
-          h('dd', {}, this.flaps),
+          h('dd', { className: 'flaps' }, this.flaps.root),
         ),
       ),
       h('div', { className: 'panel middle' }, h('span', {}, 'Hull'), h('div', { className: 'bar hull' }, this.hull), this.spares),
@@ -164,7 +196,7 @@ export class GameHUD {
     if (this.base) this.radar.draw(frame, this.base);
     this.updateMission(frame.mission);
     if (frame.own) this.updateInstruments(frame.own);
-    setText(this.alert, this.alertFor(frame));
+    setText(this.alert, this.alertFor(frame) || (steering.flaps && frame.own?.flapsHeldUp ? 'Too fast for flaps' : ''));
   }
 
   private updateInstruments(own: OwnFrame): void {
@@ -176,7 +208,7 @@ export class GameHUD {
     this.load.parentElement?.classList.toggle('alarm', aircraft.load > 6);
     this.throttle.style.width = `${Math.round(own.throttle * 100)}%`;
     this.throttle.parentElement?.classList.toggle('alarm', own.braking);
-    setText(this.flaps, own.flaps > 0.5 ? 'Down' : 'Up');
+    this.flaps.set(aircraft.surfaces.flaps);
     this.boost.style.width = `${Math.round(own.boostCharge * 100)}%`;
     this.hull.style.width = `${Math.round(aircraft.health * 100)}%`;
     this.hull.parentElement?.classList.toggle('alarm', aircraft.health < 0.35);

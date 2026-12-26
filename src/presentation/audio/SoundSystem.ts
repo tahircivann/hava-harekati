@@ -11,6 +11,8 @@ export class SoundSystem {
   private noise: AudioBuffer | null = null;
   private engine: { low: OscillatorNode; high: OscillatorNode; filter: BiquadFilterNode; gain: GainNode; wind: GainNode } | null = null;
   private lastTick = 0;
+  private flaps = 0;
+  private flapsMoving = false;
 
   constructor(private volume: number) {}
 
@@ -88,6 +90,12 @@ export class SoundSystem {
     const now = this.context.currentTime;
     const own = frame.own;
     const flying = !muted && own?.aircraft.alive;
+    const flaps = own?.aircraft.surfaces.flaps ?? 0;
+    // The motor of the flaps whirrs once when they start to move.
+    const travel = Math.abs(flaps - this.flaps) > 0.004;
+    if (flying && travel && !this.flapsMoving) this.tone(flaps > this.flaps ? 150 : 210, flaps > this.flaps ? 210 : 150, 1.1, 0.035, 'sawtooth');
+    this.flapsMoving = travel;
+    this.flaps = flaps;
     const effort = own ? own.aircraft.speed / 100 + own.throttle * 0.35 + (own.aircraft.boosting ? 0.35 : 0) : 0;
     const { low, high, filter, gain, wind } = this.engine;
     low.frequency.setTargetAtTime(34 + effort * 30, now, 0.12);

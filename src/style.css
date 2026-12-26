@@ -594,6 +594,23 @@ select {
   font-size: 20px;
   font-variant-numeric: tabular-nums;
 }
+.flaps span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.flaps svg {
+  width: 50px;
+  overflow: visible;
+}
+.flaps path {
+  fill: rgb(246 238 218 / 0.55);
+}
+.flaps .down .flap,
+.flaps .down b {
+  fill: var(--yellow);
+  color: var(--yellow);
+}
 .hull {
   width: 190px;
   height: 12px;
