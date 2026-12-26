@@ -50,10 +50,16 @@ const MODEL_NAMES: readonly ModelName[] = [
 
 /** Name of the GLB material that takes the pilot's colour. */
 const LIVERY = 'Livery';
-/** Name of the GLB material that shines in the dark. */
+/** GLB materials that shine in the dark start with this. */
 const LAMP = 'Lamp';
 
 const PAINT_ROUGHNESS = 0.4;
+/** Slightly different values tell the shader what kind of skin it paints. */
+const BARE_METAL_ROUGHNESS = 0.3;
+const CAMOUFLAGE_ROUGHNESS = 0.46;
+/** GLB materials of aircraft that get a camouflage pattern, and those that are not painted at all. */
+const CAMOUFLAGED: ReadonlySet<string> = new Set(['Drab', 'Slate', 'Maroon', 'Olive']);
+const BARE: ReadonlySet<string> = new Set(['Silver', 'Steel']);
 
 /** 0..1, how brightly lamps shine. */
 export const modelGlow = { value: 0 };
@@ -75,20 +81,29 @@ modelMaterial.onBeforeCompile = (shader) => {
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', '#include <common>\nuniform float uGlow;\nuniform sampler2D uDetail;\nvarying vec2 vFinish;\nvarying vec3 vLocal;\nvarying vec3 vFace;')
     .replace('#include <color_fragment>', `#include <color_fragment>
-      float painted = step(abs(vFinish.x - ${PAINT_ROUGHNESS.toFixed(2)}), 0.05);
+      float painted = step(0.25, vFinish.x) * step(vFinish.x, 0.5);
+      float bare = painted * step(vFinish.x, 0.35);
+      float camouflage = painted * step(0.43, vFinish.x);
       vec3 facing = abs(vFace);
       vec2 skin = facing.y > max(facing.x, facing.z) ? vLocal.xz : facing.x > facing.z ? vLocal.zy : vLocal.xy;
       float pixel = length(fwidth(vLocal));
       vec4 wear = texture2D(uDetail, skin * mix(0.021, 0.13, painted));
       float speckle = texture2D(uDetail, skin * mix(0.11, 0.7, painted)).g;
       vec2 seam = abs(fract(skin / vec2(0.92, 1.18) - 0.5) - 0.5) * vec2(0.92, 1.18);
-      float panels = (1.0 - smoothstep(0.006, 0.006 + pixel, min(seam.x, seam.y))) * clamp(0.035 / pixel, 0.0, 1.0);
+      float panels = (1.0 - smoothstep(0.004, 0.004 + pixel * 0.7, min(seam.x, seam.y))) * clamp(0.035 / pixel, 0.0, 1.0);
       float dirt = smoothstep(0.46, 0.74, wear.r) * 0.2 + (0.5 - speckle) * 0.22;
-      diffuseColor.rgb *= 1.0 - mix(dirt * 1.1, dirt + panels * 0.42, painted);`)
+      // Two tones with a soft sprayed edge, not on the pale underside.
+      float patch_ = texture2D(uDetail, vLocal.xz * vec2(0.1, 0.075) + 0.37).r * 0.8 + wear.g * 0.2;
+      vec3 dark = diffuseColor.rgb * vec3(0.45, 0.52, 0.52);
+      diffuseColor.rgb = mix(diffuseColor.rgb, dark, camouflage * smoothstep(0.485, 0.515, patch_));
+      diffuseColor.rgb *= 1.0 - mix(dirt * 1.1, dirt + panels * 0.3, painted);`)
     .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vColor.rgb * (vFinish.y * uGlow * 1.6);')
     .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vFinish.x + painted * ((wear.g - 0.5) * 0.5 + panels * 0.2), 0.05, 1.0);')
-    .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness + painted * 0.35;');
+    .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(painted * 0.12, 0.85, bare);');
 };
+
+/** Perspex: mostly see-through, with a clear reflection of the sky. */
+const canopyMaterial = new MeshStandardMaterial({ color: '#9fc4cc', transparent: true, opacity: 0.3, roughness: 0.04, metalness: 0.5, depthWrite: false, envMapIntensity: 2 });
 
 /** Landmarks are lit from below at night. */
 const FLOODLIGHT = 0.16;
@@ -122,10 +137,11 @@ export class ModelLibrary {
   create(name: ModelName, livery?: string): Object3D {
     const root = new Object3D();
     for (const [part, geometry] of this.geometries(name, livery)) {
-      const mesh = new Mesh(geometry, modelMaterial);
+      const mesh = new Mesh(geometry, part === 'Canopy' ? canopyMaterial : modelMaterial);
       mesh.name = part;
       // Control surfaces are too small for their missing shadow to be noticed.
       mesh.castShadow = !(name in AIRCRAFT_SPECS) || part === 'Body' || part.startsWith('Prop');
+      if (part === 'Canopy') mesh.renderOrder = 1;
       mesh.receiveShadow = true;
       const node = this.source(name).getObjectByName(part);
       if (node) {
@@ -178,8 +194,9 @@ const bakeColours = (node: Object3D, livery: Color | null, polished: boolean, fl
     for (let i = 0; i < colours.length; i += 3) colour.toArray(colours, i);
     geometry.setAttribute('color', new BufferAttribute(colours, 3));
     const glass = material.roughness < 0.5;
-    const roughness = glass ? GLASS_ROUGHNESS : polished ? PAINT_ROUGHNESS : BUILDING_ROUGHNESS;
-    const glow = material.name === LAMP ? 1 : floodlight;
+    const skin = CAMOUFLAGED.has(material.name) ? CAMOUFLAGE_ROUGHNESS : BARE.has(material.name) ? BARE_METAL_ROUGHNESS : PAINT_ROUGHNESS;
+    const roughness = glass ? GLASS_ROUGHNESS : polished ? skin : BUILDING_ROUGHNESS;
+    const glow = material.name.startsWith(LAMP) ? 1 : floodlight;
     const finish = Float32Array.from({ length: (colours.length / 3) * 2 }, (_, i) => (i % 2 === 0 ? roughness : glow));
     geometry.setAttribute('aFinish', new BufferAttribute(finish, 2));
     pieces.push(geometry);
