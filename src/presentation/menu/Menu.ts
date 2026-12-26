@@ -1,11 +1,12 @@
 import type { Pilot } from '../../application/GameSimulation';
 import { cleanCallsign } from '../../application/protocol';
+import { AIRCRAFT_SPECS, PLAYER_MODELS, type PlayerModel } from '../../domain/aircraft/AircraftSpec';
 import type { MissionDefinition } from '../../domain/mission/MissionDefinition';
 import type { MissionStatus } from '../../domain/mission/MissionManager';
 import { CAMPAIGN, DOGFIGHT } from '../../domain/mission/missions';
-import { h } from '../dom';
+import { h, setText } from '../dom';
 import { liveryOf } from '../liveries';
-import type { Settings } from '../settings';
+import type { Quality, Settings } from '../settings';
 
 /** What the menu can ask the application to do. */
 export interface MenuActions {
@@ -17,6 +18,7 @@ export interface MenuActions {
   resume(): void;
   restart(): void;
   leave(): void;
+  aircraftChanged(): void;
   settingsChanged(): void;
 }
 
@@ -34,14 +36,40 @@ export interface FlightContext {
 }
 
 const KEYS: readonly (readonly [string, string])[] = [
-  ['Mouse', 'Steer'],
-  ['Left button', 'Machine gun'],
-  ['Right button', 'Drop bomb'],
+  ['Mouse or arrows', 'Steer'],
+  ['Left button or F', 'Machine gun'],
+  ['Right button or B', 'Drop bomb'],
   ['W / S', 'Throttle'],
+  ['A / D', 'Roll'],
+  ['Q / E', 'Rudder'],
   ['Space', 'Boost'],
+  ['X', 'Airbrake'],
+  ['G', 'Flaps: tighter turns, less speed'],
+  ['V', 'Change view'],
   ['C', 'Look back'],
   ['M', 'Sound on or off'],
   ['Esc', 'Pause'],
+];
+
+const TOUCH_KEYS: readonly (readonly [string, string])[] = [
+  ['Left thumb', 'Steer, anywhere on the left half'],
+  ['Fire, Bomb', 'Hold to shoot, tap to drop'],
+  ['Boost, Brake', 'Hold. Otherwise you fly at full power'],
+  ['View', 'Change view'],
+  ['Menu', 'Pause'],
+];
+
+const CHARACTER: Readonly<Record<PlayerModel, string>> = {
+  kestrel: 'Good at everything',
+  swift: 'Fast and nimble, but fragile',
+  heron: 'Tough bomber with twelve bombs, turns slowly',
+};
+
+const QUALITIES: readonly (readonly [Quality, string])[] = [
+  ['auto', 'Automatic: follows your device'],
+  ['high', 'High'],
+  ['medium', 'Medium'],
+  ['low', 'Low: smoothest'],
 ];
 
 /** All screens outside the cockpit. */
@@ -61,7 +89,7 @@ export class Menu {
   showTitle(): void {
     this.show(
       h('h1', {}, 'Hava', h('br'), 'Harekatı'),
-      this.callsignField(),
+      this.nameField(),
       button('Fly the campaign', () => this.showCampaign(), 'primary'),
       button('Fly with friends', () => this.showFriends()),
       button('Controls and settings', () => this.showSettings(() => this.showTitle())),
@@ -80,6 +108,7 @@ export class Menu {
       h('h2', {}, 'Campaign'),
       list,
       briefing,
+      this.aircraftPicker(),
       button('Take off', () => this.actions.flySolo(chosen), 'primary'),
       this.back(() => this.showTitle()),
     );
@@ -94,17 +123,28 @@ export class Menu {
       spellcheck: false,
       placeholder: 'Room code',
     });
+    const problem = h('p', { className: 'problem', role: 'alert', hidden: !message }, message);
+    const name = this.nameField();
+    /** Friends tell each other apart by name, so nobody flies online without one. */
+    const named = (): boolean => {
+      if (this.settings.callsign) return true;
+      setText(problem, 'Enter your name first. Your friends will see it above your aircraft.');
+      problem.hidden = false;
+      name.querySelector('input')?.focus();
+      return false;
+    };
     const join = (event: Event): void => {
       event.preventDefault();
+      if (!named()) return;
       if (input.value.trim()) this.actions.joinRoom(input.value);
       else input.focus();
     };
     this.show(
       h('h2', {}, 'Fly with friends'),
-      message ? h('p', { className: 'problem', role: 'alert' }, message) : null,
-      this.callsignField(),
+      problem,
+      name,
       h('p', {}, 'Open a room and send the link to up to three friends. You choose the missions, and the game runs in your browser, so keep this tab open.'),
-      button('Open a room', () => this.actions.openRoom(), code ? '' : 'primary'),
+      button('Open a room', () => named() && this.actions.openRoom(), code ? '' : 'primary'),
       h('p', {}, 'Got a code from a friend?'),
       h(
         'form',
@@ -127,13 +167,14 @@ export class Menu {
       { className: 'roster' },
       ...lobby.pilots.map((pilot, i) => {
         const pilots = lobby.pilots.map((p) => ({ ...p, kills: 0, structures: 0, losses: 0, relaunchIn: null, grounded: false }));
-        return h('li', { style: `--livery:${liveryOf(pilot.id, pilots)}` }, pilot.callsign, i === 0 ? h('small', {}, 'Host') : null);
+        return h('li', { style: `--livery:${liveryOf(pilot.id, pilots)}` }, pilot.callsign, h('small', {}, `${AIRCRAFT_SPECS[pilot.model].name}${i === 0 ? ', host' : ''}`));
       }),
     );
     if (!lobby.isHost) {
       this.show(
         h('h2', {}, 'On the airfield'),
         roster,
+        this.aircraftPicker(),
         h('p', { className: 'wait' }, 'Waiting for the host to start a mission.'),
         button('Leave', () => this.actions.leave()),
       );
@@ -152,6 +193,7 @@ export class Menu {
       h('p', { className: 'code' }, h('span', {}, 'Code'), h('b', {}, lobby.code)),
       copy,
       roster,
+      this.aircraftPicker(),
       missionList(choices, this.lobbyChoice, () => true, () => false, (mission) => {
         this.lobbyChoice = mission;
         briefing.textContent = mission.briefing;
@@ -250,9 +292,26 @@ export class Menu {
           },
         }),
       );
+    const touch = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
     this.show(
       h('h2', {}, 'Controls and settings'),
-      h('dl', { className: 'keys' }, ...KEYS.flatMap(([key, action]) => [h('dt', {}, key), h('dd', {}, action)])),
+      h('dl', { className: 'keys' }, ...(touch ? TOUCH_KEYS : KEYS).flatMap(([key, action]) => [h('dt', {}, key), h('dd', {}, action)])),
+      h(
+        'div',
+        { className: 'field' },
+        h('label', { htmlFor: 'quality' }, 'Graphics'),
+        h(
+          'select',
+          {
+            id: 'quality',
+            onchange: (e) => {
+              settings.quality = (e.target as HTMLSelectElement).value as Quality;
+              this.actions.settingsChanged();
+            },
+          },
+          ...QUALITIES.map(([value, label]) => h('option', { value, selected: value === settings.quality }, label)),
+        ),
+      ),
       slider('sensitivity', 'Mouse sensitivity', 0.4, 2, settings.sensitivity, (v) => (settings.sensitivity = v)),
       slider('volume', 'Volume', 0, 1, settings.volume, (v) => (settings.volume = v)),
       h(
@@ -266,27 +325,65 @@ export class Menu {
             this.actions.settingsChanged();
           },
         }),
-        'Mouse down raises the nose',
+        touch ? 'Pulling the stick down raises the nose' : 'Mouse down raises the nose',
       ),
       this.back(back),
     );
   }
 
-  private callsignField(): HTMLElement {
+  private aircraftPicker(): HTMLElement {
+    const { settings } = this;
+    const bar = (label: string, share: number): HTMLElement =>
+      h('span', { className: 'stat' }, label, h('span', { className: 'bar' }, h('i', { style: `width:${Math.round(share * 100)}%` })));
+    return h(
+      'fieldset',
+      { className: 'aircraft' },
+      h('legend', {}, 'Your aircraft'),
+      ...PLAYER_MODELS.map((model) => {
+        const { name, flight, maxHealth, maxBombs } = AIRCRAFT_SPECS[model];
+        return h(
+          'label',
+          {},
+          h('input', {
+            id: `aircraft-${model}`,
+            type: 'radio',
+            name: 'aircraft',
+            checked: model === settings.aircraft,
+            onchange: () => {
+              settings.aircraft = model;
+              this.actions.aircraftChanged();
+            },
+          }),
+          h('b', {}, name),
+          h('small', {}, CHARACTER[model]),
+          h(
+            'span',
+            { className: 'stats' },
+            bar('Speed', (flight.boostSpeed - 90) / 66),
+            bar('Turning', (flight.turnRate - 0.5) / 0.7),
+            bar('Armour', maxHealth / 165),
+            bar('Bombs', maxBombs / 12),
+          ),
+        );
+      }),
+    );
+  }
+
+  private nameField(): HTMLElement {
     return h(
       'div',
       { className: 'field' },
-      h('label', { htmlFor: 'callsign' }, 'Callsign'),
+      h('label', { htmlFor: 'callsign' }, 'Your name'),
       h('input', {
         id: 'callsign',
         value: this.settings.callsign,
         maxLength: 14,
         autocomplete: 'off',
         spellcheck: false,
-        onchange: (e) => {
-          const input = e.target as HTMLInputElement;
-          this.settings.callsign = cleanCallsign(input.value);
-          input.value = this.settings.callsign;
+        placeholder: 'Shown to other players',
+        oninput: (e) => {
+          const { value } = e.target as HTMLInputElement;
+          this.settings.callsign = value.trim() ? cleanCallsign(value) : '';
           this.actions.settingsChanged();
         },
       }),
@@ -298,9 +395,14 @@ export class Menu {
   }
 
   private show(...content: (Node | null)[]): void {
+    // A roster that changes redraws the lobby. Keep the place of someone who is choosing right now.
+    const focused = this.root.contains(document.activeElement) ? document.activeElement?.id : '';
+    const { scrollTop } = this.root;
     this.root.hidden = false;
     this.root.replaceChildren(h('div', { className: 'sheet' }, ...content));
-    this.root.scrollTop = 0;
+    const again = focused ? document.getElementById(focused) : null;
+    again?.focus({ preventScroll: true });
+    this.root.scrollTop = again ? scrollTop : 0;
   }
 }
 

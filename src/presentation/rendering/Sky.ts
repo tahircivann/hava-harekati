@@ -9,7 +9,10 @@ import {
   ShaderMaterial,
   SphereGeometry,
   Vector3,
-  type Scene,
+  PMREMGenerator,
+  Scene,
+  type WebGLRenderTarget,
+  type WebGLRenderer,
 } from 'three';
 import { createRandom } from '../../domain/shared/random';
 import type { Atmosphere } from './atmosphere';
@@ -29,7 +32,15 @@ export class Sky {
   private readonly ambient = new HemisphereLight();
   private readonly clouds = new Sprites(900, 90);
 
-  constructor(private readonly scene: Scene) {
+  private reflection: WebGLRenderTarget | null = null;
+  private readonly reflector: PMREMGenerator;
+
+  constructor(
+    private readonly scene: Scene,
+    webgl: WebGLRenderer,
+    shadowMapSize: number,
+  ) {
+    this.reflector = new PMREMGenerator(webgl);
     this.dome = new Mesh(
       new SphereGeometry(9000, 32, 16),
       new ShaderMaterial({
@@ -69,7 +80,7 @@ export class Sky {
     this.dome.renderOrder = -10;
 
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
     const { camera } = this.sun.shadow;
     Object.assign(camera, {
       left: -SHADOW_REACH,
@@ -103,7 +114,24 @@ export class Sky {
     this.ambient.intensity = atmosphere.ambientIntensity;
     this.scene.fog = new Fog(this.horizon, FOG_NEAR, FOG_FAR);
     this.clouds.setFog(this.horizon, FOG_NEAR * 1.6, FOG_FAR * 1.25);
+    this.reflect();
     this.placeClouds(new Color(atmosphere.cloudTop), new Color(atmosphere.cloudBase));
+  }
+
+  set shadows(on: boolean) {
+    this.sun.castShadow = on;
+  }
+
+  /** Paints the sky into the reflections of polished metal and glass. */
+  private reflect(): void {
+    const surroundings = new Scene();
+    this.dome.position.set(0, 0, 0);
+    surroundings.add(this.dome);
+    this.reflection?.dispose();
+    this.reflection = this.reflector.fromScene(surroundings, 0, 1, 20000);
+    this.group.add(this.dome);
+    this.scene.environment = this.reflection.texture;
+    this.scene.environmentIntensity = 0.55;
   }
 
   /** Keeps the dome around the camera and the sharp shadows around what the player looks at. */

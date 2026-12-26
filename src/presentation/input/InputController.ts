@@ -1,6 +1,7 @@
 import { NEUTRAL_INPUT, type ControlInput } from '../../domain/flight/ControlInput';
 import { approach, clamp } from '../../domain/shared/math';
 import type { Settings } from '../settings';
+import { TouchControls } from './TouchControls';
 
 const DEAD_ZONE = 0.05;
 /** Above 1: fine near the centre, strong at the edge. */
@@ -17,11 +18,18 @@ export class InputController {
   lookBack = false;
   onPause: () => void = () => {};
   onToggleSound: () => void = () => {};
+  onView: () => void = () => {};
+  readonly touch = new TouchControls();
+  /** True on phones and tablets, and from the first touch on machines that have both. */
+  usesTouch = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
 
   private engaged = false;
   private fire = false;
   private bomb = false;
   private readonly keys = new Set<string>();
+  private flaps = false;
+  /** The arrow keys centre the stick when released; the mouse leaves it where it is. */
+  private steersWithKeys = false;
   private lastSample = 0;
   private wasLocked = false;
 
@@ -29,6 +37,11 @@ export class InputController {
     private readonly surface: HTMLElement,
     private readonly settings: Settings,
   ) {
+    this.touch.onPause = () => this.onPause();
+    this.touch.onView = () => this.onView();
+    window.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch') this.usesTouch = true;
+    });
     window.addEventListener('mousemove', (e) => this.moveStick(e));
     window.addEventListener('mousedown', (e) => this.setButton(e.button, true));
     window.addEventListener('mouseup', (e) => this.setButton(e.button, false));
@@ -52,7 +65,13 @@ export class InputController {
     this.engaged = true;
     this.stick.x = 0;
     this.stick.y = 0;
+    this.flaps = false;
     this.letGo();
+    this.touch.show(this.usesTouch);
+    if (this.usesTouch) {
+      void goFullScreen();
+      return;
+    }
     try {
       // Older browsers return nothing instead of a promise.
       void Promise.resolve(this.surface.requestPointerLock?.()).catch(() => {});
@@ -64,6 +83,7 @@ export class InputController {
   release(): void {
     this.engaged = false;
     this.letGo();
+    this.touch.show(false);
     if (this.locked) document.exitPointerLock();
   }
 
@@ -72,21 +92,33 @@ export class InputController {
     const elapsed = Math.min(0.1, (now - this.lastSample) / 1000);
     this.lastSample = now;
     if (!this.engaged) return NEUTRAL_INPUT;
+    if (this.usesTouch) Object.assign(this.stick, this.touch.stick);
     this.steerWithArrows(elapsed);
     this.lookBack = this.keys.has('KeyC');
     const { x, y } = this.stick;
+    const braking = this.touch.isHeld('brake');
     return {
       steerX: shape(x),
       steerY: shape(this.settings.invertY ? -y : y),
-      throttle: (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0),
-      boost: this.keys.has('Space') || this.keys.has('ShiftLeft'),
-      fire: this.fire || this.keys.has('KeyF'),
-      bomb: this.bomb || this.keys.has('KeyB'),
+      // There is no room for a throttle on a phone: full power unless the brake is held.
+      throttle: this.usesTouch ? (braking ? -1 : 1) : this.axis('KeyS', 'KeyW'),
+      roll: this.axis('KeyA', 'KeyD'),
+      rudder: this.axis('KeyQ', 'KeyE'),
+      airbrake: braking || this.keys.has('KeyX'),
+      flaps: this.flaps,
+      boost: this.touch.isHeld('boost') || this.keys.has('Space') || this.keys.has('ShiftLeft'),
+      fire: this.touch.isHeld('fire') || this.fire || this.keys.has('KeyF'),
+      bomb: this.touch.isHeld('bomb') || this.bomb || this.keys.has('KeyB'),
     };
   }
 
+  private axis(minus: string, plus: string): number {
+    return (this.keys.has(plus) ? 1 : 0) - (this.keys.has(minus) ? 1 : 0);
+  }
+
   private moveStick(event: MouseEvent): void {
-    if (!this.engaged) return;
+    if (!this.engaged || (event.movementX === 0 && event.movementY === 0)) return;
+    this.steersWithKeys = false;
     const radius = (Math.min(window.innerWidth, window.innerHeight) * 0.4) / this.settings.sensitivity;
     this.stick.x += event.movementX / radius;
     this.stick.y -= event.movementY / radius;
@@ -98,9 +130,10 @@ export class InputController {
   }
 
   private steerWithArrows(dt: number): void {
-    if (!ARROW_KEYS.some((key) => this.keys.has(key))) return;
-    const x = (this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('ArrowLeft') ? 1 : 0);
-    const y = (this.keys.has('ArrowUp') ? 1 : 0) - (this.keys.has('ArrowDown') ? 1 : 0);
+    if (ARROW_KEYS.some((key) => this.keys.has(key))) this.steersWithKeys = true;
+    if (!this.steersWithKeys) return;
+    const x = this.axis('ArrowLeft', 'ArrowRight');
+    const y = this.axis('ArrowDown', 'ArrowUp');
     this.stick.x = approach(this.stick.x, x * 0.9, dt * 4);
     this.stick.y = approach(this.stick.y, y * 0.9, dt * 4);
   }
@@ -115,6 +148,8 @@ export class InputController {
     if (!this.engaged) return;
     if (event.code === 'Escape' || event.code === 'KeyP') this.onPause();
     else if (event.code === 'KeyM' && !event.repeat) this.onToggleSound();
+    else if (event.code === 'KeyV' && !event.repeat) this.onView();
+    else if (event.code === 'KeyG' && !event.repeat) this.flaps = !this.flaps;
     else this.keys.add(event.code);
     if (event.code === 'Space' || event.code.startsWith('Arrow')) event.preventDefault();
     if (event.code.startsWith('Arrow') && !event.repeat) this.lastSample = performance.now();
@@ -130,4 +165,15 @@ export class InputController {
 const shape = (v: number): number => {
   const strength = clamp((Math.abs(v) - DEAD_ZONE) / (1 - DEAD_ZONE), 0, 1);
   return Math.sign(v) * strength ** RESPONSE;
+};
+
+/** Phones only: hides the address bar and turns the picture sideways where the browser allows it. */
+const goFullScreen = async (): Promise<void> => {
+  try {
+    await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' });
+    const orientation = screen.orientation as ScreenOrientation & { lock?: (to: string) => Promise<void> };
+    await orientation.lock?.('landscape');
+  } catch {
+    // The game works in a normal window as well.
+  }
 };

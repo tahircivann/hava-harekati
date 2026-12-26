@@ -10,27 +10,44 @@ Built with TypeScript, Three.js, Rapier and Vite. All models, sounds, missions a
 
 | Control | Action |
 | --- | --- |
-| Mouse | Steer |
+| Mouse or arrow keys | Steer |
 | Left mouse button or F | Machine gun |
 | Right mouse button or B | Drop bomb |
 | W / S | Throttle up / down |
+| A / D | Roll left / right |
+| Q / E | Rudder left / right |
 | Space or left Shift | Boost |
+| X | Airbrake |
+| G | Flaps: tighter turns, lower speed |
+| V | Change view: chase, far, nose |
 | C | Look back |
-| Arrow keys | Steer without a mouse |
 | Esc or P | Pause |
 | M | Sound on / off |
+
+On phones and tablets, steer with the left thumb and use the buttons on the right. The aircraft flies at full power unless you hold **Brake**.
 
 - **Aiming:** shoot at the yellow circle ahead of a raider, not at the raider.
 - **Bombing:** fly low and straight, and release when the sight on the ground turns yellow.
 - **Repair and rearm:** fly low over your own runway. You do not need to land.
 
+You can choose between three aircraft:
+
+| Aircraft | Character |
+| --- | --- |
+| Kestrel | Good at everything, 6 bombs |
+| Swift | Fast and nimble, but fragile, 2 bombs |
+| Heron | Tough and slow to turn, 12 bombs |
+
+The graphics adapt to the speed of your device. You can set a fixed level under **Controls and settings**.
+
 There are four missions, played in order, and a dogfight for two to four pilots.
 
 ## Play with friends
 
-1. Choose **Fly with friends**, then **Open a room**.
+1. Choose **Fly with friends**, enter your name, then **Open a room**.
 2. Send your friends the invite link or the five-character code.
-3. Pick a campaign mission (you fly together) or **Dogfight** (first to ten kills), then **Take off together**.
+3. Everyone chooses an aircraft in the lobby.
+4. Pick a campaign mission (you fly together) or **Dogfight** (first to ten kills), then **Take off together**.
 
 The game runs in the host's browser, so the room closes when the host leaves. The host may switch to another tab, but should not let the computer sleep.
 

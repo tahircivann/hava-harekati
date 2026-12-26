@@ -1,3 +1,4 @@
+import type { PlayerModel } from '../domain/aircraft/AircraftSpec';
 import type { MissionDefinition } from '../domain/mission/MissionDefinition';
 import { findMission } from '../domain/mission/missions';
 import type { Pilot } from './GameSimulation';
@@ -24,7 +25,7 @@ export class GuestRoom {
 
   constructor(
     private readonly network: GuestNetwork,
-    callsign: string,
+    { callsign, model }: Omit<Pilot, 'id'>,
     private readonly startSession: StartGuestSession,
   ) {
     network.onMessage = (text) => {
@@ -32,7 +33,12 @@ export class GuestRoom {
       if (message) this.receive(message);
     };
     network.onDisconnect = () => this.finish('The connection to the host was lost.');
-    network.send(encode({ type: 'hello', version: PROTOCOL_VERSION, callsign }));
+    network.send(encode({ type: 'hello', version: PROTOCOL_VERSION, callsign, model }));
+  }
+
+  /** Another aircraft, from the next mission on. */
+  chooseAircraft(model: PlayerModel): void {
+    this.network.send(encode({ type: 'choose', model }));
   }
 
   leave(): void {

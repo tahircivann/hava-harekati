@@ -1,5 +1,5 @@
 import type { Aircraft } from '../aircraft/Aircraft';
-import type { ControlInput } from '../flight/ControlInput';
+import { NEUTRAL_INPUT, type ControlInput } from '../flight/ControlInput';
 import { interceptPoint, predictBombImpact } from '../shared/ballistics';
 import {
   add,
@@ -214,12 +214,11 @@ export class EnemyAI {
   private evade(mind: PilotMind): ControlInput {
     const weave = Math.sin((mind.time + mind.phase) * 2.2);
     return {
+      ...NEUTRAL_INPUT,
       steerX: mind.evadeSide,
       steerY: 0.35 + weave * 0.6,
       throttle: 1,
       boost: true,
-      fire: false,
-      bomb: false,
     };
   }
 
@@ -296,12 +295,9 @@ const steer = (self: Aircraft, point: Vec3): ControlInput => {
   const yawError = wrapAngle(wanted.yaw - attitude.yaw);
   const pitchError = clamp(wanted.pitch, -0.9, 0.9) - attitude.pitch;
   return {
+    ...NEUTRAL_INPUT,
     steerX: clamp(-(yawError * 3.2 - yawRate * 0.8), -1, 1),
     steerY: clamp(pitchError * 3.2 - pitchRate * 0.8, -1, 1),
-    throttle: 0,
-    boost: false,
-    fire: false,
-    bomb: false,
   };
 };
 

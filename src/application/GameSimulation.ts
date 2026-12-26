@@ -1,4 +1,5 @@
 import { Aircraft } from '../domain/aircraft/Aircraft';
+import type { PlayerModel } from '../domain/aircraft/AircraftSpec';
 import type { CollisionWorld } from '../domain/combat/CollisionWorld';
 import { DamageResolver } from '../domain/combat/DamageResolver';
 import { ProjectileSystem } from '../domain/combat/ProjectileSystem';
@@ -25,6 +26,7 @@ const ARENA_SLOTS = 4;
 export interface Pilot {
   readonly id: string;
   readonly callsign: string;
+  readonly model: PlayerModel;
   /** Flies from another machine. */
   readonly remote?: boolean;
 }
@@ -42,7 +44,8 @@ export class GameSimulation {
   private readonly damage: DamageResolver;
   private readonly turrets: TurretAI;
   private readonly lastInputs = new Map<string, ControlInput>();
-  private readonly servicing = new Set<string>();
+  /** Ticks of service so far, for every aircraft over the base that needs any. */
+  private readonly servicing = new Map<string, number>();
   private readonly remotePilots = new Set<string>();
   private pending: GameEvent[] = [];
   private launches = 0;
@@ -84,8 +87,8 @@ export class GameSimulation {
     const faction = factionForPilot(this.mission.definition, pilot.id);
     if (pilot.remote) this.remotePilots.add(pilot.id);
     this.mission.roster.enlist(pilot.id, pilot.callsign);
-    const { id, callsign } = pilot;
-    this.world.addAircraft(new Aircraft({ id, callsign, faction, model: 'kestrel' }, this.launchState()));
+    const { id, callsign, model } = pilot;
+    this.world.addAircraft(new Aircraft({ id, callsign, faction, model }, this.launchState()));
     this.pending.push({ type: 'playerLaunched', id: pilot.id });
   }
 
@@ -177,10 +180,13 @@ export class GameSimulation {
       const aircraft = this.world.findAircraft(id);
       if (!aircraft?.alive) continue;
       if (this.world.isOverBase(aircraft.position) && !aircraft.fullyServiced) {
-        this.servicing.add(id);
+        this.servicing.set(id, (this.servicing.get(id) ?? 0) + 1);
         aircraft.service(SERVICE_PER_SECOND * TICK);
-      } else if (this.servicing.delete(id) && aircraft.fullyServiced) {
-        this.pending.push({ type: 'resupplied', id });
+      } else {
+        // Replacing a single round is not worth a message.
+        const worthTelling = (this.servicing.get(id) ?? 0) * TICK > 0.25;
+        this.servicing.delete(id);
+        if (worthTelling && aircraft.fullyServiced) this.pending.push({ type: 'resupplied', id });
       }
     }
   }

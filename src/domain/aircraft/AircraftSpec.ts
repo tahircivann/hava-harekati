@@ -1,7 +1,14 @@
 import type { FlightProfile } from '../flight/FlightController';
 import { vec3, type Vec3 } from '../shared/math';
 
-export type AircraftModel = 'kestrel' | 'shrike' | 'pelican';
+/** Aircraft that players can choose. */
+export type PlayerModel = 'kestrel' | 'swift' | 'heron';
+export type AircraftModel = PlayerModel | 'shrike' | 'pelican';
+
+export const PLAYER_MODELS: readonly PlayerModel[] = ['kestrel', 'swift', 'heron'];
+
+/** Choices come from other machines and from storage. Anything unknown becomes the all-rounder. */
+export const toPlayerModel = (raw: unknown): PlayerModel => PLAYER_MODELS.find((model) => model === raw) ?? 'kestrel';
 
 export interface GunSpec {
   readonly damage: number;
@@ -49,6 +56,54 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
       response: 5.5,
     },
     hull: vec3(5.6, 1.6, 4.6),
+  },
+  swift: {
+    model: 'swift',
+    name: 'Swift',
+    maxHealth: 72,
+    maxAmmo: 480,
+    maxBombs: 2,
+    gun: {
+      damage: 6,
+      roundsPerSecond: 17,
+      muzzleSpeed: 480,
+      spread: 0.0035,
+      muzzles: [vec3(-0.45, 0.35, -3.6), vec3(0.45, 0.35, -3.6)],
+    },
+    flight: {
+      minSpeed: 50,
+      maxSpeed: 110,
+      boostSpeed: 156,
+      acceleration: 20,
+      turnRate: 1.2,
+      pitchRate: 1.25,
+      response: 6.5,
+    },
+    hull: vec3(5, 1.5, 4.6),
+  },
+  heron: {
+    model: 'heron',
+    name: 'Heron',
+    maxHealth: 165,
+    maxAmmo: 720,
+    maxBombs: 12,
+    gun: {
+      damage: 8,
+      roundsPerSecond: 13,
+      muzzleSpeed: 440,
+      spread: 0.0045,
+      muzzles: [vec3(-0.5, -0.3, -5), vec3(0.5, -0.3, -5)],
+    },
+    flight: {
+      minSpeed: 42,
+      maxSpeed: 86,
+      boostSpeed: 118,
+      acceleration: 13,
+      turnRate: 0.86,
+      pitchRate: 0.9,
+      response: 4.2,
+    },
+    hull: vec3(7.6, 1.9, 5.6),
   },
   shrike: {
     model: 'shrike',

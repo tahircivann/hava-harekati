@@ -44,8 +44,8 @@ const fragmentShader = /* glsl */ `
     float r = length(vUv);
     // A lumpy edge, so puffs do not look like discs.
     float angle = atan(vUv.y, vUv.x);
-    float edge = 0.82 + 0.10 * sin(angle * 3.0 + vColour.r * 40.0) + 0.07 * sin(angle * 7.0 + 2.0);
-    float alpha = vColour.a * smoothstep(edge, 0.12, r);
+    float edge = 0.88 + 0.07 * sin(angle * 2.0 + vColour.a * 40.0) + 0.05 * sin(angle * 3.0 + 2.0);
+    float alpha = vColour.a * smoothstep(edge, 0.05, r);
     alpha *= smoothstep(uNearFade * 0.15, uNearFade, vDepth);
     if (alpha < 0.004) discard;
     float fog = smoothstep(uFogRange.x, uFogRange.y, vDepth);

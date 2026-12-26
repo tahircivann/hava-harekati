@@ -110,7 +110,7 @@ export class MarkerLayer {
     if (!this.labels.some((l) => Math.abs(l.x - label.x) < 52 && Math.abs(l.y - label.y) < 16)) {
       this.labels.push(label);
       g.fillStyle = IVORY;
-      g.fillText(formatRange(range), label.x, label.y);
+      g.fillText(`${target.callsign} ${formatRange(range)}`.trim(), label.x, label.y);
     }
     g.fillStyle = RED;
     if (target.health < 1) {

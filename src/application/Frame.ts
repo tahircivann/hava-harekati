@@ -60,6 +60,8 @@ export interface OwnFrame {
   readonly altitude: number;
   readonly throttle: number;
   readonly boostCharge: number;
+  readonly flaps: number;
+  readonly braking: boolean;
   readonly ammo: number;
   readonly maxAmmo: number;
   readonly bombs: number;
@@ -121,6 +123,8 @@ const describeOwn = (world: WorldManager, aircraft: Aircraft, frame: AircraftFra
     altitude: frame.position.y,
     throttle: flight.throttle,
     boostCharge: flight.boostCharge,
+    flaps: flight.flaps,
+    braking: flight.braking,
     ammo: loadout.ammo,
     maxAmmo: spec.maxAmmo,
     bombs,

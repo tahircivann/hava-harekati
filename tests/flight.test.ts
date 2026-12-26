@@ -55,6 +55,34 @@ describe('FlightController', () => {
     expect(fly(10, {}, held).boostCharge).toBe(1);
   });
 
+  it('rolls right round while held, turns with the wings, and levels itself when released', () => {
+    const banked = fly(0.45, { roll: 1 });
+    expect(banked.attitude.bank).toBeLessThan(-1);
+    let state = start;
+    let upsideDown = false;
+    for (let i = 0; i < 60 * 2; i++) {
+      state = controller.step(state, { ...NEUTRAL_INPUT, roll: 1 }, 1 / 60);
+      upsideDown ||= Math.abs(state.attitude.bank) > 2.8;
+    }
+    expect(upsideDown).toBe(true);
+    expect(fly(4, {}, banked).attitude.bank).toBeCloseTo(0, 1);
+    expect(fly(4, {}, banked).attitude.yaw).toBeLessThan(-0.05);
+  });
+
+  it('swings the nose with the rudder while the wings stay level', () => {
+    const state = fly(1, { rudder: 1 });
+    expect(state.attitude.yaw).toBeLessThan(-0.2);
+    expect(state.attitude.bank).toBeCloseTo(0);
+  });
+
+  it('slows down with the airbrake and turns tighter with flaps', () => {
+    expect(fly(2, { airbrake: true }).speed).toBeLessThan(fly(2, {}).speed - 20);
+    const clean = fly(3, { steerX: 1, throttle: 1 });
+    const flaps = fly(3, { steerX: 1, throttle: 1, flaps: true });
+    expect(flaps.speed).toBeLessThan(clean.speed);
+    expect(Math.abs(flaps.yawRate)).toBeGreaterThan(Math.abs(clean.yawRate) * 1.15);
+  });
+
   it('is deterministic, so inputs can be replayed', () => {
     expect(fly(3, { steerX: 0.4, steerY: 0.2 })).toEqual(fly(3, { steerX: 0.4, steerY: 0.2 }));
   });
@@ -97,6 +125,6 @@ describe('sanitizeInput', () => {
   it('clamps and repairs what other machines send', () => {
     expect(
       sanitizeInput({ steerX: 99, steerY: Number.NaN, throttle: 'full', boost: 1, fire: true }),
-    ).toEqual({ steerX: 1, steerY: 0, throttle: 0, boost: false, fire: true, bomb: false });
+    ).toEqual({ steerX: 1, steerY: 0, throttle: 0, roll: 0, rudder: 0, airbrake: false, flaps: false, boost: false, fire: true, bomb: false });
   });
 });

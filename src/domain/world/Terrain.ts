@@ -3,8 +3,18 @@ import { createRandom } from '../shared/random';
 import { ISLANDS, MAP_SIZE, RUNWAY, SITES, type Island } from './bayMap';
 
 const SEA_FLOOR = -46;
+/** No grid point is closer to sea level than this. */
+const SHORE_STEP = 2;
+
 const SITE_RADIUS = 34;
 const SITE_BLEND = 60;
+
+/**
+ * Land that lies almost level with the sea flickers, because the depth buffer cannot tell the two
+ * surfaces apart from far away. This makes every beach cross the water line at a clear angle.
+ */
+const clearOfSeaLevel = (height: number): number =>
+  Math.abs(height) >= SHORE_STEP * 2 ? height : (height < 0 ? -1 : 1) * (SHORE_STEP + Math.abs(height) / 2);
 
 /** Smooth 2D gradient noise in roughly [-1, 1]. */
 const createNoise = (seed: number): ((x: number, y: number) => number) => {
@@ -49,9 +59,8 @@ export class Terrain {
     const cell = this.size / segments;
     for (let row = 0; row <= segments; row++) {
       for (let column = 0; column <= segments; column++) {
-        this.heights[row * (segments + 1) + column] = shape(
-          column * cell - this.size / 2,
-          row * cell - this.size / 2,
+        this.heights[row * (segments + 1) + column] = clearOfSeaLevel(
+          shape(column * cell - this.size / 2, row * cell - this.size / 2),
         );
       }
     }

@@ -55,6 +55,7 @@ export class GameHUD {
   private readonly throttle = h('i');
   private readonly boost = h('i');
   private readonly altitude = h('b');
+  private readonly flaps = h('span');
   private readonly bombs = h('div', { className: 'bombs' });
   private readonly hull = h('i');
   private readonly spares = h('span', { className: 'spares' });
@@ -94,6 +95,8 @@ export class GameHUD {
           h('dd', { className: 'bar' }, this.throttle),
           h('dt', {}, 'Boost'),
           h('dd', { className: 'bar boost' }, this.boost),
+          h('dt', {}, 'Flaps'),
+          h('dd', {}, this.flaps),
         ),
       ),
       h('div', { className: 'panel middle' }, h('span', {}, 'Hull'), h('div', { className: 'bar hull' }, this.hull), this.spares),
@@ -159,14 +162,17 @@ export class GameHUD {
 
   private updateInstruments(own: OwnFrame): void {
     const { aircraft } = own;
-    this.speed.set(String(Math.round(aircraft.speed * 3.6)), aircraft.speed / 145);
+    this.speed.set(String(Math.round(aircraft.speed * 3.6)), aircraft.speed / 160);
     this.ammo.set(String(own.ammo), own.ammo / own.maxAmmo, own.ammo < 80);
     setText(this.altitude, String(Math.max(0, Math.round(own.altitude))));
     this.throttle.style.width = `${Math.round(own.throttle * 100)}%`;
+    this.throttle.parentElement?.classList.toggle('alarm', own.braking);
+    setText(this.flaps, own.flaps > 0.5 ? 'Down' : 'Up');
     this.boost.style.width = `${Math.round(own.boostCharge * 100)}%`;
     this.hull.style.width = `${Math.round(aircraft.health * 100)}%`;
     this.hull.parentElement?.classList.toggle('alarm', aircraft.health < 0.35);
     if (this.bombs.childElementCount !== own.maxBombs) {
+      this.bombs.classList.toggle('many', own.maxBombs > 6);
       this.bombs.replaceChildren(...Array.from({ length: own.maxBombs }, () => h('i')));
     }
     [...this.bombs.children].forEach((pip, i) => pip.classList.toggle('spent', i >= own.bombs));

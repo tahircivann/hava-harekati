@@ -59,7 +59,8 @@ export const lerpAngle = (a: number, b: number, t: number): number => a + wrapAn
 export const lerpAttitude = (a: Attitude, b: Attitude, t: number): Attitude => ({
   yaw: lerpAngle(a.yaw, b.yaw, t),
   pitch: lerp(a.pitch, b.pitch, t),
-  bank: lerp(a.bank, b.bank, t),
+  // The short way round, so a full roll does not flick back.
+  bank: lerpAngle(a.bank, b.bank, t),
 });
 
 /** Direction the nose points at. */

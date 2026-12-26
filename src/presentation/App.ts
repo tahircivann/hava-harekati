@@ -5,9 +5,11 @@ import { GuestSession } from '../application/GuestSession';
 import { HostRoom } from '../application/HostRoom';
 import { HostSession } from '../application/HostSession';
 import { normalizeCode, type Matchmaking } from '../application/network';
+import type { Pilot } from '../application/GameSimulation';
+import { NO_NAME } from '../application/protocol';
 import type { CollisionWorld } from '../domain/combat/CollisionWorld';
 import type { MissionDefinition } from '../domain/mission/MissionDefinition';
-import { CAMPAIGN, DEMO } from '../domain/mission/missions';
+import { CAMPAIGN, createDemo, DEMO_ID } from '../domain/mission/missions';
 import type { Vec3 } from '../domain/shared/math';
 import type { Terrain } from '../domain/world/Terrain';
 import { SoundSystem } from './audio/SoundSystem';
@@ -59,19 +61,23 @@ export class App implements MenuActions {
   ) {
     const canvas = document.createElement('canvas');
     canvas.className = 'view';
-    this.renderer = new GameRenderer(canvas, models, terrain);
     this.camera = new CameraController(terrain);
     this.input = new InputController(canvas, settings);
+    this.renderer = new GameRenderer(canvas, models, terrain, this.input.usesTouch);
+    this.renderer.chooseQuality(settings.quality);
     this.sound = new SoundSystem(settings.volume);
     this.menu = new Menu(settings, this);
-    stage.replaceChildren(canvas, this.hud.root, this.menu.root);
+    stage.replaceChildren(canvas, this.hud.root, this.input.touch.root, this.menu.root);
 
     this.input.onPause = () => this.pause();
+    this.input.onView = () => this.camera.nextView();
     this.input.onToggleSound = () => {
       this.muted = !this.muted;
       this.sound.setVolume(this.muted ? 0 : this.settings.volume);
     };
-    window.addEventListener('pointerdown', () => this.sound.unlock());
+    for (const gesture of ['pointerdown', 'click', 'touchend'] as const) {
+      window.addEventListener(gesture, () => this.sound.unlock());
+    }
     window.addEventListener('beforeunload', (event) => {
       if (this.company.role === 'host' && this.flying) event.preventDefault();
     });
@@ -101,7 +107,7 @@ export class App implements MenuActions {
     const events = session.drainEvents();
     this.camera.feel(events, session.pilotId);
     this.camera.update(frame, this.input.lookBack, seconds);
-    this.renderer.render(frame, events, this.camera.camera, seconds);
+    this.renderer.render(frame, events, this.camera.camera, this.camera.hidesOwnAircraft, seconds);
     if (this.flying) {
       this.hud.notice(events, frame, session.pilotId);
       this.hud.update(frame, this.project, this.input.stick, seconds);
@@ -116,10 +122,7 @@ export class App implements MenuActions {
   flySolo = (mission: MissionDefinition): void => {
     this.company = SOLO;
     this.fly(
-      new HostSession(mission, this.terrain, this.createCollision(), seed(), {
-        id: HOST_ID,
-        callsign: this.settings.callsign,
-      }),
+      new HostSession(mission, this.terrain, this.createCollision(), seed(), this.self()),
     );
   };
 
@@ -133,11 +136,11 @@ export class App implements MenuActions {
     this.matchmaking.openRoom().then(
       (network) => {
         if (attempt !== this.attempt) return network.close();
-        const host = { id: HOST_ID, callsign: this.settings.callsign };
         const room = new HostRoom(
           network,
-          host,
-          (definition, send) => new HostSession(definition, this.terrain, this.createCollision(), seed(), host, send),
+          this.self(),
+          (definition, host, send) =>
+            new HostSession(definition, this.terrain, this.createCollision(), seed(), host, send),
         );
         room.onRosterChanged = () => {
           if (!this.flying) this.showLobby();
@@ -158,7 +161,7 @@ export class App implements MenuActions {
         if (attempt !== this.attempt) return network.close();
         const room = new GuestRoom(
           network,
-          this.settings.callsign,
+          this.self(),
           (definition, pilotId, send) =>
             new GuestSession(definition, this.terrain, this.createCollision(), pilotId, send),
         );
@@ -211,8 +214,16 @@ export class App implements MenuActions {
     this.menu.showTitle();
   }
 
+  aircraftChanged(): void {
+    saveSettings(this.settings);
+    // The new aircraft flies past behind the menu.
+    if (!this.flying) this.replaceSession(this.createDemo());
+    if (this.company.role !== 'solo') this.company.room.chooseAircraft(this.settings.aircraft);
+  }
+
   settingsChanged(): void {
     this.muted = false;
+    this.renderer.chooseQuality(this.settings.quality);
     this.sound.setVolume(this.settings.volume);
     saveSettings(this.settings);
   }
@@ -248,7 +259,7 @@ export class App implements MenuActions {
   private replaceSession(session: GameSession): void {
     // Sessions that belong to a room are disposed by the room.
     if (this.ownsSession) this.session.dispose();
-    this.ownsSession = session.definition === DEMO || this.company.role === 'solo';
+    this.ownsSession = session.definition.id === DEMO_ID || this.company.role === 'solo';
     this.session = session;
     this.present(session);
   }
@@ -283,8 +294,12 @@ export class App implements MenuActions {
     saveSettings(this.settings);
   }
 
+  private self(): Pilot {
+    return { id: HOST_ID, callsign: this.settings.callsign || NO_NAME, model: this.settings.aircraft };
+  }
+
   private createDemo(): GameSession {
-    return new HostSession(DEMO, this.terrain, this.createCollision(), seed(), null);
+    return new HostSession(createDemo(this.settings.aircraft), this.terrain, this.createCollision(), seed(), null);
   }
 
   private keepDemoAlive(seconds: number): void {

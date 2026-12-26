@@ -8,13 +8,15 @@ import {
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { AircraftModel } from '../../domain/aircraft/AircraftSpec';
+import { AIRCRAFT_SPECS, type AircraftModel } from '../../domain/aircraft/AircraftSpec';
 import type { StructureKind } from '../../domain/world/Structure';
 
 export type ModelName = AircraftModel | StructureKind | 'bomb' | 'pine' | 'broadleaf';
 
 const MODEL_NAMES: readonly ModelName[] = [
   'kestrel',
+  'swift',
+  'heron',
   'shrike',
   'pelican',
   'hangar',
@@ -31,8 +33,20 @@ const MODEL_NAMES: readonly ModelName[] = [
 /** Name of the GLB material that takes the pilot's colour. */
 const LIVERY = 'Livery';
 
-/** One material for all models: their colours are baked into the vertices, so they batch well. */
-export const modelMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0 });
+/** One material for all models: colour and polish are baked into the vertices, so they batch well. */
+export const modelMaterial = new MeshStandardMaterial({ vertexColors: true, metalness: 0 });
+modelMaterial.onBeforeCompile = (shader) => {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nattribute float aRoughness;\nvarying float vRoughness;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoughness = aRoughness;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying float vRoughness;')
+    .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRoughness;');
+};
+
+const GLASS_ROUGHNESS = 0.08;
+const PAINT_ROUGHNESS = 0.4;
+const BUILDING_ROUGHNESS = 0.85;
 
 /**
  * Loads the GLB files from public/models. To replace a placeholder, export a GLB with the same
@@ -90,7 +104,7 @@ export class ModelLibrary {
     let geometries = this.baked.get(key);
     if (!geometries) {
       geometries = new Map(
-        this.source(name).children.map((node) => [node.name, bakeColours(node, livery ? new Color(livery) : null)]),
+        this.source(name).children.map((node) => [node.name, bakeColours(node, livery ? new Color(livery) : null, name in AIRCRAFT_SPECS)]),
       );
       this.baked.set(key, geometries);
     }
@@ -99,7 +113,7 @@ export class ModelLibrary {
 }
 
 /** Merges an object's single-colour pieces into one geometry with vertex colours. */
-const bakeColours = (node: Object3D, livery: Color | null): BufferGeometry => {
+const bakeColours = (node: Object3D, livery: Color | null, polished: boolean): BufferGeometry => {
   const pieces: BufferGeometry[] = [];
   node.traverse((child) => {
     if (!(child instanceof Mesh)) return;
@@ -112,6 +126,9 @@ const bakeColours = (node: Object3D, livery: Color | null): BufferGeometry => {
     const colours = new Float32Array(geometry.getAttribute('position').count * 3);
     for (let i = 0; i < colours.length; i += 3) colour.toArray(colours, i);
     geometry.setAttribute('color', new BufferAttribute(colours, 3));
+    const glass = material.roughness < 0.5;
+    const roughness = glass ? GLASS_ROUGHNESS : polished ? PAINT_ROUGHNESS : BUILDING_ROUGHNESS;
+    geometry.setAttribute('aRoughness', new BufferAttribute(new Float32Array(colours.length / 3).fill(roughness), 1));
     pieces.push(geometry);
   });
   return mergeGeometries(pieces);

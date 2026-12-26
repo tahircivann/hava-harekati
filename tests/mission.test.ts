@@ -24,7 +24,7 @@ beforeAll(loadRapier);
 
 const createSimulation = (definition: MissionDefinition, pilots = 1, seed = 5): GameSimulation => {
   const simulation = new GameSimulation(definition, terrain, new RapierCollisionWorld(terrain), seed);
-  for (let i = 1; i <= pilots; i++) simulation.addPilot({ id: `p${i}`, callsign: `Pilot ${i}` });
+  for (let i = 1; i <= pilots; i++) simulation.addPilot({ id: `p${i}`, callsign: `Pilot ${i}`, model: 'kestrel' });
   return simulation;
 };
 

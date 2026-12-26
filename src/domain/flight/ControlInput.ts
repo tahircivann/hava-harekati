@@ -8,6 +8,13 @@ export interface ControlInput {
   readonly steerY: number;
   /** -1 close throttle .. 1 open throttle */
   readonly throttle: number;
+  /** -1 roll left .. 1 roll right. Held, the aircraft keeps rolling; released, it levels itself. */
+  readonly roll: number;
+  /** -1 left .. 1 right. Swings the nose without banking, for small aiming corrections. */
+  readonly rudder: number;
+  readonly airbrake: boolean;
+  /** Flaps down: tighter turns, lower top speed. */
+  readonly flaps: boolean;
   readonly boost: boolean;
   readonly fire: boolean;
   readonly bomb: boolean;
@@ -17,6 +24,10 @@ export const NEUTRAL_INPUT: ControlInput = {
   steerX: 0,
   steerY: 0,
   throttle: 0,
+  roll: 0,
+  rudder: 0,
+  airbrake: false,
+  flaps: false,
   boost: false,
   fire: false,
   bomb: false,
@@ -29,6 +40,10 @@ export const sanitizeInput = (raw: Partial<Record<keyof ControlInput, unknown>>)
   steerX: axis(raw.steerX),
   steerY: axis(raw.steerY),
   throttle: axis(raw.throttle),
+  roll: axis(raw.roll),
+  rudder: axis(raw.rudder),
+  airbrake: raw.airbrake === true,
+  flaps: raw.flaps === true,
   boost: raw.boost === true,
   fire: raw.fire === true,
   bomb: raw.bomb === true,

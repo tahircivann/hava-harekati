@@ -1,4 +1,4 @@
-import type { AircraftModel } from '../domain/aircraft/AircraftSpec';
+import { toPlayerModel, type AircraftModel, type PlayerModel } from '../domain/aircraft/AircraftSpec';
 import { sanitizeInput, type ControlInput } from '../domain/flight/ControlInput';
 import type { FlightState } from '../domain/flight/FlightController';
 import type { MissionStatus } from '../domain/mission/MissionManager';
@@ -8,7 +8,7 @@ import type { Faction } from '../domain/shared/Faction';
 import type { Pilot } from './GameSimulation';
 
 /** Raise whenever messages or game rules change, so old and new builds do not meet in one room. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 export interface AircraftState {
   readonly id: string;
@@ -38,11 +38,20 @@ export type HostMessage =
   | { readonly type: 'lobby' }
   | Snapshot;
 
-/** Steering in hundredths, throttle, and boost / fire / bomb as bits. */
-export type PackedInput = readonly [steerX: number, steerY: number, throttle: number, buttons: number];
+/** Steering in hundredths, throttle, roll and rudder as signs, and everything else as bits. */
+export type PackedInput = readonly [
+  steerX: number,
+  steerY: number,
+  throttle: number,
+  roll: number,
+  rudder: number,
+  buttons: number,
+];
 
 export type GuestMessage =
-  | { readonly type: 'hello'; readonly version: number; readonly callsign: string }
+  | { readonly type: 'hello'; readonly version: number; readonly callsign: string; readonly model: PlayerModel }
+  /** Another aircraft for the next mission. */
+  | { readonly type: 'choose'; readonly model: PlayerModel }
   /** `inputs` are consecutive; the last one has the sequence number `sequence`. */
   | { readonly type: 'input'; readonly sequence: number; readonly inputs: readonly PackedInput[] };
 
@@ -59,7 +68,13 @@ export const packInput = (input: ControlInput): PackedInput => [
   Math.round(input.steerX * 100),
   Math.round(input.steerY * 100),
   Math.sign(input.throttle),
-  (input.boost ? 1 : 0) | (input.fire ? 2 : 0) | (input.bomb ? 4 : 0),
+  Math.sign(input.roll),
+  Math.sign(input.rudder),
+  (input.boost ? 1 : 0) |
+    (input.fire ? 2 : 0) |
+    (input.bomb ? 4 : 0) |
+    (input.airbrake ? 8 : 0) |
+    (input.flaps ? 16 : 0),
 ];
 
 export const unpackInput = (packed: PackedInput): ControlInput =>
@@ -67,9 +82,13 @@ export const unpackInput = (packed: PackedInput): ControlInput =>
     steerX: packed[0] / 100,
     steerY: packed[1] / 100,
     throttle: packed[2],
-    boost: (packed[3] & 1) !== 0,
-    fire: (packed[3] & 2) !== 0,
-    bomb: (packed[3] & 4) !== 0,
+    roll: packed[3],
+    rudder: packed[4],
+    boost: (packed[5] & 1) !== 0,
+    fire: (packed[5] & 2) !== 0,
+    bomb: (packed[5] & 4) !== 0,
+    airbrake: (packed[5] & 8) !== 0,
+    flaps: (packed[5] & 16) !== 0,
   });
 
 /** Text for the wire. Three decimals are millimetres and milliradians, more would be wasted. */
@@ -78,6 +97,7 @@ export const encode = (message: HostMessage | GuestMessage): string =>
     typeof value === 'number' && !Number.isInteger(value) ? Math.round(value * 1000) / 1000 : value,
   );
 
+export const NO_NAME = 'Pilot';
 const MAX_CALLSIGN = 14;
 const MAX_INPUTS = 30;
 
@@ -90,21 +110,24 @@ const parse = (text: string): Record<string, unknown> | null => {
   }
 };
 
+/** Falls back to "Pilot" when nothing usable is left. */
 export const cleanCallsign = (raw: unknown): string => {
   const name = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, MAX_CALLSIGN) : '';
-  return name || 'Pilot';
+  return name || NO_NAME;
 };
 
 /** Checks everything a guest sends: the host must survive broken or hostile clients. */
 export const decodeGuestMessage = (text: string): GuestMessage | null => {
   const raw = parse(text);
   if (raw?.type === 'hello') {
-    return { type: 'hello', version: Number(raw.version), callsign: cleanCallsign(raw.callsign) };
+    const { version, callsign, model } = raw;
+    return { type: 'hello', version: Number(version), callsign: cleanCallsign(callsign), model: toPlayerModel(model) };
   }
+  if (raw?.type === 'choose') return { type: 'choose', model: toPlayerModel(raw.model) };
   if (raw?.type === 'input' && Number.isSafeInteger(raw.sequence) && Array.isArray(raw.inputs)) {
     const inputs = raw.inputs
       .slice(-MAX_INPUTS)
-      .filter((i): i is PackedInput => Array.isArray(i) && i.length === 4 && i.every(Number.isFinite));
+      .filter((i): i is PackedInput => Array.isArray(i) && i.length === 6 && i.every(Number.isFinite));
     return { type: 'input', sequence: raw.sequence as number, inputs };
   }
   return null;

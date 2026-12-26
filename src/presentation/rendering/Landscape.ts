@@ -1,8 +1,8 @@
 import {
-  BufferAttribute,
   BufferGeometry,
   CanvasTexture,
   Color,
+  Float32BufferAttribute,
   Group,
   InstancedMesh,
   Matrix4,
@@ -13,30 +13,35 @@ import {
   Quaternion,
   SRGBColorSpace,
   Vector3,
+  type Texture,
 } from 'three';
+import { clamp, smoothstep } from '../../domain/shared/math';
 import { createRandom } from '../../domain/shared/random';
 import { RUNWAY, SITES } from '../../domain/world/bayMap';
 import type { Terrain } from '../../domain/world/Terrain';
-import { modelMaterial, type ModelLibrary } from './ModelLibrary';
+import type { ModelLibrary } from './ModelLibrary';
 
 /** Sea floor below this is never visible and not worth drawing. */
 const VISIBLE_DEPTH = -16;
 const TREE_COUNT = 5200;
 const TREE_CHUNK = 1000;
-
-const SAND = new Color('#dcc48f');
-const WET_SAND = new Color('#a8946a');
-const GRASS = [new Color('#7d9a4a'), new Color('#6c8f47'), new Color('#8fa352')] as const;
-const WOODS = [new Color('#648a4b'), new Color('#5a8248')] as const;
-const ROCK = [new Color('#a3968a'), new Color('#92877c'), new Color('#b3a594')] as const;
-const LAWN = new Color('#8aa656');
+const CROWN_CENTRE = new Vector3(0, 2.5, 0);
 
 /** Islands, trees and the runway. Static, built once. */
-export const createLandscape = (terrain: Terrain, models: ModelLibrary): Group => {
-  const group = new Group();
-  group.add(createGround(terrain), createRunway(), ...createTrees(terrain, models));
-  return group;
-};
+export class Landscape {
+  readonly group = new Group();
+  private readonly trees: readonly { readonly mesh: InstancedMesh; readonly planted: number }[];
+
+  constructor(terrain: Terrain, models: ModelLibrary, detail: Texture) {
+    this.trees = createTrees(terrain, models).map((mesh) => ({ mesh, planted: mesh.count }));
+    this.group.add(...createGround(terrain, detail), createRunway(), ...this.trees.map(({ mesh }) => mesh));
+  }
+
+  /** Thins out the woods. `share` is 0..1. */
+  showTrees(share: number): void {
+    for (const { mesh, planted } of this.trees) mesh.count = Math.ceil(planted * share);
+  }
+}
 
 const distanceToRunway = (x: number, z: number): number => {
   const ax = -Math.sin(RUNWAY.yaw);
@@ -45,69 +50,112 @@ const distanceToRunway = (x: number, z: number): number => {
   return Math.hypot(x - RUNWAY.x - ax * along, z - RUNWAY.z - az * along);
 };
 
-/** Flat-shaded triangles with one colour each, chosen by height and steepness. */
-const createGround = (terrain: Terrain): Mesh => {
+const GROUND_CHUNKS = 10;
+
+/** Smooth ground in square pieces, so that islands out of view cost nothing. */
+const createGround = (terrain: Terrain, detail: Texture): Mesh[] => {
   const n = terrain.segments;
   const cell = terrain.size / n;
-  const height = (row: number, column: number): number => terrain.heights[row * (n + 1) + column]!;
-  const positions: number[] = [];
-  const colours: number[] = [];
-  const random = createRandom(21);
-  const a = new Vector3();
-  const b = new Vector3();
-  const c = new Vector3();
-  const colour = new Color();
-
-  const corner = (target: Vector3, row: number, column: number): Vector3 =>
-    target.set(column * cell - terrain.size / 2, height(row, column), row * cell - terrain.size / 2);
-
-  const triangle = (): void => {
-    const normalY = b.clone().sub(a).cross(c.clone().sub(a)).normalize().y;
-    const y = (a.y + b.y + c.y) / 3;
-    const x = (a.x + b.x + c.x) / 3;
-    const z = (a.z + b.z + c.z) / 3;
-    const pick = random();
-    if (y < 1) colour.copy(WET_SAND);
-    else if (y < 4.5 + pick * 2) colour.copy(SAND);
-    else if (normalY < 0.76 || y > 205 + pick * 40) colour.copy(ROCK[Math.floor(pick * 3)]!);
-    else if (distanceToRunway(x, z) < 170) colour.copy(LAWN);
-    else if (y > 46 + pick * 26) colour.copy(WOODS[Math.floor(pick * 2)]!);
-    else colour.copy(GRASS[Math.floor(pick * 3)]!);
-    colour.multiplyScalar(0.94 + random() * 0.12);
-    for (const v of [a, b, c]) {
-      positions.push(v.x, v.y, v.z);
-      colours.push(colour.r, colour.g, colour.b);
-    }
+  const at = (row: number, column: number): number => {
+    const r = Math.min(n, Math.max(0, row));
+    const c = Math.min(n, Math.max(0, column));
+    return terrain.heights[r * (n + 1) + c]!;
   };
+  const material = createGroundMaterial(detail);
+  const span = n / GROUND_CHUNKS;
+  const meshes: Mesh[] = [];
+  const normal = new Vector3();
 
-  for (let row = 0; row < n; row++) {
-    for (let column = 0; column < n; column++) {
-      const highest = Math.max(
-        height(row, column),
-        height(row, column + 1),
-        height(row + 1, column),
-        height(row + 1, column + 1),
-      );
-      if (highest < VISIBLE_DEPTH) continue;
-      // Same diagonal as Terrain.heightAt and the Rapier height field.
-      corner(a, row, column);
-      corner(b, row + 1, column);
-      corner(c, row, column + 1);
-      triangle();
-      corner(a, row, column + 1);
-      corner(b, row + 1, column);
-      corner(c, row + 1, column + 1);
-      triangle();
+  for (let chunk = 0; chunk < GROUND_CHUNKS ** 2; chunk++) {
+    const top = Math.floor(chunk / GROUND_CHUNKS) * span;
+    const left = (chunk % GROUND_CHUNKS) * span;
+    const positions: number[] = [];
+    const normals: number[] = [];
+    const looks: number[] = [];
+    const index: number[] = [];
+    for (let row = top; row <= top + span; row++) {
+      for (let column = left; column <= left + span; column++) {
+        const x = column * cell - terrain.size / 2;
+        const z = row * cell - terrain.size / 2;
+        const y = at(row, column);
+        positions.push(x, y, z);
+        normal.set(at(row, column - 1) - at(row, column + 1), 2 * cell, at(row - 1, column) - at(row + 1, column));
+        normals.push(...normal.normalize().toArray());
+        // Hollows get less light from the sky than ridges.
+        const around = (at(row, column - 2) + at(row, column + 2) + at(row - 2, column) + at(row + 2, column)) / 4;
+        const light = clamp(1 - (around - y) / 70, 0.6, 1.12);
+        looks.push(light, 1 - smoothstep(150, 215, distanceToRunway(x, z)));
+        if (row === top + span || column === left + span) continue;
+        if (Math.max(y, at(row, column + 1), at(row + 1, column), at(row + 1, column + 1)) < VISIBLE_DEPTH) continue;
+        const i = (row - top) * (span + 1) + (column - left);
+        const below = i + span + 1;
+        // Same diagonal as Terrain.heightAt and the Rapier height field.
+        index.push(i, below, i + 1, i + 1, below, below + 1);
+      }
     }
+    if (index.length === 0) continue;
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('normal', new Float32BufferAttribute(normals, 3));
+    geometry.setAttribute('aLook', new Float32BufferAttribute(looks, 2));
+    geometry.setIndex(index);
+    const mesh = new Mesh(geometry, material);
+    mesh.receiveShadow = true;
+    meshes.push(mesh);
   }
+  return meshes;
+};
 
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
-  geometry.setAttribute('color', new BufferAttribute(new Float32Array(colours), 3));
-  geometry.computeVertexNormals();
-  const ground = new Mesh(geometry, new MeshLambertMaterial({ vertexColors: true }));
-  ground.receiveShadow = true;
-  return ground;
+/** Sand, grass, woods and rock, mixed per pixel by height and steepness. */
+const createGroundMaterial = (detail: Texture): MeshLambertMaterial => {
+  const material = new MeshLambertMaterial();
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uDetail = { value: detail };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute vec2 aLook;
+        varying vec3 vGround;
+        varying vec3 vUp;
+        varying vec2 vLook;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vGround = position;
+        vUp = normal;
+        vLook = aLook;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform sampler2D uDetail;
+        varying vec3 vGround;
+        varying vec3 vUp;
+        varying vec2 vLook;`)
+      .replace('#include <color_fragment>', `
+        vec4 broad = texture2D(uDetail, vGround.xz * 0.0011);
+        vec4 mid = texture2D(uDetail, vGround.xz * 0.0085);
+        vec4 fine = texture2D(uDetail, vGround.xz * 0.055);
+        // Cliffs are textured from the side, or the pattern would smear down the slope.
+        vec4 cliff = texture2D(uDetail, vec2((vGround.x + vGround.z) * 0.007, vGround.y * 0.022));
+        float y = vGround.y + (mid.r - 0.5) * 9.0;
+        float up = normalize(vUp).y + (mid.g - 0.5) * 0.16;
+
+        vec3 grass = mix(vec3(0.115, 0.215, 0.045), vec3(0.30, 0.34, 0.085), smoothstep(0.3, 0.68, broad.r * 0.6 + mid.g * 0.4));
+        grass *= 0.68 + fine.r * 0.68;
+        vec3 woods = vec3(0.075, 0.15, 0.04) * (0.6 + fine.g * 0.9);
+        vec3 rock = mix(vec3(0.20, 0.175, 0.15), vec3(0.46, 0.41, 0.35), smoothstep(0.25, 0.75, cliff.r)) * (0.72 + fine.r * 0.58);
+        vec3 sand = vec3(0.70, 0.54, 0.31) * (0.84 + fine.g * 0.32);
+        vec3 lawn = vec3(0.21, 0.32, 0.085) * (0.84 + 0.32 * fine.r);
+
+        vec3 ground = mix(grass, woods, smoothstep(38.0, 85.0, y) * 0.75);
+        ground = mix(ground, lawn, vLook.y);
+        ground = mix(ground, rock, max(smoothstep(0.88, 0.76, up), smoothstep(190.0, 235.0, y)) * (1.0 - vLook.y));
+        ground = mix(sand, ground, smoothstep(4.0, 9.0, y));
+        // Wet at the water line, darker and bluer below it.
+        ground *= mix(0.6, 1.0, smoothstep(0.1, 2.0, vGround.y));
+        ground = mix(ground, ground * vec3(0.35, 0.72, 0.75), smoothstep(0.0, -8.0, vGround.y));
+        diffuseColor.rgb = ground * vLook.x;`)
+      .replace('#include <normal_fragment_maps>', `
+        vec2 bumps = (mid.ba - 0.5) * 0.75 + (fine.ba - 0.5) * 0.55;
+        normal = normalize(mat3(viewMatrix) * normalize(vUp + vec3(bumps.x, 0.0, bumps.y)));`);
+  };
+  return material;
 };
 
 const createRunway = (): Mesh => {
@@ -133,10 +181,10 @@ const createRunway = (): Mesh => {
   texture.colorSpace = SRGBColorSpace;
   texture.anisotropy = 8;
 
-  const material = new MeshStandardMaterial({ map: texture, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2 });
+  const material = new MeshStandardMaterial({ map: texture, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
   const runway = new Mesh(new PlaneGeometry(RUNWAY.halfWidth * 2, RUNWAY.halfLength * 2), material);
   runway.rotation.set(-Math.PI / 2, 0, RUNWAY.yaw);
-  runway.position.set(RUNWAY.x, RUNWAY.height + 0.25, RUNWAY.z);
+  runway.position.set(RUNWAY.x, RUNWAY.height + 0.4, RUNWAY.z);
   runway.receiveShadow = true;
   return runway;
 };
@@ -172,12 +220,36 @@ const createTrees = (terrain: Terrain, models: ModelLibrary): InstancedMesh[] =>
     chunks.set(key, chunk);
     planted += 1;
   }
+  const leaves = { pine: softened(models.geometry('pine')), broadleaf: softened(models.geometry('broadleaf')) };
+  const material = new MeshLambertMaterial({ vertexColors: true });
+  const tint = new Color();
   return [...chunks].map(([key, matrices]) => {
     const kind = key.startsWith('pine') ? 'pine' : 'broadleaf';
-    const mesh = new InstancedMesh(models.geometry(kind), modelMaterial, matrices.length);
-    matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
+    const mesh = new InstancedMesh(leaves[kind], material, matrices.length);
+    matrices.forEach((matrix, i) => {
+      mesh.setMatrixAt(i, matrix);
+      // Every tree a little lighter, darker, yellower or bluer than its neighbour.
+      const light = 0.72 + random() * 0.5;
+      mesh.setColorAt(i, tint.setRGB(light * (0.88 + random() * 0.3), light, light * (0.8 + random() * 0.3)));
+    });
     mesh.castShadow = true;
     mesh.computeBoundingSphere();
     return mesh;
   });
+};
+
+/** Normals that point away from the trunk light a crown as one soft volume instead of single facets. */
+const softened = (source: BufferGeometry): BufferGeometry => {
+  const geometry = source.clone();
+  const positions = geometry.getAttribute('position');
+  const normals = geometry.getAttribute('normal');
+  const outward = new Vector3();
+  const facet = new Vector3();
+  for (let i = 0; i < positions.count; i++) {
+    outward.fromBufferAttribute(positions, i).sub(CROWN_CENTRE).normalize();
+    facet.fromBufferAttribute(normals, i);
+    outward.multiplyScalar(0.75).addScaledVector(facet, 0.25).normalize();
+    normals.setXYZ(i, outward.x, outward.y, outward.z);
+  }
+  return geometry;
 };

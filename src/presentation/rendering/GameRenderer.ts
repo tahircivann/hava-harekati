@@ -25,15 +25,19 @@ import type { AircraftFrame, Frame, StructureFrame } from '../../application/Fra
 import type { MissionDefinition } from '../../domain/mission/MissionDefinition';
 import type { PilotRecord } from '../../domain/mission/PilotRoster';
 import type { GameEvent } from '../../domain/shared/events';
+import { GUARD } from '../../domain/shared/Faction';
 import { add, rotateByAttitude, scale, vec3, type Attitude, type Vec3 } from '../../domain/shared/math';
 import { RUNWAY } from '../../domain/world/bayMap';
 import type { Terrain } from '../../domain/world/Terrain';
 import { SERVICE_HEIGHT, SERVICE_RADIUS } from '../../domain/world/WorldManager';
 import { liveryOf } from '../liveries';
+import type { Quality } from '../settings';
 import { ATMOSPHERES } from './atmosphere';
 import { Effects } from './Effects';
-import { createLandscape } from './Landscape';
+import { createDetailTexture } from './detail';
+import { Landscape } from './Landscape';
 import type { ModelLibrary } from './ModelLibrary';
+import { QualityGovernor } from './quality';
 import { Sea } from './Sea';
 import { FOG_FAR, FOG_NEAR, Sky } from './Sky';
 
@@ -41,7 +45,7 @@ const MAX_TRACERS = 500;
 const TRACER_LENGTH = 11;
 const GUARD_TRACER = new Color('#ffe48a');
 const RAIDER_TRACER = new Color('#ff6a3d');
-const WING_TIP: Readonly<Record<AircraftFrame['model'], number>> = { kestrel: 5.3, shrike: 4.8, pelican: 10.5 };
+const WING_TIP: Readonly<Record<AircraftFrame['model'], number>> = { kestrel: 5.3, swift: 4.7, heron: 7.6, shrike: 4.8, pelican: 10.5 };
 
 interface AircraftView {
   readonly object: Object3D;
@@ -74,6 +78,8 @@ export class GameRenderer {
   private readonly battle = new Group();
   private readonly tracers: InstancedMesh;
   private readonly bombs: InstancedMesh;
+  private readonly landscape: Landscape;
+  private readonly quality: QualityGovernor;
   private readonly landingZone: Mesh<CylinderGeometry, ShaderMaterial>;
   private readonly aircraft = new Map<string, AircraftView>();
   private readonly structures = new Map<string, StructureView>();
@@ -85,15 +91,20 @@ export class GameRenderer {
     canvas: HTMLCanvasElement,
     private readonly models: ModelLibrary,
     private readonly terrain: Terrain,
+    /** Phones and tablets start with less detail. */
+    weakDevice: boolean,
   ) {
+    this.quality = new QualityGovernor(weakDevice);
     this.webgl = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.webgl.toneMapping = NeutralToneMapping;
     this.webgl.toneMappingExposure = 1.05;
     this.webgl.shadowMap.enabled = true;
     this.webgl.shadowMap.type = PCFShadowMap;
 
-    this.sky = new Sky(this.scene);
-    this.sea = new Sea(terrain, this.sky.sunDirection, this.sky.horizon);
+    const detail = createDetailTexture();
+    this.landscape = new Landscape(terrain, models, detail);
+    this.sky = new Sky(this.scene, this.webgl, weakDevice ? 1024 : 2048);
+    this.sea = new Sea(terrain, this.sky.sunDirection, this.sky.horizon, detail);
     this.tracers = new InstancedMesh(
       new BoxGeometry(1, 1, 1),
       new MeshBasicMaterial({ blending: AdditiveBlending, transparent: true, depthWrite: false, fog: false }),
@@ -109,15 +120,20 @@ export class GameRenderer {
     this.scene.add(
       this.sky.group,
       this.sea.mesh,
-      createLandscape(terrain, models),
+      this.landscape.group,
       this.battle,
       this.tracers,
       this.bombs,
       this.landingZone,
       this.effects.object,
     );
-    this.resize();
+    this.applyQuality();
     window.addEventListener('resize', () => this.resize());
+  }
+
+  chooseQuality(quality: Quality): void {
+    this.quality.choose(quality);
+    this.applyQuality();
   }
 
   /** Prepares the stage for a new mission. */
@@ -134,10 +150,13 @@ export class GameRenderer {
     this.lastFrame = null;
   }
 
-  render(frame: Frame, events: readonly GameEvent[], camera: PerspectiveCamera, dt: number): void {
+  render(frame: Frame, events: readonly GameEvent[], camera: PerspectiveCamera, hideOwn: boolean, dt: number): void {
     this.time += dt;
+    if (this.quality.observe(dt)) this.applyQuality();
     for (const event of events) this.show(event);
     this.drawAircraft(frame, dt);
+    const own = frame.own && this.aircraft.get(frame.own.aircraft.id);
+    if (own) own.object.visible = !hideOwn;
     this.drawStructures(frame, dt);
     this.drawProjectiles(frame, camera);
     this.stepWrecks(dt);
@@ -151,8 +170,16 @@ export class GameRenderer {
     this.lastFrame = frame;
   }
 
+  private applyQuality(): void {
+    const { shadows, trees } = this.quality.level;
+    this.sky.shadows = shadows;
+    this.landscape.showTrees(trees);
+    this.resize();
+  }
+
   private resize(): void {
-    this.webgl.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const { pixelRatio } = this.quality.level;
+    this.webgl.setPixelRatio(Math.min(window.devicePixelRatio, pixelRatio));
     this.webgl.setSize(window.innerWidth, window.innerHeight, false);
   }
 
@@ -271,7 +298,8 @@ export class GameRenderer {
     const rotation = new Quaternion();
     const size = new Vector3();
     const forward = new Vector3(0, 0, -1);
-    const raiders = new Set(frame.aircraft.filter((a) => a.model !== 'kestrel').map((a) => a.id));
+    const side = frame.own?.aircraft.faction ?? GUARD;
+    const raiders = new Set(frame.aircraft.filter((a) => a.faction !== side).map((a) => a.id));
     let tracers = 0;
     let bombs = 0;
     for (const { kind, ownerId, position: at, velocity } of frame.projectiles) {

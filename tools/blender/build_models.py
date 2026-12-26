@@ -27,6 +27,9 @@ OUT = pathlib.Path(__file__).resolve().parents[2] / "public" / "models"
 
 PALETTE = {
     "Ivory": "#e9e2cf",
+    "Silver": "#c3cbcd",
+    "Slate": "#4a6470",
+    "Navy": "#23384a",
     "Belly": "#a9b4b3",
     "Livery": "#f2b632",
     "Glass": "#24404a",
@@ -87,8 +90,30 @@ class Part:
         face.material_index = self._slot(colour)
         return face
 
-    def loft(self, sections, colour, sides=10, colours=None):
-        """Tube through sections (y, z, half width, half height), closed at both ends."""
+    def loft(self, sections, colour, sides=18, colours=None):
+        """Smooth tube through sections (y, z, half width, half height), closed at both ends."""
+        steps = 3
+        curve, fills = [], []
+        for s in range(len(sections) - 1):
+            before, a = sections[max(0, s - 1)], sections[s]
+            b, after = sections[s + 1], sections[min(len(sections) - 1, s + 2)]
+            for i in range(steps):
+                t = i / steps
+                point = []
+                for k in range(4):
+                    # Catmull-Rom, kept between the two ends so that thin tips never turn inside out.
+                    v = 0.5 * (
+                        2 * a[k]
+                        + (b[k] - before[k]) * t
+                        + (2 * before[k] - 5 * a[k] + 4 * b[k] - after[k]) * t * t
+                        + (3 * a[k] - before[k] - 3 * b[k] + after[k]) * t**3
+                    )
+                    if k == 0:
+                        v = a[k] + (b[k] - a[k]) * t
+                    point.append(max(v, 0.02) if k > 1 else v)
+                curve.append(point)
+                fills.append(colours[s] if colours else colour)
+        sections, colours = [*curve, sections[-1]], fills
         rings = []
         for y, z, rx, rz in sections:
             ring = []
@@ -106,19 +131,17 @@ class Part:
 
     def panel(self, root, tip, colour):
         """Wing or fin between two profiles, each (leading edge, trailing edge, thickness, normal)."""
+        # Half thickness along the chord: a rounded leading edge that thins out to the back.
+        foil = ((0.04, 0.45), (0.16, 0.85), (0.34, 1.0), (0.62, 0.68))
         ends = []
         for lead, trail, thick, normal in (root, tip):
             lead, trail, n = Vector(lead), Vector(trail), Vector(normal).normalized()
-            crest = lead.lerp(trail, 0.32)
-            ends.append(
-                [
-                    self.bm.verts.new(p)
-                    for p in (lead, crest + n * thick / 2, trail, crest - n * thick / 2)
-                ]
-            )
+            upper = [lead.lerp(trail, t) + n * thick / 2 * k for t, k in foil]
+            lower = [lead.lerp(trail, t) - n * thick / 2 * k for t, k in reversed(foil)]
+            ends.append([self.bm.verts.new(p) for p in (lead, *upper, trail, *lower)])
         a, b = ends
-        for i in range(4):
-            j = (i + 1) % 4
+        for i in range(len(a)):
+            j = (i + 1) % len(a)
             self._face((a[i], a[j], b[j], b[i]), colour)
         self._face(list(reversed(a)), colour)
         self._face(b, colour)
@@ -143,7 +166,7 @@ class Part:
         for f in ((3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)):
             self._face([verts[i] for i in f], colour)
 
-    def cylinder(self, base, top, r0, r1, colour, sides=10):
+    def cylinder(self, base, top, r0, r1, colour, sides=14):
         base, top = Vector(base), Vector(top)
         axis = (top - base).normalized()
         turn = Vector((0, 0, 1)).rotation_difference(axis).to_matrix()
@@ -181,6 +204,9 @@ class Part:
         self.bm.transform(Matrix.Translation(-self.origin))
         self.bm.to_mesh(mesh)
         self.bm.free()
+        # Round shapes shade smoothly, real edges stay sharp.
+        mesh.shade_smooth()
+        mesh.set_sharp_from_angle(angle=0.62)
         for name in self.materials:
             mesh.materials.append(material(name))
         obj = bpy.data.objects.new(self.name, mesh)
@@ -191,7 +217,7 @@ class Part:
 
 def propeller(name, y, x=0.0, z=0.0, radius=1.5, blades=3, spinner="Livery"):
     prop = Part(name, (x, y, z))
-    prop.cylinder((x, y - 0.15, z), (x, y + 0.65, z), 0.34, 0.06, spinner, 8)
+    prop.cylinder((x, y - 0.15, z), (x, y + 0.65, z), 0.34, 0.06, spinner, 14)
     for i in range(blades):
         a = 2 * math.pi * i / blades
         turn = Matrix.Rotation(a, 3, "Y") @ Matrix.Rotation(0.4, 3, "Z")
@@ -201,6 +227,83 @@ def propeller(name, y, x=0.0, z=0.0, radius=1.5, blades=3, spinner="Livery"):
 
 
 UP = (0, 0, 1)
+
+
+def insignia(p, x, y, z, r):
+    """Our own marking: a ring in the pilot's colour with a bright dot, on both sides of both wings."""
+    for sx in (-x, x):
+        for up in (1, -1):
+            for radius, lift, colour in ((r, 0.0, "Navy"), (r * 0.78, 0.02, "Livery"), (r * 0.36, 0.04, "Ivory")):
+                h = z + up * (0.07 + lift)
+                p.cylinder((sx, y, h - up * 0.05), (sx, y, h), radius, radius, colour, 18)
+
+
+def cockpit_frame(p, y0, y1, z, w, h, bars=3):
+    """Thin hoops over a canopy."""
+    for i in range(bars):
+        y = y0 + (y1 - y0) * i / (bars - 1)
+        points = [(math.cos(math.pi * k / 8) * w, math.sin(math.pi * k / 8) * h) for k in range(9)]
+        for (xa, za), (xb, zb) in zip(points, points[1:]):
+            p.cylinder((xa, y, z + za), (xb, y, z + zb), 0.028, 0.028, "Dark", 5)
+
+
+def swift():
+    """Light interceptor: slim, short elliptical wings, all engine."""
+    p = Part("Body")
+    p.loft(
+        [(4.2, 0, 0.42, 0.42), (3.7, 0, 0.66, 0.7), (2.2, 0.02, 0.72, 0.82), (0.4, 0.06, 0.66, 0.8), (-2.0, 0.18, 0.4, 0.5), (-4.4, 0.32, 0.08, 0.16)],
+        "Silver",
+        colours=["Navy", "Livery", "Silver", "Silver", "Silver"],
+    )
+    p.loft([(0.5, 0.72, 0.08, 0.05), (0.0, 0.84, 0.36, 0.34), (-0.8, 0.88, 0.38, 0.38), (-1.9, 0.62, 0.1, 0.12)], "Glass", sides=14)
+    cockpit_frame(p, 0.0, -0.9, 0.86, 0.38, 0.37)
+    p.wings(((0.4, 1.2, -0.4), (0.4, -1.2, -0.4), 0.34, UP), ((2.6, 0.95, -0.12), (2.6, -1.0, -0.12), 0.24, UP), "Silver")
+    p.wings(((2.6, 0.95, -0.12), (2.6, -1.0, -0.12), 0.24, UP), ((4.0, 0.45, 0.05), (4.0, -0.75, 0.05), 0.14, UP), "Silver")
+    p.wings(((4.0, 0.45, 0.05), (4.0, -0.75, 0.05), 0.14, UP), ((4.75, -0.1, 0.14), (4.75, -0.5, 0.14), 0.05, UP), "Livery")
+    insignia(p, 3.05, -0.05, -0.06, 0.52)
+    p.wings(((0.1, -3.2, 0.34), (0.1, -4.3, 0.34), 0.13, UP), ((1.6, -3.7, 0.4), (1.6, -4.3, 0.4), 0.05, UP), "Silver")
+    s = (1, 0, 0)
+    p.panel(((0, -2.9, 0.5), (0, -4.5, 0.3), 0.15, s), ((0, -3.95, 1.7), (0, -4.6, 1.6), 0.06, s), "Livery")
+    p.box((0, -0.5, -0.82), (0.6, 1.9, 0.36), "Navy", taper=1.2)
+    for x in (-0.45, 0.45):
+        p.cylinder((x, 1.6, 0.62), (x, 3.6, 0.42), 0.07, 0.06, "Dark", 8)
+    for x in (-0.7, 0.7):
+        for y in (2.9, 2.55, 2.2, 1.85):
+            p.cylinder((x, y, 0.2), (x * 1.18, y - 0.28, 0.16), 0.07, 0.06, "Metal", 7)
+    p.finish()
+    propeller("Prop", 4.15, radius=1.55, blades=4)
+
+
+def heron():
+    """Heavy attack aircraft: two engines, long nose with guns, room for many bombs."""
+    p = Part("Body")
+    p.loft(
+        [(5.5, -0.15, 0.3, 0.3), (4.7, -0.1, 0.72, 0.72), (2.6, 0, 0.92, 1.05), (-0.4, 0.05, 0.9, 1.05), (-3.2, 0.25, 0.52, 0.62), (-5.6, 0.45, 0.12, 0.2)],
+        "Slate",
+        colours=["Livery", "Slate", "Slate", "Slate", "Slate"],
+    )
+    p.loft([(2.7, 0.95, 0.1, 0.06), (2.0, 1.12, 0.5, 0.46), (0.4, 1.16, 0.52, 0.5), (-1.0, 0.9, 0.12, 0.14)], "Glass", sides=14)
+    cockpit_frame(p, 2.0, 0.2, 1.12, 0.53, 0.52, 4)
+    p.wings(((0.6, 1.9, -0.2), (0.6, -1.2, -0.2), 0.5, UP), ((3.0, 1.75, 0.0), (3.0, -1.05, 0.0), 0.42, UP), "Slate")
+    p.wings(((3.0, 1.75, 0.0), (3.0, -1.05, 0.0), 0.42, UP), ((6.6, 1.1, 0.4), (6.6, -0.6, 0.4), 0.2, UP), "Slate")
+    p.wings(((6.6, 1.1, 0.4), (6.6, -0.6, 0.4), 0.2, UP), ((7.7, 0.6, 0.52), (7.7, -0.4, 0.52), 0.08, UP), "Livery")
+    insignia(p, 5.2, 0.25, 0.25, 0.62)
+    for x in (-2.7, 2.7):
+        rings = [(3.5, 0.5), (3.2, 0.72), (2.4, 0.78), (0.6, 0.7), (-1.9, 0.12)]
+        for (y0, r0), (y1, r1) in zip(rings, rings[1:]):
+            p.cylinder((x, y0, 0.0), (x, y1, 0.0), r0, r1, "Navy" if y0 > 3 else "Livery" if y0 > 2.5 else "Slate", 18)
+        for side in (-1, 1):
+            p.cylinder((x + side * 0.7, 2.2, -0.2), (x + side * 0.8, 1.2, -0.25), 0.1, 0.08, "Metal", 8)
+    p.wings(((0.1, -4.2, 0.45), (0.1, -5.6, 0.45), 0.18, UP), ((2.6, -4.6, 0.55), (2.6, -5.5, 0.55), 0.09, UP), "Slate")
+    s = (1, 0, 0)
+    for x in (-2.6, 2.6):
+        p.panel(((x, -4.3, -0.2), (x, -5.7, -0.2), 0.12, s), ((x, -4.9, 1.75), (x, -5.75, 1.7), 0.06, s), "Livery")
+    for x in (-0.5, 0.5):
+        p.cylinder((x, 4.2, -0.3), (x, 5.7, -0.3), 0.09, 0.07, "Dark", 8)
+    p.box((0, 0.6, -1.05), (1.0, 3.6, 0.2), "Navy")
+    p.finish()
+    propeller("PropLeft", 3.5, x=-2.7, radius=1.6)
+    propeller("PropRight", 3.5, x=2.7, radius=1.6)
 
 
 def kestrel():
@@ -222,8 +325,10 @@ def kestrel():
     p.loft(
         [(1.15, 0.86, 0.1, 0.06), (0.65, 0.95, 0.46, 0.42), (-0.35, 1.0, 0.48, 0.5), (-1.5, 0.82, 0.12, 0.12)],
         "Glass",
-        sides=8,
+        sides=14,
     )
+    cockpit_frame(p, 0.65, -0.4, 0.97, 0.49, 0.48)
+    insignia(p, 3.4, 0.05, 0.0, 0.62)
     # Gull wing: a short rising inner panel, then a long flat outer one with coloured tips.
     p.wings(((0.55, 1.35, -0.35), (0.55, -1.15, -0.35), 0.42, UP), ((1.9, 1.3, 0.02), (1.9, -1.05, 0.02), 0.34, UP), "Ivory")
     p.wings(((1.9, 1.3, 0.02), (1.9, -1.05, 0.02), 0.34, UP), ((4.5, 0.85, -0.04), (4.5, -0.75, -0.04), 0.2, UP), "Ivory")
@@ -254,10 +359,10 @@ def shrike():
             (-4.2, 0.2, 0.14, 0.2),
         ],
         "Maroon",
-        sides=8,
         colours=["Soot", "Maroon", "Maroon", "Maroon", "Soot"],
     )
-    p.loft([(0.7, 0.72, 0.1, 0.05), (0.2, 0.84, 0.38, 0.32), (-0.7, 0.84, 0.38, 0.34), (-1.6, 0.66, 0.1, 0.1)], "Glass", sides=6)
+    p.loft([(0.7, 0.72, 0.1, 0.05), (0.2, 0.84, 0.38, 0.32), (-0.7, 0.84, 0.38, 0.34), (-1.6, 0.66, 0.1, 0.1)], "Glass", sides=14)
+    cockpit_frame(p, 0.2, -0.75, 0.84, 0.385, 0.34)
     # Swept, square-cut wings with bright bars
     p.wings(((0.5, 1.6, -0.3), (0.5, -1.0, -0.3), 0.36, UP), ((3.6, 0.5, 0.02), (3.6, -1.1, 0.02), 0.2, UP), "Maroon")
     p.wings(((3.6, 0.5, 0.02), (3.6, -1.1, 0.02), 0.2, UP), ((4.2, 0.28, 0.08), (4.2, -1.12, 0.08), 0.17, UP), "Bone")
@@ -288,7 +393,8 @@ def pelican():
         "Olive",
         colours=["Glass", "Olive", "Olive", "Olive", "Maroon"],
     )
-    p.loft([(5.0, 1.3, 0.3, 0.1), (4.3, 1.5, 0.75, 0.55), (3.2, 1.5, 0.75, 0.5), (2.4, 1.4, 0.3, 0.1)], "Glass", sides=8)
+    p.loft([(5.0, 1.3, 0.3, 0.1), (4.3, 1.5, 0.75, 0.55), (3.2, 1.5, 0.75, 0.5), (2.4, 1.4, 0.3, 0.1)], "Glass", sides=14)
+    cockpit_frame(p, 4.3, 3.2, 1.5, 0.76, 0.54)
     # Top turret
     p.cylinder((0, -0.8, 1.4), (0, -0.8, 2.15), 0.7, 0.45, "Glass", 8)
     p.wings(((0.8, 2.6, 1.05), (0.8, -1.4, 1.05), 0.6, UP), ((8.6, 1.5, 1.45), (8.6, -0.6, 1.45), 0.26, UP), "Olive")
@@ -296,7 +402,7 @@ def pelican():
     for x in (-3.9, 3.9):
         rings = [(4.2, 0.55), (3.7, 0.85), (1.2, 0.82), (-1.8, 0.3)]
         for (y0, r0), (y1, r1) in zip(rings, rings[1:]):
-            p.cylinder((x, y0, 0.9), (x, y1, 0.9), r0, r1, "Soot" if y0 > 4 else "Maroon", 8)
+            p.cylinder((x, y0, 0.9), (x, y1, 0.9), r0, r1, "Soot" if y0 > 4 else "Maroon", 16)
     p.wings(((0.2, -5.0, 1.0), (0.2, -6.8, 1.0), 0.22, UP), ((3.4, -5.4, 1.15), (3.4, -6.7, 1.15), 0.1, UP), "Olive")
     s = (1, 0, 0)
     p.panel(((0, -4.4, 1.1), (0, -6.9, 0.9), 0.25, s), ((0, -6.0, 3.6), (0, -7.2, 3.5), 0.1, s), "Bone")
@@ -317,7 +423,7 @@ def bomb():
 
 def hangar():
     p = Part("Body")
-    sides, r, h, length = 9, 14.0, 13.0, 32.0
+    sides, r, h, length = 20, 14.0, 13.0, 32.0
     arch = [(math.cos(math.pi * i / sides) * r, math.sin(math.pi * i / sides) * h) for i in range(sides + 1)]
     p.prism(arch, (-length / 2, -4, 4, length / 2 - 1), ("Tin", "Livery", "Tin"), "Concrete")
     p.box((0, length / 2 - 0.9, 4.2), (17, 0.6, 8.4), "Dark")
@@ -429,8 +535,8 @@ def ship():
 def pine():
     p = Part("Body")
     p.cylinder((0, 0, -1), (0, 0, 2.4), 0.5, 0.35, "Wood", 5)
-    for z, r, h, c in ((1.8, 3.0, 4.2, "LeafDark"), (4.4, 2.3, 3.8, "Leaf"), (6.8, 1.5, 3.4, "Leaf")):
-        p.cylinder((0, 0, z), (0, 0, z + h), r, 0.05, c, 6)
+    for z, r, h, c in ((1.5, 3.0, 3.6, "LeafDark"), (3.4, 2.5, 3.4, "LeafDark"), (5.3, 1.9, 3.2, "Leaf"), (7.2, 1.25, 3.0, "Leaf")):
+        p.cylinder((0, 0, z), (0, 0, z + h), r, 0.05, c, 7)
     p.finish()
 
 
@@ -438,12 +544,15 @@ def broadleaf():
     p = Part("Body")
     p.cylinder((0, 0, -1), (0, 0, 3), 0.5, 0.35, "Wood", 5)
     for x, y, z, r, c in ((0, 0, 4.6, 2.7, "Leaf"), (1.4, 0.7, 3.8, 1.8, "LeafDark"), (-1.2, -0.9, 4.0, 1.9, "LeafDark")):
-        p.cylinder((x, y, z - r * 0.8), (x, y, z), r * 0.55, r, c, 7)
-        p.cylinder((x, y, z), (x, y, z + r * 0.8), r, r * 0.45, c, 7)
+        p.cylinder((x, y, z - r * 0.8), (x, y, z - r * 0.1), r * 0.5, r, c, 7)
+        p.cylinder((x, y, z - r * 0.1), (x, y, z + r * 0.55), r, r * 0.72, c, 7)
+        p.cylinder((x, y, z + r * 0.55), (x, y, z + r * 0.95), r * 0.72, r * 0.15, c, 7)
     p.finish()
 
 
 MODELS = {
+    "swift": swift,
+    "heron": heron,
     "kestrel": kestrel,
     "shrike": shrike,
     "pelican": pelican,

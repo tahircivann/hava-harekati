@@ -1,3 +1,4 @@
+import type { PlayerModel } from '../aircraft/AircraftSpec';
 import { GUARD } from '../shared/Faction';
 import { vec3, type Vec3 } from '../shared/math';
 import type { MissionDefinition, SquadronOrder } from './MissionDefinition';
@@ -197,11 +198,13 @@ export const DOGFIGHT: MissionDefinition = {
   objectives: [{ kind: 'duel', label: 'First to ten kills wins', kills: 10 }],
 };
 
+export const DEMO_ID = 'demo';
+
 const ALL_MISSIONS: readonly MissionDefinition[] = [...CAMPAIGN, DOGFIGHT];
 
 /** AI pilots fighting each other behind the main menu. Never ends by itself. */
-export const DEMO: MissionDefinition = {
-  id: 'demo',
+export const createDemo = (model: PlayerModel): MissionDefinition => ({
+  id: DEMO_ID,
   title: 'Demo',
   briefing: '',
   timeOfDay: 'dawn',
@@ -211,7 +214,7 @@ export const DEMO: MissionDefinition = {
   garrison: [
     {
       group: 'guard',
-      model: 'kestrel',
+      model,
       count: 3,
       extraPerPilot: 0,
       skill: 'regular',
@@ -222,7 +225,7 @@ export const DEMO: MissionDefinition = {
     escort('raiders', 3, vec3(400, 300, -100), 'regular'),
   ],
   objectives: [{ kind: 'duel', label: '', kills: Number.MAX_SAFE_INTEGER }],
-};
+});
 
 export const findMission = (id: string): MissionDefinition | undefined =>
   ALL_MISSIONS.find((mission) => mission.id === id);

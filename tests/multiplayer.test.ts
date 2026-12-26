@@ -6,6 +6,7 @@ import { HostRoom, MAX_PILOTS } from '../src/application/HostRoom';
 import { HostSession } from '../src/application/HostSession';
 import type { GuestNetwork, HostNetwork } from '../src/application/network';
 import { decodeGuestMessage, encode, packInput, PROTOCOL_VERSION, unpackInput } from '../src/application/protocol';
+import type { PlayerModel } from '../src/domain/aircraft/AircraftSpec';
 import { NEUTRAL_INPUT, type ControlInput } from '../src/domain/flight/ControlInput';
 import { CAMPAIGN, DOGFIGHT } from '../src/domain/mission/missions';
 import type { GameEvent } from '../src/domain/shared/events';
@@ -58,20 +59,20 @@ class FakeInternet {
 }
 
 const openHostRoom = (internet: FakeInternet): HostRoom => {
-  const host = { id: 'host', callsign: 'Host' };
+  const host = { id: 'host', callsign: 'Host', model: 'kestrel' } as const;
   return new HostRoom(
     internet.host,
     host,
-    (definition, send) =>
-      new HostSession(definition, terrain, new RapierCollisionWorld(terrain), 3, host, send),
+    (definition, pilot, send) =>
+      new HostSession(definition, terrain, new RapierCollisionWorld(terrain), 3, pilot, send),
   );
 };
 
-const joinAs = (internet: FakeInternet, id: string, callsign = id) => {
+const joinAs = (internet: FakeInternet, id: string, callsign = id, model: PlayerModel = 'kestrel') => {
   const joined = { session: null as GuestSession | null, roster: [] as string[], closed: '' };
   const room = new GuestRoom(
     internet.connect(id),
-    callsign,
+    { callsign, model },
     (definition, pilotId, send) =>
       new GuestSession(definition, terrain, new RapierCollisionWorld(terrain), pilotId, send),
   );
@@ -87,17 +88,28 @@ describe('protocol', () => {
     for (const text of ['', '{', 'null', '[]', '{"type":"snapshot"}', '{"type":"input","sequence":"x","inputs":[]}']) {
       expect(decodeGuestMessage(text)).toBeNull();
     }
-    expect(decodeGuestMessage('{"type":"input","sequence":4,"inputs":[[1,2],"x",[100,-999,1,3]]}')).toEqual({
+    expect(decodeGuestMessage('{"type":"input","sequence":4,"inputs":[[1,2],"x",[100,-999,1,0,0,3]]}')).toEqual({
       type: 'input',
       sequence: 4,
-      inputs: [[100, -999, 1, 3]],
+      inputs: [[100, -999, 1, 0, 0, 3]],
     });
-    const hello = decodeGuestMessage(encode({ type: 'hello', version: 1, callsign: `  ${'x'.repeat(80)} ` }));
-    expect(hello).toMatchObject({ callsign: 'x'.repeat(14) });
+    const hello = decodeGuestMessage(encode({ type: 'hello', version: 1, callsign: `  ${'x'.repeat(80)} `, model: 'swift' }));
+    expect(hello).toMatchObject({ callsign: 'x'.repeat(14), model: 'swift' });
   });
 
   it('packs inputs without losing buttons', () => {
-    const input: ControlInput = { steerX: -0.42, steerY: 1, throttle: -1, boost: true, fire: false, bomb: true };
+    const input: ControlInput = {
+      steerX: -0.42,
+      steerY: 1,
+      throttle: -1,
+      roll: 1,
+      rudder: -1,
+      airbrake: true,
+      flaps: false,
+      boost: true,
+      fire: false,
+      bomb: true,
+    };
     expect(unpackInput(packInput(input))).toEqual(input);
   });
 });
@@ -120,11 +132,27 @@ describe('rooms', () => {
     let answer = '';
     const network = internet.connect('old');
     network.onMessage = (text) => (answer = text);
-    network.send(encode({ type: 'hello', version: PROTOCOL_VERSION + 1, callsign: 'Old' }));
+    network.send(encode({ type: 'hello', version: PROTOCOL_VERSION + 1, callsign: 'Old', model: 'kestrel' }));
     internet.pass(0.1);
     internet.pass(0.1);
     expect(answer).toContain('refused');
     expect(room.pilots).toHaveLength(1);
+  });
+
+  it('gives every pilot the aircraft they chose', () => {
+    const internet = new FakeInternet(0.02, 0);
+    const room = openHostRoom(internet);
+    const guest = joinAs(internet, 'guest', 'Guest', 'swift');
+    internet.pass(1);
+    internet.pass(1);
+    expect(room.pilots.map((p) => p.model)).toEqual(['kestrel', 'swift']);
+    room.chooseAircraft('swift');
+    guest.room.chooseAircraft('heron');
+    internet.pass(1);
+    const session = room.start(CAMPAIGN[0]!);
+    expect(session.frame().aircraft.map((a) => a.model)).toEqual(expect.arrayContaining(['swift', 'heron']));
+    // Unknown aircraft and enemy aircraft are not for players.
+    expect(decodeGuestMessage('{"type":"choose","model":"pelican"}')).toEqual({ type: 'choose', model: 'kestrel' });
   });
 
   it('lets friends join a mission in progress, leave, and return to the lobby together', () => {

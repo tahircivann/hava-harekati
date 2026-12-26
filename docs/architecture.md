@@ -29,7 +29,7 @@ Contexts report what happened as events (`src/domain/shared/events.ts`). Mission
 ### Words used in the code
 
 - **Guard**: the players' side. **Raiders**: the enemy side.
-- **Kestrel**: the players' fighter. **Shrike**: the raider fighter. **Pelican**: the raider bomber.
+- **Kestrel**, **Swift**, **Heron**: the aircraft players can choose (`PLAYER_MODELS`). **Shrike**: the raider fighter. **Pelican**: the raider bomber.
 - **Structure**: anything on the ground or at anchor that can be hit or defended.
 - **Group**: a name that mission objectives use for their targets.
 - **Spares**: replacement aircraft, shared by all pilots in a mission.
@@ -59,11 +59,18 @@ Rapier only answers questions: what does this shot hit, and what does this aircr
 
 Raise `PROTOCOL_VERSION` in `src/application/protocol.ts` whenever messages or rules change. Rooms refuse players with a different version.
 
+## Graphics
+
+- `rendering/quality.ts` watches the frame rate and changes resolution, shadows and the number of trees. Players can also fix the level.
+- Ground and sea get their fine structure from one small noise texture made at start-up (`rendering/detail.ts`), so there are no images to download.
+- Shores: two surfaces at almost the same height flicker. `Terrain` therefore keeps every grid point at least 2 m away from sea level, and the water fades out at the water line. Keep both when changing the islands.
+
 ## Common changes
 
 | To change | Edit |
 | --- | --- |
 | Handling, health or weapons of an aircraft | `src/domain/aircraft/AircraftSpec.ts` |
+| Aircraft that players can choose | `PLAYER_MODELS` in the same file, `MODEL_NAMES`, `WING_TIP`, and `CHARACTER` in the menu |
 | Buildings, ships and flak | `src/domain/world/Structure.ts` |
 | Missions | `src/domain/mission/missions.ts` |
 | Islands and target positions | `src/domain/world/bayMap.ts` |

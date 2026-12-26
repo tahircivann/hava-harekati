@@ -8,6 +8,7 @@ import {
   ShaderMaterial,
   UnsignedByteType,
   Vector2,
+  type Texture,
   type Vector3,
 } from 'three';
 import type { Terrain } from '../../domain/world/Terrain';
@@ -20,7 +21,7 @@ const MAX_DEPTH = 32;
 export class Sea {
   readonly mesh: Mesh<PlaneGeometry, ShaderMaterial>;
 
-  constructor(terrain: Terrain, sunDirection: Vector3, horizon: Color) {
+  constructor(terrain: Terrain, sunDirection: Vector3, horizon: Color, detail: Texture) {
     const side = terrain.segments + 1;
     const depths = new Uint8Array(side * side);
     terrain.heights.forEach((height, i) => {
@@ -33,8 +34,10 @@ export class Sea {
     depthMap.needsUpdate = true;
 
     const material = new ShaderMaterial({
+      transparent: true,
       uniforms: {
         uDepthMap: { value: depthMap },
+        uDetail: { value: detail },
         uMapSize: { value: terrain.size },
         uTime: { value: 0 },
         uDeep: { value: new Color() },
@@ -57,6 +60,7 @@ export class Sea {
         }`,
       fragmentShader: /* glsl */ `
         uniform sampler2D uDepthMap;
+        uniform sampler2D uDetail;
         uniform float uMapSize;
         uniform float uTime;
         uniform vec3 uDeep;
@@ -69,17 +73,14 @@ export class Sea {
         varying vec3 vWorld;
         varying float vDepth;
 
-        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-        float noise(vec2 p) {
-          vec2 i = floor(p);
-          vec2 f = fract(p);
-          f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-        }
-        float swell(vec2 p) {
-          return noise(p * 0.035 + uTime * vec2(0.22, 0.10))
-               + noise(p * 0.09 - uTime * vec2(0.16, 0.31)) * 0.55
-               + noise(p * 0.23 + uTime * vec2(0.5, -0.4)) * 0.25;
+        /** Slope of the waves in xy, height in z. */
+        vec3 waves(vec2 p) {
+          vec4 swell = texture2D(uDetail, p * 0.0031 + uTime * vec2(0.0042, 0.0021));
+          vec4 chop = texture2D(uDetail, p * 0.0125 - uTime * vec2(0.0061, 0.0112));
+          vec4 ripple = texture2D(uDetail, p.yx * 0.046 + uTime * vec2(0.021, -0.017));
+          return vec3(
+            (swell.ba - 0.5) * 0.3 + (chop.ba - 0.5) * 0.34 + (ripple.ba - 0.5) * 0.3,
+            swell.r * 0.5 + chop.r * 0.3 + ripple.r * 0.2);
         }
 
         void main() {
@@ -89,10 +90,10 @@ export class Sea {
           float depth = mix(1.0, texture2D(uDepthMap, uv).r, inside) * ${(MAX_DEPTH + 2).toFixed(1)} - 2.0;
 
           // Ripples fade with distance, otherwise they shimmer.
-          float calm = exp(-vDepth / 620.0);
-          float e = 1.6;
-          float h = swell(p);
-          vec3 normal = normalize(vec3((h - swell(p + vec2(e, 0.0))) * 1.5 * calm, 1.0, (h - swell(p + vec2(0.0, e))) * 1.5 * calm));
+          float calm = exp(-vDepth / 900.0);
+          vec3 wave = waves(p);
+          float h = wave.z * 2.0;
+          vec3 normal = normalize(vec3(wave.x * (0.25 + 0.75 * calm), 1.0, wave.y * (0.25 + 0.75 * calm)));
 
           vec3 view = normalize(cameraPosition - vWorld);
           vec3 water = mix(uShallow, uDeep, smoothstep(0.5, 24.0, depth + (h - 0.9) * 3.0));
@@ -107,17 +108,28 @@ export class Sea {
           float shine = max(dot(bounce, uSunDirection), 0.0);
           colour += uSun * mix(pow(shine, 34.0) * 0.3, pow(shine, 190.0) * 1.5, calm);
 
-          float wave = sin(depth * 2.1 + uTime * 1.3 + noise(p * 0.05) * 5.0) * 0.5 + 0.5;
-          float foam = smoothstep(2.6, 0.4, depth) * smoothstep(0.35, 0.9, wave * 0.65 + noise(p * 0.3 + uTime * 0.2) * 0.55);
-          colour = mix(colour, vec3(1.0, 0.98, 0.93), foam * 0.75);
+          // Lines of foam that roll in towards the beach.
+          vec4 broken = texture2D(uDetail, p * 0.034 + uTime * vec2(0.006, 0.004));
+          float surf = sin(depth * 1.9 + uTime * 1.1 + broken.g * 6.0) * 0.5 + 0.5;
+          float foam = smoothstep(4.2, 0.6, depth) * smoothstep(0.42, 0.85, surf * 0.6 + broken.r * 0.55);
+          // From far away single flecks would flicker, so they blend into one even line.
+          foam = mix(smoothstep(3.4, 0.2, depth) * 0.55, foam, exp(-vDepth / 700.0));
+          foam += smoothstep(0.62, 0.74, wave.z) * 0.12 * calm;
+          colour = mix(colour, vec3(1.0, 0.98, 0.93) * (0.55 + 0.45 * uSun), clamp(foam, 0.0, 1.0) * 0.8);
+
+          // Clear in the shallows and gone at the water line, so land and sea never compete there.
+          float body = mix(0.42, 1.0, smoothstep(0.0, 11.0, depth));
+          float alpha = smoothstep(-0.7, 0.9, depth) * max(body, max(foam * 0.9, fresnel));
 
           colour = mix(colour, uHorizon, smoothstep(uFogRange.x, uFogRange.y, vDepth));
-          gl_FragColor = vec4(colour, 1.0);
+          gl_FragColor = vec4(colour, alpha);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
     });
     this.mesh = new Mesh(new PlaneGeometry(20000, 20000).rotateX(-Math.PI / 2), material);
+    // Before smoke, tracers and every other see-through thing.
+    this.mesh.renderOrder = -5;
   }
 
   apply(atmosphere: Atmosphere): void {
