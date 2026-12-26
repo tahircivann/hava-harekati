@@ -27,7 +27,7 @@ import type { MissionDefinition } from '../../domain/mission/MissionDefinition';
 import type { PilotRecord } from '../../domain/mission/PilotRoster';
 import type { GameEvent } from '../../domain/shared/events';
 import { GUARD } from '../../domain/shared/Faction';
-import { add, rotateByAttitude, scale, vec3, type Attitude, type Vec3 } from '../../domain/shared/math';
+import { add, clamp, rotateByAttitude, scale, vec3, type Attitude, type Vec3 } from '../../domain/shared/math';
 import type { Terrain } from '../../domain/world/Terrain';
 import { SERVICE_HEIGHT, SERVICE_RADIUS } from '../../domain/world/WorldManager';
 import { liveryOf } from '../liveries';
@@ -258,6 +258,8 @@ export class GameRenderer {
         this.battle.add(view.object);
       }
       pose(view.object, aircraft.position, aircraft.attitude);
+      // The wings need an angle to the air to pull, the more so the slower it goes.
+      view.object.rotateX(clamp(aircraft.load * 0.016 * (80 / aircraft.speed) ** 2, -0.08, 0.17));
       for (const propeller of view.propellers) propeller.rotation.z += dt * (26 + aircraft.speed * 0.16);
       this.trail(aircraft, dt);
     }
@@ -282,7 +284,7 @@ export class GameRenderer {
     }
     if (aircraft.boosting && chance(70)) this.effects.exhaust(at(Math.random() < 0.5 ? -1 : 1, -0.4, 0.2));
     const tip = WING_TIP[aircraft.model];
-    if (Math.abs(aircraft.yawRate) > 0.6) {
+    if (aircraft.load > 4.6) {
       if (chance(60)) this.effects.vapour(at(tip, 0, 0.4));
       if (chance(60)) this.effects.vapour(at(-tip, 0, 0.4));
     }

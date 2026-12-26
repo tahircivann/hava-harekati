@@ -1,6 +1,7 @@
 import type { Aircraft } from '../domain/aircraft/Aircraft';
 import type { AircraftModel } from '../domain/aircraft/AircraftSpec';
 import type { ProjectileSystem } from '../domain/combat/ProjectileSystem';
+import { liftLimit } from '../domain/flight/FlightController';
 import type { MissionStatus } from '../domain/mission/MissionManager';
 import { predictBombImpact } from '../domain/shared/ballistics';
 import type { Faction } from '../domain/shared/Faction';
@@ -8,6 +9,9 @@ import type { Attitude, Vec3 } from '../domain/shared/math';
 import { isOutsideAirspace } from '../domain/world/airspace';
 import type { StructureKind } from '../domain/world/Structure';
 import type { WorldManager } from '../domain/world/WorldManager';
+
+/** In g. At 1 the wings can only just hold the aircraft up. */
+const STALL_WARNING = 1.6;
 
 /** Read-only picture of the battle. The only thing renderer, camera, HUD and sound ever see. */
 export interface Frame {
@@ -31,7 +35,8 @@ export interface AircraftFrame extends Pose {
   readonly model: AircraftModel;
   readonly velocity: Vec3;
   readonly speed: number;
-  readonly yawRate: number;
+  /** Pull on the wings in g. */
+  readonly load: number;
   readonly boosting: boolean;
   readonly alive: boolean;
   /** 0..1 */
@@ -69,6 +74,8 @@ export interface OwnFrame {
   readonly shotSpeed: number;
   /** Where a bomb released now would land. Null without bombs. */
   readonly bombImpact: Vec3 | null;
+  /** So slow that the wings hardly carry any more. */
+  readonly stalling: boolean;
   readonly outsideAirspace: boolean;
   readonly overBase: boolean;
 }
@@ -109,7 +116,7 @@ const describe = (aircraft: Aircraft, pose: Pose): AircraftFrame => ({
   attitude: pose.attitude,
   velocity: aircraft.velocity,
   speed: aircraft.flight.speed,
-  yawRate: aircraft.flight.yawRate,
+  load: aircraft.flight.load,
   boosting: aircraft.flight.boosting,
   alive: aircraft.alive,
   health: aircraft.loadout.health / aircraft.spec.maxHealth,
@@ -134,6 +141,7 @@ const describeOwn = (world: WorldManager, aircraft: Aircraft, frame: AircraftFra
       bombs > 0
         ? predictBombImpact(frame.position, aircraft.velocity, (x, z) => world.terrain.heightAt(x, z))
         : null,
+    stalling: liftLimit(spec.flight, flight) < STALL_WARNING,
     outsideAirspace: isOutsideAirspace(flight),
     overBase: world.isOverBase(frame.position),
   };

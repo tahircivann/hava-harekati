@@ -830,7 +830,7 @@ select {
     zoom: 0.62;
   }
   .side {
-    top: 66px;
+    top: 80px;
     right: calc(14px + env(safe-area-inset-right));
     zoom: 0.8;
   }

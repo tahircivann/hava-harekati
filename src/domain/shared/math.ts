@@ -56,12 +56,12 @@ export const wrapAngle = (a: number): number => {
 
 export const lerpAngle = (a: number, b: number, t: number): number => a + wrapAngle(b - a) * t;
 
-export const lerpAttitude = (a: Attitude, b: Attitude, t: number): Attitude => ({
-  yaw: lerpAngle(a.yaw, b.yaw, t),
-  pitch: lerp(a.pitch, b.pitch, t),
-  // The short way round, so a full roll does not flick back.
-  bank: lerpAngle(a.bank, b.bank, t),
-});
+/** Between two orientations that are close together. Safe when the nose points straight up. */
+export const lerpAttitude = (a: Attitude, b: Attitude, t: number): Attitude =>
+  attitudeOf(
+    lerpVec(forwardOf(a), forwardOf(b), t),
+    lerpVec(rotateByAttitude(a, vec3(0, 1, 0)), rotateByAttitude(b, vec3(0, 1, 0)), t),
+  );
 
 /** Direction the nose points at. */
 export const forwardOf = (a: Attitude): Vec3 => {
@@ -88,4 +88,12 @@ export const rotateByAttitude = (a: Attitude, v: Vec3): Vec3 => {
   const cy = Math.cos(a.yaw);
   const sy = Math.sin(a.yaw);
   return vec3(x1 * cy + z2 * sy, y2, -x1 * sy + z2 * cy);
+};
+
+/** Orientation with the nose along `forward` and the canopy towards `up`, which need not be at a right angle. */
+export const attitudeOf = (forward: Vec3, up: Vec3): Attitude => {
+  const { yaw, pitch } = headingOf(forward);
+  const right = vec3(Math.cos(yaw), 0, -Math.sin(yaw));
+  const zenith = rotateByAttitude({ yaw, pitch, bank: 0 }, vec3(0, 1, 0));
+  return { yaw, pitch, bank: Math.atan2(-dot(up, right), dot(up, zenith)) };
 };

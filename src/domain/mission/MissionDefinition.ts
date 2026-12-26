@@ -1,4 +1,4 @@
-import type { AircraftModel } from '../aircraft/AircraftSpec';
+import type { AircraftModel, PlayerModel } from '../aircraft/AircraftSpec';
 import type { SkillLevel } from '../enemy/EnemyAI';
 import type { Faction } from '../shared/Faction';
 import type { Vec3 } from '../shared/math';
@@ -22,6 +22,13 @@ export interface SquadronOrder {
   readonly strikeGroup?: string;
   /** Raiders unless stated otherwise. */
   readonly faction?: Faction;
+}
+
+/** AI pilot who takes part in a dogfight like a player: with a name, a score and new aircraft. */
+export interface Rival {
+  readonly callsign: string;
+  readonly model: PlayerModel;
+  readonly skill: SkillLevel;
 }
 
 export interface Wave {
@@ -70,4 +77,6 @@ export interface MissionDefinition {
   /** Aircraft in the air from the start that are not an objective themselves. */
   readonly garrison: readonly SquadronOrder[];
   readonly objectives: readonly Objective[];
+  /** Opponents for a pilot who starts a dogfight alone. Friends who join later take their places. */
+  readonly rivals?: readonly Rival[];
 }

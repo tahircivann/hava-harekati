@@ -3,7 +3,7 @@ import { GameSimulation, TICK } from '../src/application/GameSimulation';
 import type { Aircraft } from '../src/domain/aircraft/Aircraft';
 import { NEUTRAL_INPUT, type ControlInput } from '../src/domain/flight/ControlInput';
 import type { MissionDefinition } from '../src/domain/mission/MissionDefinition';
-import { ALL_MISSIONS, CAMPAIGN, DOGFIGHT, nextMission } from '../src/domain/mission/missions';
+import { ALL_MISSIONS, CAMPAIGN, DOGFIGHT, missionsOn, nextMission } from '../src/domain/mission/missions';
 import { interceptPoint, predictBombImpact } from '../src/domain/shared/ballistics';
 import type { GameEvent } from '../src/domain/shared/events';
 import {
@@ -17,6 +17,8 @@ import {
   wrapAngle,
   type Vec3,
 } from '../src/domain/shared/math';
+import { CEILING } from '../src/domain/world/airspace';
+import { MAP_IDS } from '../src/domain/world/maps/WorldMap';
 import { loadRapier, RapierCollisionWorld } from '../src/infrastructure/physics/RapierCollisionWorld';
 import { terrainOf } from './helpers';
 
@@ -31,13 +33,7 @@ const createSimulation = (definition: MissionDefinition, pilots = 1, seed = 5): 
 
 const steerTo = (self: Aircraft, point: Vec3): ControlInput => {
   const wanted = headingOf(subtract(point, self.position));
-  const { attitude, yawRate, pitchRate } = self.flight;
-  return {
-    ...NEUTRAL_INPUT,
-    steerX: clamp(-(wrapAngle(wanted.yaw - attitude.yaw) * 3 - yawRate * 0.7), -1, 1),
-    steerY: clamp((clamp(wanted.pitch, -0.8, 0.8) - attitude.pitch) * 3 - pitchRate * 0.7, -1, 1),
-    throttle: 1,
-  };
+  return { ...NEUTRAL_INPUT, aim: { yaw: wanted.yaw, pitch: clamp(wanted.pitch, -0.8, 0.8) }, throttle: 1 };
 };
 
 /** A plain pilot with the same controls and information as a human player. */
@@ -69,14 +65,14 @@ const autopilot = (simulation: GameSimulation, id: string): ControlInput => {
     const error = Math.hypot(wrapAngle(wanted.yaw - self.flight.attitude.yaw), wanted.pitch - self.flight.attitude.pitch);
     const range = distance(self.position, foe.position);
     input = { ...steerTo(self, lead), fire: error < 0.06 && range < 650, throttle: range < 200 ? -1 : 1 };
-    if (range < 70) input = { ...input, steerY: 1, steerX: 1 };
+    if (range < 70) input = { ...input, aim: { yaw: self.flight.attitude.yaw - 1.2, pitch: 0.4 } };
   } else {
     input = steerTo(self, goal ?? vec3(0, 300, 0));
   }
   // Terrain ahead: pull up.
   for (const t of [0.8, 1.8, 3]) {
     const ahead = addScaled(self.position, self.velocity, t);
-    if (ahead.y - terrain.skylineAt(ahead.x, ahead.z) < 45) input = { ...input, steerY: 1 };
+    if (ahead.y - terrain.skylineAt(ahead.x, ahead.z) < 45) input = { ...input, aim: { yaw: self.flight.attitude.yaw, pitch: 0.7 } };
   }
   return input;
 };
@@ -166,6 +162,48 @@ describe('MissionManager', () => {
     for (let i = 0; i < 10; i++) simulation.mission.observe({ type: 'aircraftDestroyed', id: 'p2', by: 'p1', position: second!.position });
     simulation.step(new Map());
     expect(simulation.mission.status().phase).toBe('completed');
+  });
+});
+
+describe('dogfight alone', () => {
+  const DUELS = ALL_MISSIONS.filter((mission) => mission.mode === 'versus');
+  const idsOf = (simulation: GameSimulation) => simulation.mission.roster.pilots.map((p) => p.id);
+
+  it('is there on every map', () => {
+    for (const map of MAP_IDS) expect(missionsOn(map).some((mission) => mission.mode === 'versus')).toBe(true);
+  });
+
+  it.each(DUELS.map((mission) => [mission.map, mission] as const))(
+    'over %s: named rivals fight, score, and come back after a loss',
+    (_map, definition) => {
+      const simulation = createSimulation(definition);
+      const events = run(simulation, 200, (id) => (id === 'p1' ? autopilot(simulation, id) : NEUTRAL_INPUT));
+      const { pilots } = simulation.mission.status();
+      expect(pilots.map((p) => p.callsign)).toEqual(['Pilot 1', 'Poyraz', 'Lodos', 'Karayel']);
+      const rivals = pilots.slice(1);
+      expect(rivals.reduce((sum, p) => sum + p.kills, 0)).toBeGreaterThan(0);
+      const lost = rivals.filter((p) => p.losses > 0);
+      expect(lost.length).toBeGreaterThan(0);
+      for (const { id } of lost) expect(events.some((e) => e.type === 'playerLaunched' && e.id === id)).toBe(true);
+      // They stay in the arena and out of the houses.
+      expect(events.filter((e) => e.type === 'aircraftDestroyed' && e.by === null && e.id !== 'p1')).toEqual([]);
+      for (const { position } of simulation.world.aircraft) expect(position.y).toBeLessThan(CEILING);
+    },
+    30_000,
+  );
+
+  it('gives the places of the rivals to friends who join, and starts without rivals when friends are there', () => {
+    const simulation = createSimulation(DOGFIGHT);
+    simulation.step(new Map());
+    expect(idsOf(simulation)).toEqual(['p1', 'rival-1', 'rival-2', 'rival-3']);
+    simulation.addPilot({ id: 'p2', callsign: 'Friend', model: 'swift' });
+    simulation.step(new Map());
+    expect(idsOf(simulation)).toEqual(['p1', 'rival-2', 'rival-3', 'p2']);
+    expect(simulation.world.findAircraft('rival-1')).toBeUndefined();
+
+    const together = createSimulation(DOGFIGHT, 2);
+    together.step(new Map());
+    expect(idsOf(together)).toEqual(['p1', 'p2']);
   });
 });
 

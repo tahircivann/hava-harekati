@@ -9,7 +9,7 @@ import type { Faction } from '../domain/shared/Faction';
 import type { Pilot } from './GameSimulation';
 
 /** Raise whenever messages or game rules change, so old and new builds do not meet in one room. */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 export interface AircraftState {
   readonly id: string;
@@ -39,7 +39,7 @@ export type HostMessage =
   | { readonly type: 'lobby' }
   | Snapshot;
 
-/** Steering in hundredths, throttle, roll and rudder as signs, and everything else as bits. */
+/** Aim point in half milliradians or null, steering in hundredths, throttle, roll and rudder as signs, and everything else as bits. */
 export type PackedInput = readonly [
   steerX: number,
   steerY: number,
@@ -47,6 +47,8 @@ export type PackedInput = readonly [
   roll: number,
   rudder: number,
   buttons: number,
+  aimYaw: number | null,
+  aimPitch: number | null,
 ];
 
 export type GuestMessage =
@@ -65,6 +67,8 @@ export const describeAircraft = (aircraft: Aircraft): AircraftState => ({
   loadout: aircraft.loadout,
 });
 
+const AIM_STEPS = 2000;
+
 export const packInput = (input: ControlInput): PackedInput => [
   Math.round(input.steerX * 100),
   Math.round(input.steerY * 100),
@@ -76,10 +80,13 @@ export const packInput = (input: ControlInput): PackedInput => [
     (input.bomb ? 4 : 0) |
     (input.airbrake ? 8 : 0) |
     (input.flaps ? 16 : 0),
+  input.aim && Math.round(input.aim.yaw * AIM_STEPS),
+  input.aim && Math.round(input.aim.pitch * AIM_STEPS),
 ];
 
 export const unpackInput = (packed: PackedInput): ControlInput =>
   sanitizeInput({
+    aim: packed[6] === null || packed[7] === null ? null : { yaw: packed[6] / AIM_STEPS, pitch: packed[7] / AIM_STEPS },
     steerX: packed[0] / 100,
     steerY: packed[1] / 100,
     throttle: packed[2],
@@ -118,6 +125,12 @@ export const cleanCallsign = (raw: unknown): string => {
 };
 
 /** Checks everything a guest sends: the host must survive broken or hostile clients. */
+const isPackedInput = (value: unknown): value is PackedInput =>
+  Array.isArray(value) &&
+  value.length === 8 &&
+  value.slice(0, 6).every(Number.isFinite) &&
+  value.slice(6).every((v) => v === null || Number.isFinite(v));
+
 export const decodeGuestMessage = (text: string): GuestMessage | null => {
   const raw = parse(text);
   if (raw?.type === 'hello') {
@@ -128,7 +141,7 @@ export const decodeGuestMessage = (text: string): GuestMessage | null => {
   if (raw?.type === 'input' && Number.isSafeInteger(raw.sequence) && Array.isArray(raw.inputs)) {
     const inputs = raw.inputs
       .slice(-MAX_INPUTS)
-      .filter((i): i is PackedInput => Array.isArray(i) && i.length === 6 && i.every(Number.isFinite));
+      .filter(isPackedInput);
     return { type: 'input', sequence: raw.sequence as number, inputs };
   }
   return null;

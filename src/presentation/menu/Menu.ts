@@ -40,15 +40,16 @@ export interface FlightContext {
 }
 
 const KEYS: readonly (readonly [string, string])[] = [
-  ['Mouse or arrows', 'Steer'],
+  ['Mouse', 'Aim: the aircraft flies to the yellow ring'],
+  ['Arrows', 'Stick: turn, climb, dive, loop'],
   ['Left button or F', 'Machine gun'],
   ['Right button or B', 'Drop bomb'],
   ['W / S', 'Throttle'],
-  ['A / D', 'Roll'],
+  ['A / D', 'Roll by hand'],
   ['Q / E', 'Rudder'],
   ['Space', 'Boost'],
   ['X', 'Airbrake'],
-  ['G', 'Flaps: tighter turns, less speed'],
+  ['G', 'Flaps: tighter turns at low speed'],
   ['V', 'Change view'],
   ['C', 'Look back'],
   ['M', 'Sound on or off'],
@@ -56,7 +57,7 @@ const KEYS: readonly (readonly [string, string])[] = [
 ];
 
 const TOUCH_KEYS: readonly (readonly [string, string])[] = [
-  ['Left thumb', 'Steer, anywhere on the left half'],
+  ['Left thumb', 'Stick, anywhere on the left half. Hold it up for a loop'],
   ['Fire, Bomb', 'Hold to shoot, tap to drop'],
   ['Boost, Brake', 'Hold. Otherwise you fly at full power'],
   ['View', 'Change view'],
@@ -110,16 +111,17 @@ export class Menu {
 
   showMissions(): void {
     const { map, progress } = this.settings;
-    const missions = missionsOn(map, false);
-    // The campaign over the bay opens up mission by mission, the cities are open to everybody.
-    const unlocked = map === 'bay' ? Math.min(progress, missions.length - 1) : missions.length - 1;
+    const missions = missionsOn(map);
+    // The campaign over the bay opens up mission by mission, the cities and dogfights are open to everybody.
+    const open = (index: number): boolean => map !== 'bay' || index <= progress || missions[index]?.mode === 'versus';
+    const next = map === 'bay' ? Math.min(progress, CAMPAIGN.length - 1) : 0;
     const done = map === 'bay' ? progress : 0;
-    let chosen = missions[map === 'bay' ? unlocked : 0]!;
+    let chosen = missions[next]!;
     const briefing = h('p', { className: 'briefing' }, chosen.briefing);
     this.show(
       h('h2', {}, 'Choose a mission'),
       this.mapPicker(() => this.showMissions()),
-      missionList(missions, chosen, (index) => index <= unlocked, (index) => index < done, (mission) => {
+      missionList(missions, chosen, open, (index) => index < done, (mission) => {
         chosen = mission;
         briefing.textContent = mission.briefing;
       }),
@@ -196,7 +198,7 @@ export class Menu {
       );
       return;
     }
-    const choices = missionsOn(this.settings.map, true);
+    const choices = missionsOn(this.settings.map);
     if (!choices.includes(this.lobbyChoice)) this.lobbyChoice = choices[0]!;
     const briefing = h('p', { className: 'briefing' }, this.lobbyChoice.briefing);
     const copy = button('Copy invite link', () => {
@@ -242,11 +244,12 @@ export class Menu {
     const ranked = [...status.pilots].sort((a, b) => b.kills + b.structures - (a.kills + a.structures));
     const winner = ranked[0];
     const versus = context.mission.mode === 'versus';
-    const title = versus ? `${winner?.id === context.pilotId ? 'You win' : `${winner?.callsign ?? 'Nobody'} wins`}` : won ? 'Mission complete' : 'Mission failed';
+    const best = winner?.id === context.pilotId;
+    const title = versus ? (best ? 'You win' : `${winner?.callsign ?? 'Nobody'} wins`) : won ? 'Mission complete' : 'Mission failed';
     const minutes = Math.floor(status.elapsed / 60);
     const seconds = String(Math.floor(status.elapsed % 60)).padStart(2, '0');
     this.show(
-      h('h2', { className: won ? 'won' : 'lost' }, title),
+      h('h2', { className: (versus ? best : won) ? 'won' : 'lost' }, title),
       h('p', {}, `${context.mission.title}, ${minutes}:${seconds} in the air`),
       h(
         'table',
@@ -378,7 +381,7 @@ export class Menu {
             'span',
             { className: 'stats' },
             bar('Speed', (flight.boostSpeed - 90) / 66),
-            bar('Turning', (flight.turnRate - 0.4) / 0.56),
+            bar('Turning', (flight.maxLoad / flight.cornerSpeed - 0.06) / 0.045),
             bar('Armour', maxHealth / 165),
             bar('Bombs', maxBombs / 12),
           ),

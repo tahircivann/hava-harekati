@@ -2,7 +2,8 @@ import { PerspectiveCamera, Vector3 } from 'three';
 import type { AircraftFrame, Frame } from '../../application/Frame';
 import type { GameEvent } from '../../domain/shared/events';
 import { GUARD } from '../../domain/shared/Faction';
-import { add, damp, distance, lerp, lerpAngle, rotateByAttitude, vec3, type Vec3 } from '../../domain/shared/math';
+import type { AimPoint } from '../../domain/flight/ControlInput';
+import { add, clamp, damp, distance, forwardOf, lerp, lerpAngle, rotateByAttitude, vec3, type Vec3 } from '../../domain/shared/math';
 import type { Terrain } from '../../domain/world/Terrain';
 
 const BASE_FOV = 62;
@@ -10,12 +11,20 @@ const BASE_FOV = 62;
 const VIEWS = ['chase', 'far', 'nose'] as const;
 const REACH = { chase: { back: 15.5, up: 4.3 }, far: { back: 27, up: 7.5 } } as const;
 
-/** Third-person chase camera that lags behind the aircraft, so turns and boosts can be felt. */
+/** How much the horizon tilts with the wings. */
+const TILT = 0.24;
+/** From this pull on, in g, the picture starts to shake. */
+const SHAKY_LOAD = 5.2;
+
+/**
+ * Third-person chase camera. With the mouse it looks where the pilot aims and the aircraft follows;
+ * otherwise it lags behind the nose, so that turns can be felt. It goes along through loops.
+ */
 export class CameraController {
   readonly camera = new PerspectiveCamera(BASE_FOV, 1, 2, 12000);
   private yaw = 0;
-  private pitch = 0;
-  private roll = 0;
+  private readonly look = new Vector3(0, 0, -1);
+  private readonly up = new Vector3(0, 1, 0);
   private shake = 0;
   private time = 0;
   private settled = false;
@@ -57,54 +66,67 @@ export class CameraController {
     }
   }
 
-  update(frame: Frame, lookBack: boolean, dt: number): void {
+  update(frame: Frame, aim: AimPoint | null, lookBack: boolean, dt: number): void {
     this.time += dt;
     this.shake = Math.max(0, this.shake - dt * 1.5);
     const own = frame.own?.aircraft;
     this.chasing = own?.alive === true;
-    if (own?.alive) this.chase(own, lookBack, dt);
+    if (own?.alive) this.chase(own, aim, lookBack, dt);
     else if (own) this.watch(own.position);
     else this.spectate(frame, dt);
   }
 
-  private chase(aircraft: AircraftFrame, lookBack: boolean, dt: number): void {
-    const { yaw, pitch, bank } = aircraft.attitude;
+  private chase(aircraft: AircraftFrame, aim: AimPoint | null, lookBack: boolean, dt: number): void {
+    const { attitude, load, speed } = aircraft;
+    const canopy = toVector(rotateByAttitude(attitude, vec3(0, 1, 0)));
+    const nose = toVector(forwardOf(attitude));
+    const wanted = this.view !== 'nose' && aim ? toVector(forwardOf({ ...aim, bank: 0 })) : nose;
     if (!this.settled) {
       this.settled = true;
-      this.yaw = yaw;
-      this.pitch = pitch;
-      this.roll = 0;
+      this.look.copy(wanted);
+      this.up.set(0, 1, 0);
     }
-    this.yaw = lerpAngle(this.yaw, yaw, 1 - Math.exp(-5.5 * dt));
-    this.pitch = damp(this.pitch, pitch, 6, dt);
-    this.roll = damp(this.roll, Math.sin(bank) * 0.34, 5, dt);
-    const fov = lerp(BASE_FOV - 2, BASE_FOV + 15, Math.min(1, aircraft.speed / 150));
+    const follow = 1 - Math.exp(-(aim ? 13 : 5.5) * dt);
+    this.look.lerp(wanted, follow).normalize();
+    this.turnUp(canopy, dt);
+    const strain = clamp((Math.abs(load) - SHAKY_LOAD) / 3, 0, 1) * 0.42;
+    this.shake = Math.max(this.shake, strain);
+    const fov = lerp(BASE_FOV - 3, BASE_FOV + 16, clamp((speed - 40) / 110, 0, 1));
     this.camera.fov = damp(this.camera.fov, fov, 3, dt);
     this.camera.updateProjectionMatrix();
 
-    const behind = lookBack ? -1 : 1;
     if (this.view === 'nose') {
-      const nose = add(aircraft.position, rotateByAttitude(aircraft.attitude, vec3(0, 1.1, -1)));
-      this.camera.position.set(nose.x, nose.y, nose.z);
-      this.camera.rotation.set(pitch * behind + this.wobble(1.1), yaw + (lookBack ? Math.PI : 0), bank * behind + this.wobble(2.3), 'YXZ');
+      const eye = add(aircraft.position, rotateByAttitude(attitude, vec3(0, 1.1, -1)));
+      this.camera.position.set(eye.x, eye.y, eye.z);
+      this.point(lookBack ? nose.negate() : nose, canopy);
       return;
     }
     const { back, up } = REACH[this.view];
-    const reach = back * behind;
-    const c = Math.cos(this.pitch);
-    const position = new Vector3(
-      aircraft.position.x + Math.sin(this.yaw) * c * reach,
-      aircraft.position.y - Math.sin(this.pitch) * reach + up,
-      aircraft.position.z + Math.cos(this.yaw) * c * reach,
-    );
+    const look = lookBack ? this.look.clone().negate() : this.look;
+    const position = toVector(aircraft.position).addScaledVector(look, -back).addScaledVector(this.up, up);
     position.y = Math.max(position.y, this.terrain.surfaceAt(position.x, position.z) + 3);
     this.camera.position.copy(position);
-    this.camera.rotation.set(
-      this.pitch * behind + this.wobble(1.1),
-      this.yaw + (lookBack ? Math.PI : 0) + this.wobble(1.7),
-      this.roll * behind + this.wobble(2.3),
-      'YXZ',
-    );
+    this.point(look, this.up);
+  }
+
+  /** Keeps the horizon nearly level. Straight up or down there is none, so there the canopy decides. */
+  private turnUp(canopy: Vector3, dt: number): void {
+    const { look, up } = this;
+    const flat = (v: Vector3): Vector3 => v.addScaledVector(look, -v.dot(look));
+    flat(up).normalize();
+    const wanted = flat(new Vector3(0, 1 - TILT, 0)).addScaledVector(flat(canopy.clone()), TILT);
+    if (wanted.lengthSq() < 1e-4) return;
+    const angle = Math.atan2(new Vector3().crossVectors(up, wanted).dot(look), up.dot(wanted));
+    up.applyAxisAngle(look, angle * (1 - Math.exp(-4 * dt)));
+  }
+
+  private point(look: Vector3, up: Vector3): void {
+    this.camera.up.copy(up);
+    this.camera.lookAt(this.camera.position.clone().add(look));
+    this.camera.rotateX(this.wobble(1.1));
+    this.camera.rotateY(this.wobble(1.7));
+    this.camera.rotateZ(this.wobble(2.3));
+    this.camera.up.set(0, 1, 0);
   }
 
   /** After a crash: stay where the camera is and look at the wreck. */
@@ -142,3 +164,5 @@ export class CameraController {
     this.camera.updateProjectionMatrix();
   }
 }
+
+const toVector = ({ x, y, z }: Vec3): Vector3 => new Vector3(x, y, z);

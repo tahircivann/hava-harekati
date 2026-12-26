@@ -97,6 +97,8 @@ export class App implements MenuActions {
   }
 
   advance(seconds: number): void {
+    const own = this.flying ? this.session.frame().own?.aircraft : undefined;
+    this.input.follow(own?.alive ? own.attitude : null, this.camera.hidesOwnAircraft);
     const input = this.input.sample();
     if (this.paused && this.company.role === 'solo') return;
     this.session.advance(seconds, input);
@@ -110,11 +112,11 @@ export class App implements MenuActions {
     const frame = session.frame();
     const events = session.drainEvents();
     this.camera.feel(events, session.pilotId);
-    this.camera.update(frame, this.input.lookBack, seconds);
+    this.camera.update(frame, this.input.aim, this.input.lookBack, seconds);
     this.renderer.render(frame, events, this.camera.camera, this.camera.hidesOwnAircraft, seconds);
     if (this.flying) {
       this.hud.notice(events, frame, session.pilotId);
-      this.hud.update(frame, this.project, this.input.stick, seconds);
+      this.hud.update(frame, this.project, this.input, seconds);
       this.sound.play(events, session.pilotId, this.camera.camera.position);
       this.watchForEnd(events);
     }

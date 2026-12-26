@@ -343,7 +343,7 @@ const CITY_MISSIONS: readonly MissionDefinition[] = [
 const createDogfight = (map: MapId, id: string, place: string): MissionDefinition => ({
   id,
   title: 'Dogfight',
-  briefing: `Everyone for themselves over ${place}. The first pilot to score ten kills wins. Rearm low over the runway.`,
+  briefing: `Everyone for themselves over ${place}. The first pilot to score ten kills wins. Alone you fight three computer pilots. Rearm low over the runway.`,
   map,
   timeOfDay: 'dusk',
   mode: 'versus',
@@ -351,6 +351,11 @@ const createDogfight = (map: MapId, id: string, place: string): MissionDefinitio
   raiderSites: [],
   garrison: [],
   objectives: [{ kind: 'duel', label: 'First to ten kills wins', kills: 10 }],
+  rivals: [
+    { callsign: 'Poyraz', model: 'kestrel', skill: 'regular' },
+    { callsign: 'Lodos', model: 'swift', skill: 'rookie' },
+    { callsign: 'Karayel', model: 'heron', skill: 'regular' },
+  ],
 });
 
 export const DOGFIGHT = createDogfight('bay', 'dogfight', 'the bay');
@@ -365,13 +370,11 @@ export const DEMO_ID = 'demo';
 
 export const ALL_MISSIONS: readonly MissionDefinition[] = [...CAMPAIGN, ...CITY_MISSIONS, ...DOGFIGHTS];
 
-/** Missions on one map. A pilot alone has nobody to dogfight with. */
-export const missionsOn = (map: MapId, withFriends: boolean): MissionDefinition[] =>
-  ALL_MISSIONS.filter((mission) => mission.map === map && (withFriends || mission.mode === 'coop'));
+export const missionsOn = (map: MapId): MissionDefinition[] => ALL_MISSIONS.filter((mission) => mission.map === map);
 
 /** What follows on the same map after this mission has been won. */
 export const nextMission = (mission: MissionDefinition): MissionDefinition | undefined => {
-  const series = missionsOn(mission.map, false);
+  const series = missionsOn(mission.map).filter(({ mode }) => mode === 'coop');
   const index = series.findIndex(({ id }) => id === mission.id);
   return index < 0 ? undefined : series[index + 1];
 };

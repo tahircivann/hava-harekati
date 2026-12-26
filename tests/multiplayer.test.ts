@@ -88,10 +88,10 @@ describe('protocol', () => {
     for (const text of ['', '{', 'null', '[]', '{"type":"snapshot"}', '{"type":"input","sequence":"x","inputs":[]}']) {
       expect(decodeGuestMessage(text)).toBeNull();
     }
-    expect(decodeGuestMessage('{"type":"input","sequence":4,"inputs":[[1,2],"x",[100,-999,1,0,0,3]]}')).toEqual({
+    expect(decodeGuestMessage('{"type":"input","sequence":4,"inputs":[[1,2],"x",[1,2,0,0,0,0,"y",0],[1,2,null,0,0,0,1,1],[100,-999,1,0,0,3,null,null]]}')).toEqual({
       type: 'input',
       sequence: 4,
-      inputs: [[100, -999, 1, 0, 0, 3]],
+      inputs: [[100, -999, 1, 0, 0, 3, null, null]],
     });
     const hello = decodeGuestMessage(encode({ type: 'hello', version: 1, callsign: `  ${'x'.repeat(80)} `, model: 'swift' }));
     expect(hello).toMatchObject({ callsign: 'x'.repeat(14), model: 'swift' });
@@ -99,6 +99,7 @@ describe('protocol', () => {
 
   it('packs inputs without losing buttons', () => {
     const input: ControlInput = {
+      aim: null,
       steerX: -0.42,
       steerY: 1,
       throttle: -1,
@@ -111,6 +112,9 @@ describe('protocol', () => {
       bomb: true,
     };
     expect(unpackInput(packInput(input))).toEqual(input);
+    const aim = unpackInput(packInput({ ...input, aim: { yaw: -2.1234, pitch: 0.5678 } })).aim!;
+    expect(aim.yaw).toBeCloseTo(-2.1234, 3);
+    expect(aim.pitch).toBeCloseTo(0.5678, 3);
   });
 });
 

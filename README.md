@@ -10,15 +10,16 @@ Built with TypeScript, Three.js, Rapier and Vite. All models, sounds, missions a
 
 | Control | Action |
 | --- | --- |
-| Mouse or arrow keys | Steer |
+| Mouse | Aim: the aircraft flies to the yellow ring |
+| Arrow keys | Stick: left and right turn, up climbs, down dives |
 | Left mouse button or F | Machine gun |
 | Right mouse button or B | Drop bomb |
 | W / S | Throttle up / down |
-| A / D | Roll left / right |
+| A / D | Roll by hand |
 | Q / E | Rudder left / right |
 | Space or left Shift | Boost |
 | X | Airbrake |
-| G | Flaps: tighter turns, lower speed |
+| G | Flaps: tighter turns at low speed, but more drag |
 | V | Change view: chase, far, nose |
 | C | Look back |
 | Esc or P | Pause |
@@ -26,7 +27,9 @@ Built with TypeScript, Three.js, Rapier and Vite. All models, sounds, missions a
 
 On phones and tablets, steer with the left thumb and use the buttons on the right. The aircraft flies at full power unless you hold **Brake**.
 
-- **Steering:** the aircraft has weight. It banks first and then turns, and hard turns cost speed. Small, early movements work best. If the mouse feels too strong or too weak, change **Mouse sensitivity** under **Controls and settings**.
+- **Steering with the mouse:** move the yellow ring to where you want to go. The aircraft rolls, pulls and follows. The white crosshair shows where the guns point. You can change **Mouse sensitivity** under **Controls and settings**.
+- **Steering with keys or thumb:** sideways banks and turns, and up pulls. Do both together for a tight turn, or hold up for a loop.
+- **Speed is everything:** hard turns and climbs cost speed, and a dive brings it back. Each aircraft turns best at medium speed (Kestrel: about 270 km/h). Below about 100 km/h the wings stop carrying and the nose drops: lower the nose and add power.
 - **Aiming:** shoot at the yellow circle ahead of a raider, not at the raider.
 - **Bombing:** fly low and straight, and release when the sight on the ground turns yellow.
 - **Repair and rearm:** fly low over your own runway. You do not need to land.
@@ -41,7 +44,7 @@ You can choose between three aircraft:
 
 The graphics adapt to the speed of your device. You can set a fixed level under **Controls and settings**.
 
-There are four missions, played in order, and a dogfight for two to four pilots.
+There are four missions on the island bay, played in order, and two on each city map. Every map also has a **Dogfight**: the first pilot to score ten kills wins. Alone you fight three computer pilots; friends who join take their places.
 
 ## Play with friends
 

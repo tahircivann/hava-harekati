@@ -5,7 +5,7 @@ import { clamp } from '../../domain/shared/math';
 import type { Runway, WorldMap } from '../../domain/world/maps/WorldMap';
 import { h, setText } from '../dom';
 import { liveryOf } from '../liveries';
-import { MarkerLayer, type ViewProjection } from './MarkerLayer';
+import { MarkerLayer, type Steering, type ViewProjection } from './MarkerLayer';
 import { Radar } from './Radar';
 
 const MESSAGE_SECONDS = 4;
@@ -58,6 +58,7 @@ export class GameHUD {
   private readonly boost = h('i');
   private readonly altitude = h('b');
   private readonly flaps = h('span');
+  private readonly load = h('b');
   private readonly bombs = h('div', { className: 'bombs' });
   private readonly hull = h('i');
   private readonly spares = h('span', { className: 'spares' });
@@ -93,6 +94,8 @@ export class GameHUD {
           {},
           h('dt', {}, 'Altitude'),
           h('dd', {}, this.altitude, ' m'),
+          h('dt', {}, 'Load'),
+          h('dd', {}, this.load, ' g'),
           h('dt', {}, 'Throttle'),
           h('dd', { className: 'bar' }, this.throttle),
           h('dt', {}, 'Boost'),
@@ -145,7 +148,8 @@ export class GameHUD {
           if (event.id === ownId) this.say('Repaired and rearmed', true);
           break;
         case 'missionEnded':
-          this.say(event.outcome === 'completed' ? 'Mission complete' : 'Mission failed', event.outcome === 'completed');
+          if (frame.mission.kind === 'duel') this.say('The dogfight is over', true);
+          else this.say(event.outcome === 'completed' ? 'Mission complete' : 'Mission failed', event.outcome === 'completed');
           break;
         default:
           break;
@@ -153,10 +157,10 @@ export class GameHUD {
     }
   }
 
-  update(frame: Frame, view: ViewProjection, stick: { x: number; y: number }, dt: number): void {
+  update(frame: Frame, view: ViewProjection, steering: Steering, dt: number): void {
     this.hurtLevel = Math.max(0, this.hurtLevel - dt * 1.6);
     this.hurt.style.opacity = this.hurtLevel.toFixed(2);
-    this.markers.draw(frame, view, stick, dt);
+    this.markers.draw(frame, view, steering, dt);
     if (this.base) this.radar.draw(frame, this.base);
     this.updateMission(frame.mission);
     if (frame.own) this.updateInstruments(frame.own);
@@ -168,6 +172,8 @@ export class GameHUD {
     this.speed.set(String(Math.round(aircraft.speed * 3.6)), aircraft.speed / 160);
     this.ammo.set(String(own.ammo), own.ammo / own.maxAmmo, own.ammo < 80);
     setText(this.altitude, String(Math.max(0, Math.round(own.altitude))));
+    setText(this.load, aircraft.load.toFixed(1));
+    this.load.parentElement?.classList.toggle('alarm', aircraft.load > 6);
     this.throttle.style.width = `${Math.round(own.throttle * 100)}%`;
     this.throttle.parentElement?.classList.toggle('alarm', own.braking);
     setText(this.flaps, own.flaps > 0.5 ? 'Down' : 'Up');
@@ -215,7 +221,8 @@ export class GameHUD {
       if (record?.grounded) return 'No spare aircraft left. Your friends are still flying.';
       return `New aircraft in ${Math.ceil(record?.relaunchIn ?? 0)}`;
     }
-    if (own.outsideAirspace) return 'Turning back to the bay';
+    if (own.outsideAirspace) return 'Turning back to the battle';
+    if (own.stalling) return 'Too slow: lower the nose';
     const needsService = own.ammo < own.maxAmmo * 0.95 || own.bombs < own.maxBombs || own.aircraft.health < 1;
     if (own.overBase && needsService) return 'Repairing and rearming';
     if (own.ammo === 0) return 'Out of ammunition. Rearm low over the runway.';

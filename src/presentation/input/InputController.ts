@@ -1,25 +1,35 @@
-import { NEUTRAL_INPUT, type ControlInput } from '../../domain/flight/ControlInput';
-import { approach, clamp } from '../../domain/shared/math';
+import { NEUTRAL_INPUT, type AimPoint, type ControlInput } from '../../domain/flight/ControlInput';
+import { approach, clamp, dot, forwardOf, headingOf, lerpVec, wrapAngle, type Attitude, type Vec3 } from '../../domain/shared/math';
 import type { Settings } from '../settings';
 import { TouchControls } from './TouchControls';
 
 const DEAD_ZONE = 0.05;
 /** Above 1: fine near the centre, strong at the edge. */
 const RESPONSE = 1.5;
-/** Mouse travel from the centre to full deflection, as a share of the window. */
-const MOUSE_TRAVEL = 0.6;
+/** Radians the aim point moves per pixel of mouse travel. */
+const MOUSE_STEP = 0.0017;
+/** The aim point stays above and below the horizon, and within sight of the nose. */
+const AIM_STEEPEST = 1.45;
+const AIM_REACH = 1.5;
+/** Looking out over the nose there is less to see to the sides. */
+const AIM_REACH_NOSE = 0.42;
+/** Mouse travel in pixels that is taken for an accident. */
+const NUDGE = 4;
 /** Stick travel per second with the arrow keys: a tap is a small correction, holding is a full turn. */
 const KEY_PUSH = 2;
 const KEY_RETURN = 3.5;
 const ARROW_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] as const;
 
 /**
- * The mouse moves a virtual control stick: the further from the centre, the harder the turn. While
- * flying the pointer is locked if the browser allows it. It steers without the lock as well.
+ * The mouse moves an aim point through the world and the aircraft flies there. Arrow keys and touch
+ * move a control stick instead. While flying the pointer is locked if the browser allows it; the
+ * mouse works without the lock as well.
  */
 export class InputController {
   /** Stick position inside the unit circle. x right, y up. */
   readonly stick = { x: 0, y: 0 };
+  /** Where the mouse points. Null while flying with keys, touch or not at all. */
+  aim: AimPoint | null = null;
   lookBack = false;
   onPause: () => void = () => {};
   onToggleSound: () => void = () => {};
@@ -33,7 +43,6 @@ export class InputController {
   private bomb = false;
   private readonly keys = new Set<string>();
   private flaps = false;
-  /** The arrow keys centre the stick when released; the mouse leaves it where it is. */
   private steersWithKeys = false;
   private lastSample = 0;
   private wasLocked = false;
@@ -71,6 +80,8 @@ export class InputController {
     this.stick.x = 0;
     this.stick.y = 0;
     this.flaps = false;
+    this.aim = null;
+    this.steersWithKeys = false;
     this.letGo();
     this.touch.show(this.usesTouch);
     if (this.usesTouch) {
@@ -92,6 +103,20 @@ export class InputController {
     if (this.locked) document.exitPointerLock();
   }
 
+  /** Call before `sample` with the own aircraft, or null while there is none. */
+  follow(attitude: Attitude | null, fromNose: boolean): void {
+    if (!attitude || !this.engaged || this.usesTouch || this.steersWithKeys) {
+      this.aim = null;
+      return;
+    }
+    const nose = forwardOf(attitude);
+    if (!this.aim) this.aim = aimAlong(nose);
+    const wanted = forwardOf({ ...this.aim, bank: 0 });
+    const angle = Math.acos(clamp(dot(wanted, nose), -1, 1));
+    const reach = fromNose ? AIM_REACH_NOSE : AIM_REACH;
+    if (angle > reach) this.aim = aimAlong(lerpVec(nose, wanted, reach / angle));
+  }
+
   sample(): ControlInput {
     const now = performance.now();
     const elapsed = Math.min(0.1, (now - this.lastSample) / 1000);
@@ -103,6 +128,7 @@ export class InputController {
     const { x, y } = this.stick;
     const braking = this.touch.isHeld('brake');
     return {
+      aim: this.aim,
       steerX: shape(x),
       steerY: shape(this.settings.invertY ? -y : y),
       // There is no room for a throttle on a phone: full power unless the brake is held.
@@ -123,19 +149,27 @@ export class InputController {
 
   private moveStick(event: MouseEvent): void {
     if (!this.engaged || (event.movementX === 0 && event.movementY === 0)) return;
+    // A nudge of the desk does not take the stick away from somebody who flies with the keys.
+    if (this.steersWithKeys && Math.hypot(event.movementX, event.movementY) < NUDGE) return;
     this.steersWithKeys = false;
-    const radius = (Math.min(window.innerWidth, window.innerHeight) * MOUSE_TRAVEL) / this.settings.sensitivity;
-    this.stick.x += event.movementX / radius;
-    this.stick.y -= event.movementY / radius;
-    const reach = Math.hypot(this.stick.x, this.stick.y);
-    if (reach > 1) {
-      this.stick.x /= reach;
-      this.stick.y /= reach;
-    }
+    this.stick.x = 0;
+    this.stick.y = 0;
+    if (!this.aim) return;
+    const step = MOUSE_STEP * this.settings.sensitivity;
+    const down = this.settings.invertY ? -event.movementY : event.movementY;
+    // Sideways the same travel covers the same distance on the screen, also when looking up or down.
+    const spread = Math.min(3, 1 / Math.cos(this.aim.pitch));
+    this.aim = {
+      yaw: wrapAngle(this.aim.yaw - event.movementX * step * spread),
+      pitch: clamp(this.aim.pitch - down * step, -AIM_STEEPEST, AIM_STEEPEST),
+    };
   }
 
   private steerWithArrows(dt: number): void {
-    if (ARROW_KEYS.some((key) => this.keys.has(key))) this.steersWithKeys = true;
+    if (ARROW_KEYS.some((key) => this.keys.has(key))) {
+      this.steersWithKeys = true;
+      this.aim = null;
+    }
     if (!this.steersWithKeys) return;
     const x = this.axis('ArrowLeft', 'ArrowRight');
     const y = this.axis('ArrowDown', 'ArrowUp');
@@ -166,6 +200,11 @@ export class InputController {
     this.keys.clear();
   }
 }
+
+const aimAlong = (direction: Vec3): AimPoint => {
+  const { yaw, pitch } = headingOf(direction);
+  return { yaw, pitch: clamp(pitch, -AIM_STEEPEST, AIM_STEEPEST) };
+};
 
 /** Back towards the centre the stick moves faster than away from it. */
 const keySpeed = (from: number, to: number): number => (to === 0 || from * to < 0 ? KEY_RETURN : KEY_PUSH);

@@ -1,7 +1,15 @@
-import { clamp } from '../shared/math';
+import { clamp, wrapAngle } from '../shared/math';
+
+/** A direction in the world, in radians. */
+export interface AimPoint {
+  readonly yaw: number;
+  readonly pitch: number;
+}
 
 /** What a pilot asks for during one simulation step. Produced by players, AI and the network alike. */
 export interface ControlInput {
+  /** Where the nose should go. While set, the aircraft flies there and ignores `steerX` and `steerY`. */
+  readonly aim: AimPoint | null;
   /** -1 hard left .. 1 hard right */
   readonly steerX: number;
   /** -1 nose down .. 1 nose up */
@@ -21,6 +29,7 @@ export interface ControlInput {
 }
 
 export const NEUTRAL_INPUT: ControlInput = {
+  aim: null,
   steerX: 0,
   steerY: 0,
   throttle: 0,
@@ -35,8 +44,15 @@ export const NEUTRAL_INPUT: ControlInput = {
 
 const axis = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, -1, 1) : 0);
 
+const aimPoint = (v: unknown): AimPoint | null => {
+  const { yaw, pitch } = (v ?? {}) as Partial<Record<keyof AimPoint, unknown>>;
+  if (typeof yaw !== 'number' || typeof pitch !== 'number' || !Number.isFinite(yaw + pitch)) return null;
+  return { yaw: wrapAngle(yaw), pitch: clamp(pitch, -Math.PI / 2, Math.PI / 2) };
+};
+
 /** Input that arrives from another machine is never trusted to be in range. */
 export const sanitizeInput = (raw: Partial<Record<keyof ControlInput, unknown>>): ControlInput => ({
+  aim: aimPoint(raw.aim),
   steerX: axis(raw.steerX),
   steerY: axis(raw.steerY),
   throttle: axis(raw.throttle),

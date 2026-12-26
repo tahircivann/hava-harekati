@@ -70,6 +70,8 @@ const BREAK_OFF_RANGE = 130;
 const MAX_ATTACKERS = 2;
 const WITHDRAWN_AT = 3300;
 const WINGMAN_GAP = 75;
+/** Above this height pilots who break away dive. */
+const LOW_FIGHT = 450;
 
 /**
  * Flies every aircraft that has no human pilot. AI pilots only produce a ControlInput, so they are
@@ -142,12 +144,12 @@ export class EnemyAI {
     }
     const range = distance(self.position, target.position);
     if (mind.behaviour === 'evade') {
-      if (mind.time < mind.evadeUntil) return this.evade(mind);
+      if (mind.time < mind.evadeUntil) return this.evade(self, mind);
       mind.behaviour = 'pursue';
     }
     if (range < BREAK_OFF_RANGE) {
       this.breakAway(mind, 1.2, 2.2);
-      return this.evade(mind);
+      return this.evade(self, mind);
     }
 
     const offNose = angleBetween(self, target.position);
@@ -211,12 +213,14 @@ export class EnemyAI {
     mind.evadeSide = this.random() < 0.5 ? -1 : 1;
   }
 
-  private evade(mind: PilotMind): ControlInput {
-    const weave = Math.sin((mind.time + mind.phase) * 2.2);
+  /** A hard break to one side: downhill from high up, which keeps speed and brings the fight back down. */
+  private evade(self: Aircraft, mind: PilotMind): ControlInput {
+    const { yaw } = self.flight.attitude;
+    const weave = Math.sin((mind.time + mind.phase) * 2.2) * 0.35;
+    const slope = self.position.y > LOW_FIGHT ? -0.4 : 0.15;
     return {
       ...NEUTRAL_INPUT,
-      steerX: mind.evadeSide,
-      steerY: 0.35 + weave * 0.6,
+      aim: { yaw: yaw - mind.evadeSide * 1.4, pitch: slope + weave },
       throttle: 1,
       boost: true,
     };
@@ -265,7 +269,10 @@ export class EnemyAI {
       const otherIsRight = Math.abs(side) > 0.5 ? side > 0 : other.id > self.id;
       push += (otherIsRight ? -1 : 1) * (1 - gap / WINGMAN_GAP);
     }
-    return push === 0 ? input : { ...input, steerX: clamp(input.steerX + push, -1, 1) };
+    if (push === 0) return input;
+    return input.aim
+      ? { ...input, aim: { ...input.aim, yaw: input.aim.yaw - push * 0.3 } }
+      : { ...input, steerX: clamp(input.steerX + push, -1, 1) };
   }
 
   private avoidGround(self: Aircraft, input: ControlInput): ControlInput {
@@ -276,7 +283,12 @@ export class EnemyAI {
       const clearance = ahead.y - this.world.terrain.skylineAt(ahead.x, ahead.z);
       pull = Math.max(pull, clamp((60 - clearance) / 40, 0, 1));
     }
-    return pull > 0 ? { ...input, steerY: Math.max(input.steerY * (1 - pull), pull), bomb: input.bomb } : input;
+    if (pull === 0) return input;
+    const { yaw } = headingOf(velocity);
+    // The more urgent it is, the less it turns on the way up.
+    const wanted = input.aim ?? { yaw: yaw - input.steerX, pitch: 0 };
+    const aim = { yaw: yaw + wrapAngle(wanted.yaw - yaw) * (1 - pull), pitch: Math.max(wanted.pitch, pull * 0.7) };
+    return { ...input, aim };
   }
 
   private attackersOn(targetId: string): number {
@@ -288,18 +300,10 @@ export class EnemyAI {
   }
 }
 
-/** Turns the nose towards a point. The rate terms stop it from swinging past. */
+/** Points the nose at a place in the world. Never steeper than a pilot would like near the ground. */
 const steer = (self: Aircraft, point: Vec3): ControlInput => {
-  const { attitude, yawRate, pitchRate } = self.flight;
-  const wanted = headingOf(subtract(point, self.position));
-  const yawError = wrapAngle(wanted.yaw - attitude.yaw);
-  const pitchError = clamp(wanted.pitch, -0.9, 0.9) - attitude.pitch;
-  return {
-    ...NEUTRAL_INPUT,
-    // The turn goes on until the wings are level again, so the bank counts as well.
-    steerX: clamp(-(yawError * 3.2 - yawRate * 0.8 - Math.sin(attitude.bank) * 0.45), -1, 1),
-    steerY: clamp(pitchError * 3.2 - pitchRate * 0.8, -1, 1),
-  };
+  const { yaw, pitch } = headingOf(subtract(point, self.position));
+  return { ...NEUTRAL_INPUT, aim: { yaw, pitch: clamp(pitch, -0.9, 0.9) } };
 };
 
 const throttleTo = (self: Aircraft, wanted: number): number =>

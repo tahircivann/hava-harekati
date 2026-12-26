@@ -12,6 +12,7 @@ import type { MissionDefinition } from '../domain/mission/MissionDefinition';
 import { factionForPilot, MissionManager } from '../domain/mission/MissionManager';
 import { placeStructures } from '../domain/mission/placeStructures';
 import type { GameEvent } from '../domain/shared/events';
+import { vec3 } from '../domain/shared/math';
 import { createRandom } from '../domain/shared/random';
 import { keepInAirspace } from '../domain/world/airspace';
 import type { Terrain } from '../domain/world/Terrain';
@@ -22,6 +23,8 @@ export const TICK = 1 / TICK_RATE;
 
 const SERVICE_PER_SECOND = 0.4;
 const ARENA_SLOTS = 4;
+/** Where AI pilots look for a fight: around the middle of the map. */
+const ARENA_ROUTE = [vec3(0, 420, -500), vec3(500, 420, 0), vec3(0, 420, 500), vec3(-500, 420, 0)];
 
 export interface Pilot {
   readonly id: string;
@@ -84,12 +87,27 @@ export class GameSimulation {
   }
 
   addPilot(pilot: Pilot): void {
+    // Friends take the places of AI pilots.
+    const rival = this.mission.roster.pilots.find(({ id }) => this.ai.controls(id));
+    if (rival) this.removePilot(rival.id);
     const faction = factionForPilot(this.mission.definition, pilot.id);
     if (pilot.remote) this.remotePilots.add(pilot.id);
     this.mission.roster.enlist(pilot.id, pilot.callsign);
     const { id, callsign, model } = pilot;
     this.world.addAircraft(new Aircraft({ id, callsign, faction, model }, this.launchState()));
     this.pending.push({ type: 'playerLaunched', id: pilot.id });
+  }
+
+  /** Somebody who starts a dogfight alone gets AI opponents. */
+  private inviteRivals(): void {
+    const { rivals, mode } = this.mission.definition;
+    if (mode !== 'versus' || !rivals || this.mission.roster.size !== 1) return;
+    rivals.forEach(({ callsign, model, skill }, i) => {
+      const id = `rival-${i + 1}`;
+      this.mission.roster.enlist(id, callsign);
+      this.world.addAircraft(new Aircraft({ id, callsign, faction: id, model }, this.launchState()));
+      this.ai.assign(id, { skill, route: ARENA_ROUTE });
+    });
   }
 
   removePilot(id: string): void {
@@ -101,6 +119,7 @@ export class GameSimulation {
   step(inputs: ReadonlyMap<string, ControlInput>): void {
     if (!this.started) {
       this.started = true;
+      this.inviteRivals();
       this.mission.start();
     }
     this.ticks += 1;
@@ -109,7 +128,9 @@ export class GameSimulation {
       if (!aircraft.alive) continue;
       const human = !this.ai.controls(aircraft.id);
       const wanted = human ? (inputs.get(aircraft.id) ?? NEUTRAL_INPUT) : this.ai.decide(aircraft, TICK);
-      const input = human ? keepInAirspace(aircraft.flight, wanted) : wanted;
+      // Raiders may come from and leave to beyond the horizon. Pilots who fight for a score may not.
+      const confined = human || this.mission.roster.has(aircraft.id);
+      const input = confined ? keepInAirspace(aircraft.flight, wanted) : wanted;
       this.lastInputs.set(aircraft.id, input);
       aircraft.fly(input, TICK);
       this.collision.placeAircraft(aircraft.id, aircraft.spec.hull, aircraft.position, aircraft.flight.attitude);
@@ -160,7 +181,8 @@ export class GameSimulation {
     for (const aircraft of [...this.world.aircraft]) {
       if (!aircraft.alive) this.collision.remove(aircraft.id);
       const gone = !aircraft.alive || this.ai.hasLeft(aircraft);
-      if (gone && this.ai.controls(aircraft.id)) this.removeAircraft(aircraft.id);
+      const returns = this.mission.roster.has(aircraft.id);
+      if (gone && !returns && this.ai.controls(aircraft.id)) this.removeAircraft(aircraft.id);
     }
     for (const structure of this.world.structures) {
       if (!structure.standing) this.collision.remove(structure.id);

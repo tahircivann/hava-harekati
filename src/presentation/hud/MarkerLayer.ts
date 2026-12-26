@@ -1,4 +1,5 @@
 import type { AircraftFrame, Frame, OwnFrame } from '../../application/Frame';
+import type { AimPoint } from '../../domain/flight/ControlInput';
 import { interceptPoint } from '../../domain/shared/ballistics';
 import { addScaled, distance, forwardOf, horizontalDistance, type Vec3 } from '../../domain/shared/math';
 import { h } from '../dom';
@@ -11,6 +12,12 @@ export interface ScreenPoint {
   readonly inFront: boolean;
 }
 export type ViewProjection = (point: Vec3) => ScreenPoint;
+
+export interface Steering {
+  readonly aim: AimPoint | null;
+  /** x right, y up, inside the unit circle. */
+  readonly stick: { readonly x: number; readonly y: number };
+}
 
 const IVORY = '#f6eeda';
 const YELLOW = '#ffc94a';
@@ -37,7 +44,7 @@ export class MarkerLayer {
     this.hitWasKill = kill;
   }
 
-  draw(frame: Frame, view: ViewProjection, stick: { x: number; y: number }, dt: number): void {
+  draw(frame: Frame, view: ViewProjection, steering: Steering, dt: number): void {
     this.fit();
     this.hitTime = Math.max(0, this.hitTime - dt);
     const { g } = this;
@@ -70,7 +77,8 @@ export class MarkerLayer {
     this.drawLead(frame, own, view);
     this.drawBombSight(frame, own, view);
     this.drawCrosshair(own, view);
-    this.drawStick(stick);
+    if (steering.aim) this.drawAim(steering.aim, own, view);
+    else this.drawStick(steering.stick);
   }
 
   private fit(): void {
@@ -247,7 +255,18 @@ export class MarkerLayer {
     g.lineWidth = 1.6;
   }
 
-  /** Where the mouse is, which is where the stick is. */
+  /** Where the mouse points and the aircraft is heading. The crosshair of the guns follows it. */
+  private drawAim(aim: AimPoint, own: OwnFrame, view: ViewProjection): void {
+    const p = view(addScaled(own.aircraft.position, forwardOf({ ...aim, bank: 0 }), 420));
+    if (!p.inFront) return;
+    const { g } = this;
+    g.strokeStyle = YELLOW;
+    g.globalAlpha = 0.9;
+    this.ring(p.x, p.y, 24);
+    g.globalAlpha = 1;
+  }
+
+  /** Where the thumb or the arrow keys hold the stick. */
   private drawStick(stick: { x: number; y: number }): void {
     const { g } = this;
     const reach = Math.min(this.width, this.height) * 0.4;

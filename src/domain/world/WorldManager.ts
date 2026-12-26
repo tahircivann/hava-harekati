@@ -83,10 +83,7 @@ export class WorldManager {
     const side = vec3(-along.z, 0, along.x);
     const offset = (slot % 2 === 0 ? 1 : -1) * Math.ceil(slot / 2) * 28;
     const position = addScaled(addScaled(this.runway, along, -200 - slot * 14), side, offset);
-    return {
-      ...FlightController.launch({ ...position, y: this.runway.y + 38 }, yaw, 72),
-      attitude: { yaw, pitch: 0.12, bank: 0 },
-    };
+    return FlightController.launch({ ...position, y: this.runway.y + 38 }, yaw, 72, 0.12);
   }
 
   /** Evenly spaced around the middle of the map, facing inwards. */

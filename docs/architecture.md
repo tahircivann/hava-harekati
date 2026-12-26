@@ -39,14 +39,27 @@ Contexts report what happened as events (`src/domain/shared/events.ts`). Mission
 
 `GameSimulation.step` runs 60 times per second, independent of the frame rate:
 
-1. Every pilot provides a `ControlInput`: the mouse, the network or `EnemyAI`. Players and AI fly under the same rules.
+1. Every pilot provides a `ControlInput`: the player's controls, the network or `EnemyAI`. Players and AI fly under the same rules.
 2. Aircraft move, then weapons and flak fire.
 3. Projectiles move, and hits and collisions become damage.
 4. Aircraft over the base are serviced, and the mission checks its objectives.
 
 The presentation layer never touches this state. It reads a `Frame` from the current `GameSession` and draws it. Solo, host and guest sessions all provide the same `Frame`.
 
-Rapier only answers questions: what does this shot hit, and what does this aircraft touch. Flight is not a rigid-body simulation, because the arcade handling is easier to tune directly.
+Rapier only answers questions: what does this shot hit, and what does this aircraft touch. Flight is not a rigid-body simulation, because its own small model is easier to tune.
+
+## Flight model
+
+`FlightController.step` is a pure function of state, input and time, so guests can predict and replay it.
+
+- The wings pull along the aircraft's own "up" with a load in g, and gravity pulls down. The sum bends the flight path. Banked turns, loops and stalls all follow from that.
+- `liftLimit` is what the wings can deliver at a given speed. It grows with the square of the speed up to `maxLoad` at `cornerSpeed`.
+- Speed comes from thrust, drag, the extra drag of pulling, and height.
+- An input either has an `aim` (mouse and AI) or a stick (keys and touch). `flyTo` turns an aim point into roll and load, `flyByStick` does the same for the stick.
+
+## Dogfight
+
+A mission with `mode: 'versus'` makes every pilot a faction of their own. `rivals` lists AI pilots for somebody who starts alone. They are on the `PilotRoster` like players, so they have a name, a score and new aircraft. Every friend who joins takes the place of one of them.
 
 ## Multiplayer
 
@@ -72,7 +85,8 @@ Raise `PROTOCOL_VERSION` in `src/application/protocol.ts` whenever messages or r
 | Handling, health or weapons of an aircraft | `src/domain/aircraft/AircraftSpec.ts` |
 | Aircraft that players can choose | `PLAYER_MODELS` in the same file, `MODEL_NAMES`, `WING_TIP`, and `CHARACTER` in the menu |
 | Buildings, ships and flak | `src/domain/world/Structure.ts` |
-| Missions | `src/domain/mission/missions.ts` |
+| How an aircraft follows the mouse or the stick | `src/domain/flight/FlightController.ts` |
+| Missions, and the rivals in a dogfight | `src/domain/mission/missions.ts` |
 | Land, districts, landmarks and target positions of a map | `src/domain/world/maps/` |
 | A new map | Add its id to `MAP_IDS`, its definition to `WORLD_MAPS`, and missions with that `map` |
 | Shapes and hit boxes of landmarks | `tools/blender/build_models.py` and `src/domain/world/landmarks.ts` |
