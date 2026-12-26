@@ -124,7 +124,7 @@ export class ModelLibrary {
     let loaded = 0;
     await Promise.all(
       MODEL_NAMES.map(async (name) => {
-        const gltf = await loader.loadAsync(`${import.meta.env.BASE_URL}models/${name}.glb`);
+        const gltf = await persistently(() => loader.loadAsync(`${import.meta.env.BASE_URL}models/${name}.glb`));
         library.sources.set(name, gltf.scene);
         loaded += 1;
         onProgress(loaded / MODEL_NAMES.length);
@@ -178,6 +178,18 @@ export class ModelLibrary {
     return geometries;
   }
 }
+
+/** One hiccup of the network among thirty files should not keep the game from starting. */
+const persistently = async <T>(load: () => Promise<T>): Promise<T> => {
+  for (const pause of [400, 1200, 3000]) {
+    try {
+      return await load();
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, pause));
+    }
+  }
+  return load();
+};
 
 /** Merges an object's single-colour pieces into one geometry with vertex colours. */
 const bakeColours = (node: Object3D, livery: Color | null, polished: boolean, floodlight: number): BufferGeometry => {
