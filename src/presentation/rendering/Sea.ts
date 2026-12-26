@@ -21,7 +21,11 @@ const MAX_DEPTH = 32;
 export class Sea {
   readonly mesh: Mesh<PlaneGeometry, ShaderMaterial>;
 
+  /** What rivers carry along. Null for the clear water of the sea. */
+  private readonly silt: Color | null;
+
   constructor(terrain: Terrain, sunDirection: Vector3, horizon: Color, detail: Texture) {
+    this.silt = terrain.map.id === 'warsaw' ? new Color('#3f4a38') : null;
     const side = terrain.segments + 1;
     const depths = new Uint8Array(side * side);
     terrain.heights.forEach((height, i) => {
@@ -88,8 +92,8 @@ export class Sea {
         void main() {
           vec2 p = vWorld.xz;
           vec2 uv = p / uMapSize + 0.5;
-          float inside = step(0.0, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
-          float depth = mix(1.0, texture2D(uDepthMap, uv).r, inside) * ${(MAX_DEPTH + 2).toFixed(1)} - 2.0;
+          // Beyond the map the texture repeats its edge, and so does the ground.
+          float depth = texture2D(uDepthMap, uv).r * ${(MAX_DEPTH + 2).toFixed(1)} - 2.0;
 
           // Ripples fade with distance, otherwise they shimmer.
           float calm = exp(-vDepth / 900.0);
@@ -138,6 +142,11 @@ export class Sea {
     const { uniforms } = this.mesh.material;
     uniforms.uDeep!.value.set(atmosphere.deepWater);
     uniforms.uShallow!.value.set(atmosphere.shallowWater);
+    if (this.silt) {
+      const silt = this.silt.clone().multiplyScalar(atmosphere.brightness);
+      uniforms.uDeep!.value.lerp(silt, 0.6);
+      uniforms.uShallow!.value.lerp(silt, 0.8);
+    }
     uniforms.uZenith!.value.set(atmosphere.zenith);
     uniforms.uSun!.value.set(atmosphere.sun);
     uniforms.uBrightness!.value = atmosphere.brightness;

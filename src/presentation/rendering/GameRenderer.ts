@@ -20,6 +20,7 @@ import {
   WebGLRenderer,
   type Object3D,
   type PerspectiveCamera,
+  type Texture,
 } from 'three';
 import type { AircraftFrame, Frame, StructureFrame } from '../../application/Frame';
 import type { MissionDefinition } from '../../domain/mission/MissionDefinition';
@@ -27,7 +28,6 @@ import type { PilotRecord } from '../../domain/mission/PilotRoster';
 import type { GameEvent } from '../../domain/shared/events';
 import { GUARD } from '../../domain/shared/Faction';
 import { add, rotateByAttitude, scale, vec3, type Attitude, type Vec3 } from '../../domain/shared/math';
-import { RUNWAY } from '../../domain/world/bayMap';
 import type { Terrain } from '../../domain/world/Terrain';
 import { SERVICE_HEIGHT, SERVICE_RADIUS } from '../../domain/world/WorldManager';
 import { liveryOf } from '../liveries';
@@ -36,7 +36,7 @@ import { ATMOSPHERES } from './atmosphere';
 import { Effects } from './Effects';
 import { createDetailTexture } from './detail';
 import { Landscape } from './Landscape';
-import type { ModelLibrary } from './ModelLibrary';
+import { modelGlow, type ModelLibrary } from './ModelLibrary';
 import { QualityGovernor } from './quality';
 import { Sea } from './Sea';
 import { FOG_FAR, FOG_NEAR, Sky } from './Sky';
@@ -68,17 +68,26 @@ interface Wreck {
   readonly spin: number;
 }
 
+interface Scenery {
+  readonly landscape: Landscape;
+  readonly sea: Sea;
+}
+
 /** Draws frames. Holds no game state: everything here can be rebuilt from the next frame. */
 export class GameRenderer {
   private readonly webgl: WebGLRenderer;
   private readonly scene = new Scene();
   private readonly sky: Sky;
-  private readonly sea: Sea;
   private readonly effects = new Effects();
   private readonly battle = new Group();
   private readonly tracers: InstancedMesh;
   private readonly bombs: InstancedMesh;
-  private readonly landscape: Landscape;
+  private readonly detail: Texture;
+  /** Maps that have been shown so far. Building one takes a moment. */
+  private readonly sceneries = new Map<Terrain, Scenery>();
+  private readonly place = new Group();
+  private terrain: Terrain;
+  private scenery: Scenery;
   private readonly quality: QualityGovernor;
   private readonly landingZone: Mesh<CylinderGeometry, ShaderMaterial>;
   private readonly aircraft = new Map<string, AircraftView>();
@@ -90,7 +99,7 @@ export class GameRenderer {
   constructor(
     canvas: HTMLCanvasElement,
     private readonly models: ModelLibrary,
-    private readonly terrain: Terrain,
+    terrain: Terrain,
     /** Phones and tablets start with less detail. */
     weakDevice: boolean,
   ) {
@@ -101,10 +110,10 @@ export class GameRenderer {
     this.webgl.shadowMap.enabled = true;
     this.webgl.shadowMap.type = PCFShadowMap;
 
-    const detail = createDetailTexture();
-    this.landscape = new Landscape(terrain, models, detail);
+    this.detail = createDetailTexture();
     this.sky = new Sky(this.scene, this.webgl, weakDevice ? 1024 : 2048);
-    this.sea = new Sea(terrain, this.sky.sunDirection, this.sky.horizon, detail);
+    this.terrain = terrain;
+    this.scenery = this.sceneryOf(terrain);
     this.tracers = new InstancedMesh(
       new BoxGeometry(1, 1, 1),
       new MeshBasicMaterial({ blending: AdditiveBlending, transparent: true, depthWrite: false, fog: false }),
@@ -119,8 +128,7 @@ export class GameRenderer {
     this.effects.object.renderOrder = 6;
     this.scene.add(
       this.sky.group,
-      this.sea.mesh,
-      this.landscape.group,
+      this.place,
       this.battle,
       this.tracers,
       this.bombs,
@@ -137,10 +145,20 @@ export class GameRenderer {
   }
 
   /** Prepares the stage for a new mission. */
-  begin(definition: MissionDefinition): void {
+  begin(definition: MissionDefinition, terrain: Terrain): void {
+    this.terrain = terrain;
+    this.scenery = this.sceneryOf(terrain);
+    const { landscape, sea } = this.scenery;
+    this.place.clear();
+    this.place.add(sea.mesh, landscape.group);
+    const { x, z, height } = terrain.map.runway;
+    this.landingZone.position.set(x, height + SERVICE_HEIGHT / 2, z);
+
     const atmosphere = ATMOSPHERES[definition.timeOfDay];
     this.sky.apply(atmosphere);
-    this.sea.apply(atmosphere);
+    sea.apply(atmosphere);
+    landscape.apply(atmosphere);
+    modelGlow.value = atmosphere.lamps;
     this.effects.setFog(this.sky.horizon, FOG_NEAR, FOG_FAR);
     this.effects.setBrightness(atmosphere.brightness);
     this.effects.clear();
@@ -149,6 +167,19 @@ export class GameRenderer {
     this.structures.clear();
     this.wrecks = [];
     this.lastFrame = null;
+    this.applyQuality();
+  }
+
+  private sceneryOf(terrain: Terrain): Scenery {
+    let scenery = this.sceneries.get(terrain);
+    if (!scenery) {
+      scenery = {
+        landscape: new Landscape(terrain, this.models, this.detail),
+        sea: new Sea(terrain, this.sky.sunDirection, this.sky.horizon, this.detail),
+      };
+      this.sceneries.set(terrain, scenery);
+    }
+    return scenery;
   }
 
   render(frame: Frame, events: readonly GameEvent[], camera: PerspectiveCamera, hideOwn: boolean, dt: number): void {
@@ -164,7 +195,7 @@ export class GameRenderer {
     this.landingZone.visible = frame.mission.kind === 'returnToBase' && frame.mission.phase === 'active';
     this.landingZone.material.uniforms.uTime!.value = this.time;
     this.effects.update(dt);
-    this.sea.update(camera.position, dt);
+    this.scenery.sea.update(camera.position, dt);
     const focus = frame.own?.aircraft.position ?? camera.position;
     this.sky.follow(camera.position, new Vector3(focus.x, focus.y, focus.z));
     this.webgl.render(this.scene, camera);
@@ -174,7 +205,7 @@ export class GameRenderer {
   private applyQuality(): void {
     const { shadows, trees } = this.quality.level;
     this.sky.shadows = shadows;
-    this.landscape.showTrees(trees);
+    this.scenery.landscape.showTrees(trees);
     this.resize();
   }
 
@@ -389,7 +420,6 @@ const createLandingZone = (): Mesh<CylinderGeometry, ShaderMaterial> => {
       }`,
   });
   const zone = new Mesh(new CylinderGeometry(SERVICE_RADIUS, SERVICE_RADIUS, SERVICE_HEIGHT, 72, 1, true), material);
-  zone.position.set(RUNWAY.x, RUNWAY.height + SERVICE_HEIGHT / 2, RUNWAY.z);
   zone.renderOrder = 4;
   return zone;
 };

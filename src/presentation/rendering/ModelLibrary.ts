@@ -9,9 +9,10 @@ import {
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AIRCRAFT_SPECS, type AircraftModel } from '../../domain/aircraft/AircraftSpec';
+import { LANDMARK_BOXES, type LandmarkKind } from '../../domain/world/landmarks';
 import type { StructureKind } from '../../domain/world/Structure';
 
-export type ModelName = AircraftModel | StructureKind | 'bomb' | 'pine' | 'broadleaf';
+export type ModelName = AircraftModel | StructureKind | LandmarkKind | 'bomb' | 'pine' | 'broadleaf';
 
 const MODEL_NAMES: readonly ModelName[] = [
   'kestrel',
@@ -28,22 +29,47 @@ const MODEL_NAMES: readonly ModelName[] = [
   'bomb',
   'pine',
   'broadleaf',
+  'hagiaSophia',
+  'blueMosque',
+  'suleymaniye',
+  'smallMosque',
+  'galataTower',
+  'maidensTower',
+  'waterfrontPalace',
+  'bosphorusBridge',
+  'girderBridge',
+  'camlicaTower',
+  'palaceOfCulture',
+  'varsoTower',
+  'warsawSpire',
+  'nationalStadium',
+  'royalCastle',
+  'cableBridge',
 ];
 
 /** Name of the GLB material that takes the pilot's colour. */
 const LIVERY = 'Livery';
+/** Name of the GLB material that shines in the dark. */
+const LAMP = 'Lamp';
 
-/** One material for all models: colour and polish are baked into the vertices, so they batch well. */
+/** 0..1, how brightly lamps shine. */
+export const modelGlow = { value: 0 };
+
+/** One material for all models: colour, polish and lamps are baked into the vertices, so they batch well. */
 export const modelMaterial = new MeshStandardMaterial({ vertexColors: true, metalness: 0 });
 modelMaterial.onBeforeCompile = (shader) => {
+  shader.uniforms.uGlow = modelGlow;
   shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nattribute float aRoughness;\nvarying float vRoughness;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoughness = aRoughness;');
+    .replace('#include <common>', '#include <common>\nattribute vec2 aFinish;\nvarying vec2 vFinish;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFinish = aFinish;');
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nvarying float vRoughness;')
-    .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRoughness;');
+    .replace('#include <common>', '#include <common>\nuniform float uGlow;\nvarying vec2 vFinish;')
+    .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vColor.rgb * (vFinish.y * uGlow * 1.6);')
+    .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vFinish.x;');
 };
 
+/** Landmarks are lit from below at night. */
+const FLOODLIGHT = 0.16;
 const GLASS_ROUGHNESS = 0.08;
 const PAINT_ROUGHNESS = 0.4;
 const BUILDING_ROUGHNESS = 0.85;
@@ -104,7 +130,7 @@ export class ModelLibrary {
     let geometries = this.baked.get(key);
     if (!geometries) {
       geometries = new Map(
-        this.source(name).children.map((node) => [node.name, bakeColours(node, livery ? new Color(livery) : null, name in AIRCRAFT_SPECS)]),
+        this.source(name).children.map((node) => [node.name, bakeColours(node, livery ? new Color(livery) : null, name in AIRCRAFT_SPECS, name in LANDMARK_BOXES ? FLOODLIGHT : 0)]),
       );
       this.baked.set(key, geometries);
     }
@@ -113,7 +139,7 @@ export class ModelLibrary {
 }
 
 /** Merges an object's single-colour pieces into one geometry with vertex colours. */
-const bakeColours = (node: Object3D, livery: Color | null, polished: boolean): BufferGeometry => {
+const bakeColours = (node: Object3D, livery: Color | null, polished: boolean, floodlight: number): BufferGeometry => {
   const pieces: BufferGeometry[] = [];
   node.traverse((child) => {
     if (!(child instanceof Mesh)) return;
@@ -128,7 +154,9 @@ const bakeColours = (node: Object3D, livery: Color | null, polished: boolean): B
     geometry.setAttribute('color', new BufferAttribute(colours, 3));
     const glass = material.roughness < 0.5;
     const roughness = glass ? GLASS_ROUGHNESS : polished ? PAINT_ROUGHNESS : BUILDING_ROUGHNESS;
-    geometry.setAttribute('aRoughness', new BufferAttribute(new Float32Array(colours.length / 3).fill(roughness), 1));
+    const glow = material.name === LAMP ? 1 : floodlight;
+    const finish = Float32Array.from({ length: (colours.length / 3) * 2 }, (_, i) => (i % 2 === 0 ? roughness : glow));
+    geometry.setAttribute('aFinish', new BufferAttribute(finish, 2));
     pieces.push(geometry);
   });
   return mergeGeometries(pieces);

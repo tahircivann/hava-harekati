@@ -1,6 +1,6 @@
 import { GUARD, RAIDERS } from '../shared/Faction';
 import { vec3 } from '../shared/math';
-import { ANCHORAGES, RUNWAY, SITES, type SiteName } from '../world/bayMap';
+import type { SiteName } from '../world/maps/WorldMap';
 import type { StructureKind } from '../world/Structure';
 import type { WorldManager } from '../world/WorldManager';
 import type { MissionDefinition } from './MissionDefinition';
@@ -10,13 +10,16 @@ import type { MissionDefinition } from './MissionDefinition';
  * who knows the mission can build the same map without being sent it.
  */
 export const placeStructures = (definition: MissionDefinition, world: WorldManager): void => {
+  const { runway, sites, anchorages } = world.terrain.map;
   const build = (site: SiteName, kind: StructureKind, group: string, faction: string, yaw = 0): void => {
-    const { x, z } = SITES[site];
+    const place = sites[site];
+    if (!place) return;
+    const { x, z } = place;
     const position = vec3(x, world.terrain.surfaceAt(x, z), z);
     world.addStructure({ id: site, kind, faction, group, position, yaw });
   };
 
-  const facingRunway = RUNWAY.yaw - Math.PI / 2;
+  const facingRunway = runway.yaw - Math.PI / 2;
   build('hangarWest', 'hangar', 'hangars', GUARD, facingRunway);
   build('hangarMid', 'hangar', 'hangars', GUARD, facingRunway);
   build('hangarEast', 'hangar', 'hangars', GUARD, facingRunway);
@@ -34,7 +37,7 @@ export const placeStructures = (definition: MissionDefinition, world: WorldManag
     } else if (group === 'radar') {
       build('radar', 'radar', 'radar', RAIDERS);
     } else {
-      ANCHORAGES.forEach(({ x, z, yaw }, i) => {
+      anchorages.forEach(({ x, z, yaw }, i) => {
         world.addStructure({
           id: `ship-${i + 1}`,
           kind: 'ship',

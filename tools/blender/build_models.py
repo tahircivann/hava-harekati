@@ -13,7 +13,8 @@ Conventions the game relies on:
   * 1 unit = 1 metre, +Y is forward and +Z is up in Blender.
   * Aircraft have their origin at the centre, buildings and ships at the base.
   * Objects called "Prop..." spin around their forward axis, "Dish" around the vertical axis.
-  * The material "Livery" is recoloured per pilot.
+  * The material "Livery" is recoloured per pilot, and "Lamp" shines in the dark.
+  * Landmarks must fit their boxes in src/domain/world/landmarks.ts, because those are what aircraft hit.
 """
 
 import math
@@ -49,6 +50,22 @@ PALETTE = {
     "Leaf": "#5f8c4a",
     "LeafDark": "#47733f",
     "Signal": "#d8482f",
+    "Lamp": "#ffe2a8",
+    "Rose": "#b98f78",
+    "Limestone": "#d3c7ae",
+    "Lead": "#76858c",
+    "Marble": "#ece6d8",
+    "Masonry": "#a3947f",
+    "Rock": "#7a7266",
+    "Steel": "#aab2b6",
+    "Sandstone": "#c0aa85",
+    "SandstoneDark": "#97835f",
+    "Curtain": "#4d7489",
+    "CurtainPale": "#8fb0bd",
+    "Brick": "#b0604a",
+    "Tiles": "#9c4a36",
+    "Scarlet": "#c8322f",
+    "Asphalt": "#4a4b4d",
 }
 
 
@@ -197,6 +214,40 @@ class Part:
                 self._face((a[i], a[j], b[j], b[i]), colour)
         self._face(list(reversed(rings[0])), cap)
         self._face(rings[-1], cap)
+
+    def revolve(self, centre, profile, colour, sides=20):
+        """Round solid around the vertical axis through points (radius, height), closed at both ends."""
+        cx, cy, cz = centre
+        rings = [
+            [
+                self.bm.verts.new((cx + math.cos(2 * math.pi * i / sides) * r, cy + math.sin(2 * math.pi * i / sides) * r, cz + z))
+                for i in range(sides)
+            ]
+            for r, z in ((max(r, 0.05), z) for r, z in profile)
+        ]
+        for a, b in zip(rings, rings[1:]):
+            for i in range(sides):
+                j = (i + 1) % sides
+                self._face((a[i], a[j], b[j], b[i]), colour)
+        self._face(list(reversed(rings[0])), colour)
+        self._face(rings[-1], colour)
+
+    def dome(self, centre, radius, height, colour="Lead", sides=20):
+        steps = 5
+        arc = [math.pi / 2 * i / steps for i in range(steps + 1)]
+        self.revolve(centre, [(math.cos(a) * radius, math.sin(a) * height) for a in arc], colour, sides)
+        x, y, z = centre
+        self.cylinder((x, y, z + height - 0.2), (x, y, z + height + radius * 0.22), radius * 0.03, 0.02, "Livery", 5)
+
+    def minaret(self, x, y, height, colour="Limestone", r=1.7):
+        shaft = height * 0.76
+        self.box((x, y, height * 0.09), (r * 2.7, r * 2.7, height * 0.18), colour)
+        self.cylinder((x, y, height * 0.18), (x, y, shaft), r, r * 0.8, colour, 10)
+        for z in (height * 0.46, height * 0.62, shaft):
+            self.cylinder((x, y, z - 1.2), (x, y, z), r * 0.9, r * 1.6, "Marble", 10)
+            self.cylinder((x, y, z), (x, y, z + 0.5), r * 1.6, r * 1.6, "Lamp", 10)
+        self.cylinder((x, y, shaft), (x, y, height * 0.83), r * 0.75, r * 0.7, colour, 10)
+        self.cylinder((x, y, height * 0.83), (x, y, height), r * 0.95, 0.05, "Lead", 10)
 
     def finish(self):
         bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces)
@@ -550,6 +601,375 @@ def broadleaf():
     p.finish()
 
 
+def windows(p, x, y, z, width, height, columns, side, colour="Glass", share=0.45):
+    """A row of tall windows on a wall that looks along the axis `side`: +x, -x, +y or -y."""
+    step = width / columns
+    for i in range(columns):
+        o = (i - (columns - 1) / 2) * step
+        across = side in ("+y", "-y")
+        centre = (x + o, y, z) if across else (x, y + o, z)
+        size = (step * share, 0.5, height) if across else (0.5, step * share, height)
+        p.box(centre, size, colour)
+
+
+def around(p, half_x, half_y, z, height, columns, colour="Glass", share=0.45):
+    windows(p, 0, half_y, z, half_x * 2, height, columns, "+y", colour, share)
+    windows(p, 0, -half_y, z, half_x * 2, height, columns, "-y", colour, share)
+    windows(p, half_x, 0, z, half_y * 2, height, columns, "+x", colour, share)
+    windows(p, -half_x, 0, z, half_y * 2, height, columns, "-x", colour, share)
+
+
+def imperial_mosque(p, stone, trim, heights):
+    """Square hall, half domes on all sides, a ring of small domes and four minarets."""
+    p.box((0, 0, 7), (62, 62, 30), stone)
+    around(p, 31, 31, 7, 4.5, 9)
+    around(p, 31, 31, 14.5, 4.5, 9)
+    p.box((0, 0, 21.6), (63.4, 63.4, 1), trim)
+    p.box((0, 0, 28), (43, 43, 12), stone)
+    around(p, 21.5, 21.5, 28.5, 4, 7)
+    p.box((0, 0, 34.2), (44, 44, 0.8), trim)
+    for x, y in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        p.dome((x * 17.5, y * 17.5, 22), 13.5, 12.5)
+    for x in (-1, 1):
+        for y in (-1, 1):
+            p.dome((x * 25, y * 25, 22), 5.2, 5.4, sides=12)
+            p.cylinder((x * 18, y * 18, 22), (x * 18, y * 18, 38), 2.6, 2.2, stone, 8)
+            p.dome((x * 18, y * 18, 38), 2.5, 3, sides=8)
+    p.cylinder((0, 0, 34), (0, 0, 39), 14.4, 14, stone, 24)
+    for i in range(16):
+        a = 2 * math.pi * i / 16
+        p.box((math.cos(a) * 14.1, math.sin(a) * 14.1, 36.6), (0.6, 1.8, 2.8), "Lamp", Matrix.Rotation(a, 3, "Z"))
+    p.dome((0, 0, 39), 14, 12, sides=28)
+    for (x, y), h in zip(((-34, -34), (34, -34), (-34, 34), (34, 34)), heights):
+        p.minaret(x, y, h, "Limestone")
+
+
+def hagia_sophia():
+    p = Part("Body")
+    imperial_mosque(p, "Rose", "Masonry", (72, 72, 68, 68))
+    for x in (-1, 1):
+        for y in (-13, 13):
+            p.box((x * 27, y, 16), (12, 8, 34), "Rose", taper=0.8)
+    p.finish()
+
+
+def blue_mosque():
+    p = Part("Body")
+    imperial_mosque(p, "Limestone", "Lead", (72, 72, 72, 72))
+    # Courtyard with its arcades, towards the south.
+    for x in (-28, 28):
+        p.box((x, -62, 2), (6, 56, 16), "Limestone")
+    p.box((0, -87, 2), (62, 6, 16), "Limestone")
+    p.box((0, -62, -1), (52, 52, 8), "Marble")
+    for i in range(7):
+        for x in (-28, 28):
+            p.dome((x, -39 - i * 7.6, 10), 3, 2.6, sides=10)
+        p.dome((-23 + i * 7.6, -87, 10), 3, 2.6, sides=10)
+    p.minaret(-34, -90, 64)
+    p.minaret(34, -90, 64)
+    p.finish()
+
+
+def suleymaniye():
+    p = Part("Body")
+    imperial_mosque(p, "Limestone", "Masonry", (58, 58, 74, 74))
+    p.finish()
+
+
+def small_mosque():
+    p = Part("Body")
+    p.box((0, 0, 3.5), (22, 22, 19), "Limestone")
+    around(p, 11, 11, 6.5, 5, 4)
+    p.box((0, 0, 13), (23, 23, 0.8), "Marble")
+    p.cylinder((0, 0, 13), (0, 0, 15.5), 9, 8.8, "Limestone", 16)
+    for i in range(10):
+        a = 2 * math.pi * i / 10
+        p.box((math.cos(a) * 8.7, math.sin(a) * 8.7, 14.4), (0.5, 1.4, 1.4), "Lamp", Matrix.Rotation(a, 3, "Z"))
+    p.dome((0, 0, 15.5), 8.8, 7.4, sides=20)
+    p.minaret(-13, -9, 38, r=1.1)
+    p.minaret(13, -9, 38, r=1.1)
+    p.finish()
+
+
+def galata_tower():
+    p = Part("Body")
+    p.cylinder((0, 0, -6), (0, 0, 4), 9.6, 8.8, "Masonry", 20)
+    p.cylinder((0, 0, 4), (0, 0, 38), 8.2, 7.9, "Masonry", 20)
+    for z, h in ((13, 2.2), (21, 2.2), (29, 2.2), (35.5, 3)):
+        for i in range(8):
+            a = 2 * math.pi * (i + z) / 8
+            p.box((math.cos(a) * 8, math.sin(a) * 8, z), (0.7, 1.3, h), "Glass", Matrix.Rotation(a, 3, "Z"))
+    p.cylinder((0, 0, 38), (0, 0, 39.5), 8.6, 9.4, "Limestone", 20)
+    p.cylinder((0, 0, 39.5), (0, 0, 45), 7.4, 7.4, "Masonry", 20)
+    for i in range(14):
+        a = 2 * math.pi * i / 14
+        p.box((math.cos(a) * 7.3, math.sin(a) * 7.3, 42), (0.8, 1.7, 3.6), "Lamp", Matrix.Rotation(a, 3, "Z"))
+    p.cylinder((0, 0, 45), (0, 0, 46.2), 8.6, 8.4, "Limestone", 20)
+    p.cylinder((0, 0, 46.2), (0, 0, 60), 7.8, 0.4, "Lead", 20)
+    p.cylinder((0, 0, 59.5), (0, 0, 64), 0.25, 0.05, "Livery", 6)
+    p.finish()
+
+
+def maidens_tower():
+    p = Part("Body")
+    p.cylinder((0, 0, -14), (0, 0, 1.6), 30, 21, "Rock", 13)
+    p.box((0, 0, 2), (38, 30, 2.4), "Limestone")
+    p.box((-8, 0, 6), (18, 18, 7), "Marble")
+    windows(p, -8, -9, 6, 18, 3, 4, "-y", "Lamp")
+    windows(p, -8, 9, 6, 18, 3, 4, "+y", "Lamp")
+    p.box((-8, 0, 10.4), (20, 20, 2.4), "Tiles", taper=0.55)
+    p.box((6, 0, 10.5), (9, 9, 16), "Marble")
+    p.box((6, 0, 18.8), (11, 11, 0.8), "Limestone")
+    p.cylinder((6, 0, 19), (6, 0, 23.4), 3.6, 3.6, "Lamp", 8)
+    p.cylinder((6, 0, 23.4), (6, 0, 24.2), 4.4, 4.4, "Limestone", 12)
+    p.dome((6, 0, 24.2), 3.8, 3.6, sides=12)
+    p.cylinder((6, 0, 27), (6, 0, 34), 0.2, 0.1, "Dark", 5)
+    p.finish()
+
+
+def waterfront_palace():
+    p = Part("Body")
+    p.box((0, 0, 5), (220, 30, 22), "Marble")
+    for z in (5, 11.8):
+        windows(p, 0, -15, z, 214, 4.2, 38, "-y")
+        windows(p, 0, 15, z, 214, 4.2, 38, "+y")
+    p.box((0, 0, 16.4), (222, 32, 1), "Limestone")
+    p.box((0, 0, 18), (214, 25, 2.4), "Lead", taper=0.9)
+    p.box((0, 0, 10), (50, 44, 32), "Marble")
+    windows(p, 0, -22, 8, 46, 6.5, 9, "-y", "Lamp")
+    windows(p, 0, -22, 18.6, 46, 5, 9, "-y", "Lamp")
+    windows(p, 0, 22, 8, 46, 6.5, 9, "+y")
+    p.box((0, 0, 26.4), (52, 46, 0.9), "Limestone")
+    p.box((0, 0, 28.6), (44, 38, 4), "Lead", taper=0.6)
+    for x in (-72, 72, -104, 104):
+        p.box((x, 0, 9), (13, 34, 18), "Marble")
+        p.box((x, 0, 19.2), (12, 30, 3), "Lead", taper=0.6)
+    # Clock tower next to the garden.
+    p.box((128, 0, 9), (7, 7, 30), "Marble", taper=0.8)
+    p.box((128, 0, 26), (4.6, 4.6, 5), "Lamp")
+    p.cylinder((128, 0, 28), (128, 0, 33), 3, 0.1, "Lead", 8)
+    p.finish()
+
+
+def bosphorus_bridge():
+    p = Part("Body")
+    span, end, deck = 537, 780, 64
+    p.box((0, 0, deck), (end * 2, 28, 3.4), "Steel")
+    p.box((0, 0, deck + 1.8), (end * 2, 25, 0.5), "Asphalt")
+    for x in (-span, span):
+        for y in (-14, 14):
+            p.box((x, y, 75), (7, 5.6, 180), "Steel", taper=0.72)
+            p.box((x, y, -4), (18, 12, 14), "Concrete")
+        for z in (54, 107, 159):
+            p.box((x, 0, z), (5, 28, 6), "Steel")
+    for x in (610, 690, 770):
+        for s in (-1, 1):
+            for y in (-8, 8):
+                p.box((s * x, y, 26), (4, 4, 74), "Concrete")
+    height = lambda x: 70 + 92 * (x / span) ** 2 if abs(x) <= span else 162 - (abs(x) - span) / (end - span) * 96
+    points = [i * span / 14 for i in range(-14, 15)]
+    points = [-end, *points, end]
+    for y in (-14, 14):
+        for a, b in zip(points, points[1:]):
+            p.cylinder((a, y, height(a)), (b, y, height(b)), 0.75, 0.75, "Steel", 5)
+        for i in range(-14, 15):
+            x = i * span / 14
+            if abs(i) < 14:
+                p.cylinder((x, y, deck), (x, y, height(x)), 0.22, 0.22, "Steel", 4)
+        for i in range(-28, 29):
+            x = i * span / 28
+            p.box((x, y * 1.02, height(x) + 0.9), (1.5, 1.2, 1.2), "Lamp")
+        for i in range(-38, 39):
+            p.box((i * 20, y * 0.98, deck + 3), (0.8, 0.8, 1.8), "Lamp")
+    p.finish()
+
+
+def girder_bridge():
+    p = Part("Body")
+    p.box((0, 0, 13), (600, 19, 2.6), "Concrete")
+    p.box((0, 0, 14.5), (600, 16, 0.5), "Asphalt")
+    for y in (-9.2, 9.2):
+        p.box((0, y, 15.2), (600, 0.5, 1.6), "Steel")
+        for i in range(-14, 15):
+            p.cylinder((i * 21, y, 15), (i * 21, y, 20), 0.18, 0.14, "Metal", 4)
+            p.box((i * 21, y * 0.95, 20.2), (1.1, 1.1, 0.7), "Lamp")
+    for i in range(-3, 4):
+        p.box((i * 80, 0, -1), (5, 16, 27), "Masonry", taper=0.8)
+        for s in (-1, 1):
+            p.cylinder((i * 80, 0, 5), (i * 80 + s * 26, 0, 12), 1.6, 1.2, "Steel", 6)
+    p.finish()
+
+
+def cable_bridge():
+    p = Part("Body")
+    p.box((0, 0, 13), (530, 25, 2.6), "Steel")
+    p.box((0, 0, 14.5), (530, 22, 0.5), "Asphalt")
+    top = Vector((-70, 0, 88))
+    for y in (-1, 1):
+        p.cylinder((-70, y * 15, -14), (-70, y * 14, 14), 3.4, 2.8, "Marble", 10)
+        p.cylinder((-70, y * 14, 14), (-70, y * 3.2, 62), 2.8, 2.1, "Marble", 10)
+        for i in range(1, 13):
+            for s in (-1, 1):
+                x = -70 + s * i * 14.5
+                p.cylinder((x, y * 11.6, 14), (-70, y * 1.4, 56 + i * 2.4), 0.26, 0.26, "Steel", 4)
+        for i in range(-12, 13):
+            p.box((i * 21, y * 12, 16), (0.9, 0.9, 1.6), "Lamp")
+    p.box((-70, 0, 74), (5, 6.5, 28), "Marble", taper=0.7)
+    p.box(top, (2, 2, 2), "Lamp")
+    for x in (-190, 60, 150, 220):
+        p.box((x, 0, -1), (4.4, 17, 27), "Concrete", taper=0.85)
+    p.finish()
+
+
+def camlica_tower():
+    p = Part("Body")
+    p.revolve((0, 0, -6), ((16, 0), (11, 14), (8.2, 40), (7, 78), (7.2, 106), (9.5, 118)), "Marble", 24)
+    p.revolve((0, 0, 112), ((9.5, 0), (13.2, 10), (13.6, 22), (12, 38), (8.5, 50), (5, 56)), "Curtain", 24)
+    for z, r in ((118, 12.6), (126, 13.9), (134, 14.2), (142, 13.6), (150, 12.6), (157, 10.6)):
+        p.cylinder((0, 0, z), (0, 0, z + 1.5), r, r, "Marble", 24)
+        p.cylinder((0, 0, z + 1.5), (0, 0, z + 2.2), r * 0.99, r * 0.99, "Lamp", 24)
+    p.cylinder((0, 0, 167), (0, 0, 190), 3.4, 2.2, "Marble", 10)
+    p.cylinder((0, 0, 190), (0, 0, 218), 1.6, 0.4, "Scarlet", 8)
+    p.box((0, 0, 218), (1.4, 1.4, 1.4), "Lamp")
+    p.finish()
+
+
+def palace_of_culture():
+    p = Part("Body")
+    stone, dark = "Sandstone", "SandstoneDark"
+
+    def tier(half, low, high, columns, crown=True, colour="Glass"):
+        p.box((0, 0, (low + high) / 2), (half * 2, half * 2, high - low), stone)
+        around(p, half, half, (low + high) / 2, (high - low) * 0.86, columns, colour, 0.4)
+        p.box((0, 0, high), (half * 2 + 1.4, half * 2 + 1.4, 1.6), dark)
+        if crown:
+            for x in (-1, 1):
+                for y in (-1, 1):
+                    p.box((x * half * 0.93, y * half * 0.93, high + 3), (3, 3, 7), stone, taper=0.4)
+
+    # Four wings around the base, lower than the main block.
+    p.box((0, 0, 7), (120, 74, 26), stone)
+    p.box((0, 0, 7), (74, 120, 26), stone)
+    for side, x, y in (("+x", 60, 0), ("-x", -60, 0), ("+y", 0, 60), ("-y", 0, -60)):
+        windows(p, x, y, 10, 70, 15, 12, side, "Glass", 0.42)
+    p.box((0, 0, 20.4), (121.4, 75, 1), dark)
+    p.box((0, 0, 20.4), (75, 121.4, 1), dark)
+    for x in (-1, 1):
+        for y in (-1, 1):
+            p.box((x * 48, y * 48, 6), (22, 22, 24), stone)
+            p.dome((x * 48, y * 48, 18), 8, 6, "Lead", 14)
+    tier(33, 20, 52, 9)
+    tier(21, 52, 140, 9)
+    for z in (74, 96, 118):
+        p.box((0, 0, z), (42.8, 42.8, 0.9), dark)
+    tier(14, 140, 160, 5)
+    for side, x, y in (("x", 14.4, 0), ("x", -14.4, 0), ("y", 0, 14.4), ("y", 0, -14.4)):
+        ends = ((x - 0.4, y, 166), (x + 0.4, y, 166)) if side == "x" else ((x, y - 0.4, 166), (x, y + 0.4, 166))
+        p.cylinder(*ends, 5.4, 5.4, "Lamp", 20)
+    p.box((0, 0, 166), (28, 28, 13), stone)
+    p.box((0, 0, 172.8), (29.4, 29.4, 1.4), dark)
+    p.box((0, 0, 178), (16, 16, 11), stone, taper=0.7)
+    p.cylinder((0, 0, 183), (0, 0, 196), 4.6, 2.6, "Lead", 8)
+    p.cylinder((0, 0, 196), (0, 0, 237), 1.6, 0.15, "Metal", 6)
+    p.box((0, 0, 237), (1.2, 1.2, 1.2), "Lamp")
+    p.finish()
+
+
+def glass_block(p, centre, size, bands, colour="Curtain"):
+    x, y, z = centre
+    w, d, h = size
+    p.box(centre, size, colour)
+    for i in range(bands):
+        level = z - h / 2 + (i + 0.5) * h / bands
+        p.box((x, y, level), (w + 0.4, d + 0.4, h / bands * 0.22), "CurtainPale")
+    for i in range(bands):
+        level = z - h / 2 + (i + 0.5) * h / bands
+        for k, (ox, oy, sx, sy) in enumerate(((0, d / 2, w, 0), (0, -d / 2, w, 0), (w / 2, 0, 0, d), (-w / 2, 0, 0, d))):
+            # Offices with the light on, scattered over the facade.
+            shift = ((i * 37 + k * 53) % 100) / 100 - 0.5
+            if (i * 7 + k * 5) % 3 == 0:
+                continue
+            p.box(
+                (x + ox + shift * sx * 0.6, y + oy + shift * sy * 0.6, level + h / bands * 0.3),
+                (sx * 0.3 or 0.5, sy * 0.3 or 0.5, h / bands * 0.22),
+                "Lamp",
+            )
+
+
+def varso_tower():
+    p = Part("Body")
+    glass_block(p, (0, 0, 72), (46, 40, 156), 26)
+    glass_block(p, (5, 0, 182), (36, 34, 68), 11)
+    p.box((5, 0, 217), (30, 28, 4), "Steel")
+    p.cylinder((14, 0, 214), (14, 0, 310), 1.7, 0.4, "Steel", 8)
+    p.box((14, 0, 310), (2, 2, 2), "Lamp")
+    p.finish()
+
+
+def warsaw_spire():
+    p = Part("Body")
+    glass_block(p, (0, 0, 87), (36, 34, 186), 30)
+    for x in (-1, 1):
+        p.panel(
+            ((x * 20, 17, -4), (x * 20, -17, -4), 5, (1, 0, 0)),
+            ((x * 20, 10, 218), (x * 20, -10, 212), 3, (1, 0, 0)),
+            "CurtainPale",
+        )
+    p.box((0, 0, 181), (30, 28, 3), "Steel")
+    p.finish()
+
+
+def national_stadium():
+    p = Part("Body")
+    n = 40
+    rx, ry = 123, 143
+    ring = lambda k, z: [((math.cos(2 * math.pi * i / n)) * rx * k, (math.sin(2 * math.pi * i / n)) * ry * k, z) for i in range(n)]
+    # Facade of red and white panels, seats inside, white roof.
+    rows = [(ring(0.93, -6), None), (ring(0.95, 8), "Concrete"), (ring(1.0, 34), None), (ring(0.96, 38), "Marble"), (ring(0.52, 34), "Marble")]
+    verts = [[p.bm.verts.new(v) for v in points] for points, _ in rows]
+    for (a, b), colour in zip(zip(verts, verts[1:]), ("Concrete", None, "Marble", "Marble")):
+        for i in range(n):
+            j = (i + 1) % n
+            c = colour or ("Marble" if i % 5 == 2 else "Scarlet")
+            p._face((a[i], a[j], b[j], b[i]), c)
+    p._face(verts[-1], "CurtainPale")
+    p._face(list(reversed(verts[0])), "Concrete")
+    for i in range(0, n, 2):
+        a = 2 * math.pi * i / n
+        x, y = math.cos(a), math.sin(a)
+        p.cylinder((x * rx * 0.97, y * ry * 0.97, 30), (x * rx * 1.03, y * ry * 1.03, 52), 1.0, 0.7, "Marble", 6)
+        p.cylinder((x * rx * 1.03, y * ry * 1.03, 52), (0, 0, 68), 0.22, 0.22, "Steel", 4)
+        p.box((x * rx * 1.03, y * ry * 1.03, 52.6), (1.6, 1.6, 1.6), "Lamp")
+    p.cylinder((0, 0, 34), (0, 0, 80), 0.9, 0.2, "Marble", 8)
+    p.cylinder((0, 0, 40), (0, 0, 44), 0.8, 3.6, "Steel", 8)
+    p.finish()
+
+
+def royal_castle():
+    p = Part("Body")
+    for x, y, w, d in ((0, -33, 96, 14), (0, 33, 96, 14), (-41, 0, 14, 80), (41, 0, 14, 80)):
+        p.box((x, y, 6), (w, d, 24), "Brick")
+        long = (w > d)
+        p.box((x, y, 21), (w + 2, d + 2, 7), "Tiles", taper=0.55 if not long else 0.6)
+    p.box((0, 0, -1), (70, 54, 8), "Limestone")
+    for z in (6, 13):
+        windows(p, 0, -40, z, 92, 3.6, 15, "-y", "Lamp" if z > 6 else "Glass", 0.32)
+        windows(p, 0, 40, z, 92, 3.6, 15, "+y", "Glass", 0.32)
+        windows(p, 48, 0, z, 76, 3.6, 12, "+x", "Glass", 0.32)
+        windows(p, -48, 0, z, 76, 3.6, 12, "-x", "Glass", 0.32)
+    for x in (-44, 44):
+        for y in (-36, 36):
+            p.box((x, y, 11), (12, 12, 34), "Brick")
+            p.box((x, y, 31), (13, 13, 6), "Lead", taper=0.3)
+    # Clock tower above the gate.
+    p.box((0, -36, 17), (11, 11, 46), "Brick")
+    for y in (-41.7, -30.3):
+        p.cylinder((0, y - 0.3, 34), (0, y + 0.3, 34), 3, 3, "Lamp", 16)
+    p.box((0, -36, 40.6), (12.6, 12.6, 1.2), "Limestone")
+    p.revolve((0, -36, 41), ((5.6, 0), (6, 3), (3, 6), (2.2, 9), (3, 11), (1.6, 14), (0.4, 21)), "Lead", 10)
+    p.finish()
+
+
 MODELS = {
     "swift": swift,
     "heron": heron,
@@ -565,6 +985,22 @@ MODELS = {
     "ship": ship,
     "pine": pine,
     "broadleaf": broadleaf,
+    "hagiaSophia": hagia_sophia,
+    "blueMosque": blue_mosque,
+    "suleymaniye": suleymaniye,
+    "smallMosque": small_mosque,
+    "galataTower": galata_tower,
+    "maidensTower": maidens_tower,
+    "waterfrontPalace": waterfront_palace,
+    "bosphorusBridge": bosphorus_bridge,
+    "girderBridge": girder_bridge,
+    "camlicaTower": camlica_tower,
+    "palaceOfCulture": palace_of_culture,
+    "varsoTower": varso_tower,
+    "warsawSpire": warsaw_spire,
+    "nationalStadium": national_stadium,
+    "royalCastle": royal_castle,
+    "cableBridge": cable_bridge,
 }
 
 

@@ -3,7 +3,7 @@ import { GameSimulation, TICK } from '../src/application/GameSimulation';
 import type { Aircraft } from '../src/domain/aircraft/Aircraft';
 import { NEUTRAL_INPUT, type ControlInput } from '../src/domain/flight/ControlInput';
 import type { MissionDefinition } from '../src/domain/mission/MissionDefinition';
-import { CAMPAIGN, DOGFIGHT } from '../src/domain/mission/missions';
+import { ALL_MISSIONS, CAMPAIGN, DOGFIGHT, nextMission } from '../src/domain/mission/missions';
 import { interceptPoint, predictBombImpact } from '../src/domain/shared/ballistics';
 import type { GameEvent } from '../src/domain/shared/events';
 import {
@@ -18,11 +18,12 @@ import {
   type Vec3,
 } from '../src/domain/shared/math';
 import { loadRapier, RapierCollisionWorld } from '../src/infrastructure/physics/RapierCollisionWorld';
-import { terrain } from './helpers';
+import { terrainOf } from './helpers';
 
 beforeAll(loadRapier);
 
 const createSimulation = (definition: MissionDefinition, pilots = 1, seed = 5): GameSimulation => {
+  const terrain = terrainOf(definition.map);
   const simulation = new GameSimulation(definition, terrain, new RapierCollisionWorld(terrain), seed);
   for (let i = 1; i <= pilots; i++) simulation.addPilot({ id: `p${i}`, callsign: `Pilot ${i}`, model: 'kestrel' });
   return simulation;
@@ -45,7 +46,7 @@ const autopilot = (simulation: GameSimulation, id: string): ControlInput => {
   if (!self?.alive) return NEUTRAL_INPUT;
   const { markers, label } = simulation.mission.status();
   const goal = [...markers].sort((a, b) => distance(a, self.position) - distance(b, self.position))[0];
-  const runway = simulation.world.runway;
+  const { runway, terrain } = simulation.world;
   let input: ControlInput;
 
   const structure = [...simulation.world.structures].find((s) => s.standing && s.position === goal);
@@ -75,7 +76,7 @@ const autopilot = (simulation: GameSimulation, id: string): ControlInput => {
   // Terrain ahead: pull up.
   for (const t of [0.8, 1.8, 3]) {
     const ahead = addScaled(self.position, self.velocity, t);
-    if (ahead.y - terrain.surfaceAt(ahead.x, ahead.z) < 45) input = { ...input, steerY: 1 };
+    if (ahead.y - terrain.skylineAt(ahead.x, ahead.z) < 45) input = { ...input, steerY: 1 };
   }
   return input;
 };
@@ -95,8 +96,16 @@ const run = (
   return events;
 };
 
-describe('campaign', () => {
-  it.each(CAMPAIGN.map((mission) => [mission.title, mission] as const))(
+const COOP = ALL_MISSIONS.filter((mission) => mission.mode === 'coop');
+
+describe('missions', () => {
+  it('follow each other on the same map', () => {
+    expect(nextMission(CAMPAIGN[0]!)).toBe(CAMPAIGN[1]);
+    expect(nextMission(CAMPAIGN.at(-1)!)).toBeUndefined();
+    expect(nextMission(DOGFIGHT)).toBeUndefined();
+  });
+
+  it.each(COOP.map((mission) => [mission.title, mission] as const))(
     '%s can be won from take-off to return to base',
     (_title, definition) => {
       const simulation = createSimulation(definition);
@@ -183,7 +192,7 @@ describe('EnemyAI', () => {
   }, 30_000);
 
   it('does not fly into the ground on its own', () => {
-    for (const definition of CAMPAIGN) {
+    for (const definition of COOP) {
       const simulation = createSimulation(definition, 1, 11);
       const events = run(simulation, 150, () => ({ ...NEUTRAL_INPUT, steerX: -0.5 }));
       const crashes = events.filter((e) => e.type === 'aircraftDestroyed' && e.id !== 'p1' && e.by === null);

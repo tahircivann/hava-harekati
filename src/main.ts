@@ -4,7 +4,6 @@ import '@fontsource/saira-semi-condensed/latin-ext-400.css';
 import '@fontsource/saira-semi-condensed/latin-600.css';
 import '@fontsource/saira-semi-condensed/latin-ext-600.css';
 import './style.css';
-import { Terrain } from './domain/world/Terrain';
 import { peerMatchmaking } from './infrastructure/network/peerNetwork';
 import { loadRapier, RapierCollisionWorld } from './infrastructure/physics/RapierCollisionWorld';
 import { App } from './presentation/App';
@@ -23,8 +22,7 @@ const start = async (): Promise<void> => {
     loadRapier(),
     document.fonts.load('600 13px "Saira Semi Condensed"'),
   ]);
-  const terrain = new Terrain();
-  const app = new App(stage, terrain, models, () => new RapierCollisionWorld(terrain), peerMatchmaking, loadSettings());
+  const app = new App(stage, models, (terrain) => new RapierCollisionWorld(terrain), peerMatchmaking, loadSettings());
   app.open(new URLSearchParams(location.search).get('join'));
   startGameLoop(
     (seconds) => app.advance(seconds),

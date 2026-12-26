@@ -1,6 +1,6 @@
 import type { Frame } from '../../application/Frame';
 import type { Vec3 } from '../../domain/shared/math';
-import { RUNWAY } from '../../domain/world/bayMap';
+import type { Runway } from '../../domain/world/maps/WorldMap';
 import { h } from '../dom';
 import { liveryOf } from '../liveries';
 
@@ -12,7 +12,7 @@ export class Radar {
   readonly canvas = h('canvas', { className: 'radar', width: SIZE * 2, height: SIZE * 2 });
   private readonly g = this.canvas.getContext('2d')!;
 
-  draw(frame: Frame): void {
+  draw(frame: Frame, base: Runway): void {
     const { g } = this;
     const own = frame.own?.aircraft;
     g.setTransform(2, 0, 0, 2, SIZE, SIZE);
@@ -45,10 +45,10 @@ export class Radar {
       g.stroke();
     }
 
-    const runway = place({ x: RUNWAY.x, y: 0, z: RUNWAY.z });
+    const runway = place({ x: base.x, y: 0, z: base.z });
     g.save();
     g.translate(runway.x, runway.y);
-    g.rotate(yaw - RUNWAY.yaw);
+    g.rotate(yaw - base.yaw);
     g.fillStyle = '#f6eeda';
     g.fillRect(-2, -7, 4, 14);
     g.restore();

@@ -23,7 +23,7 @@ export class CameraController {
   private chasing = false;
   private spectatedId: string | null = null;
 
-  constructor(private readonly terrain: Terrain) {
+  constructor(private terrain: Terrain) {
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -38,7 +38,8 @@ export class CameraController {
   }
 
   /** Jump to the aircraft on the next frame instead of flying there. */
-  reset(): void {
+  reset(terrain: Terrain): void {
+    this.terrain = terrain;
     this.settled = false;
     this.shake = 0;
     this.spectatedId = null;

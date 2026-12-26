@@ -3,7 +3,9 @@ import { cleanCallsign } from '../../application/protocol';
 import { AIRCRAFT_SPECS, PLAYER_MODELS, type PlayerModel } from '../../domain/aircraft/AircraftSpec';
 import type { MissionDefinition } from '../../domain/mission/MissionDefinition';
 import type { MissionStatus } from '../../domain/mission/MissionManager';
-import { CAMPAIGN, campaignIndex, DOGFIGHT } from '../../domain/mission/missions';
+import { CAMPAIGN, missionsOn, nextMission } from '../../domain/mission/missions';
+import { WORLD_MAPS } from '../../domain/world/maps';
+import { MAP_IDS } from '../../domain/world/maps/WorldMap';
 import { h, setText } from '../dom';
 import { liveryOf } from '../liveries';
 import type { Quality, Settings } from '../settings';
@@ -20,6 +22,7 @@ export interface MenuActions {
   leave(): void;
   aircraftChanged(): void;
   skyChanged(): void;
+  mapChanged(): void;
   settingsChanged(): void;
 }
 
@@ -99,23 +102,27 @@ export class Menu {
     this.show(
       h('h1', {}, 'Hava', h('br'), 'Harekatı'),
       this.nameField(),
-      button('Fly the campaign', () => this.showCampaign(), 'primary'),
+      button('Fly solo', () => this.showMissions(), 'primary'),
       button('Fly with friends', () => this.showFriends()),
       button('Controls and settings', () => this.showSettings(() => this.showTitle())),
     );
   }
 
-  showCampaign(): void {
-    const unlocked = Math.min(this.settings.progress, CAMPAIGN.length - 1);
-    let chosen = CAMPAIGN[unlocked]!;
+  showMissions(): void {
+    const { map, progress } = this.settings;
+    const missions = missionsOn(map, false);
+    // The campaign over the bay opens up mission by mission, the cities are open to everybody.
+    const unlocked = map === 'bay' ? Math.min(progress, missions.length - 1) : missions.length - 1;
+    const done = map === 'bay' ? progress : 0;
+    let chosen = missions[map === 'bay' ? unlocked : 0]!;
     const briefing = h('p', { className: 'briefing' }, chosen.briefing);
-    const list = missionList(CAMPAIGN, chosen, (index) => index <= unlocked, (index) => index < this.settings.progress, (mission) => {
-      chosen = mission;
-      briefing.textContent = mission.briefing;
-    });
     this.show(
-      h('h2', {}, 'Campaign'),
-      list,
+      h('h2', {}, 'Choose a mission'),
+      this.mapPicker(() => this.showMissions()),
+      missionList(missions, chosen, (index) => index <= unlocked, (index) => index < done, (mission) => {
+        chosen = mission;
+        briefing.textContent = mission.briefing;
+      }),
       briefing,
       this.aircraftPicker(),
       button('Take off', () => this.actions.flySolo(chosen), 'primary'),
@@ -189,8 +196,9 @@ export class Menu {
       );
       return;
     }
+    const choices = missionsOn(this.settings.map, true);
+    if (!choices.includes(this.lobbyChoice)) this.lobbyChoice = choices[0]!;
     const briefing = h('p', { className: 'briefing' }, this.lobbyChoice.briefing);
-    const choices = [...CAMPAIGN, DOGFIGHT];
     const copy = button('Copy invite link', () => {
       void navigator.clipboard.writeText(lobby.inviteLink).then(
         () => (copy.textContent = 'Link copied'),
@@ -203,6 +211,7 @@ export class Menu {
       copy,
       roster,
       this.aircraftPicker(),
+      this.mapPicker(() => this.showLobby(lobby)),
       missionList(choices, this.lobbyChoice, () => true, () => false, (mission) => {
         this.lobbyChoice = mission;
         briefing.textContent = mission.briefing;
@@ -229,8 +238,7 @@ export class Menu {
 
   showDebrief(context: FlightContext, status: MissionStatus): void {
     const won = status.phase === 'completed';
-    const index = campaignIndex(context.mission);
-    const next = CAMPAIGN[index + 1];
+    const next = nextMission(context.mission);
     const ranked = [...status.pilots].sort((a, b) => b.kills + b.structures - (a.kills + a.structures));
     const winner = ranked[0];
     const versus = context.mission.mode === 'versus';
@@ -274,7 +282,7 @@ export class Menu {
     const canGoOn = won && next !== undefined && context.mission.mode === 'coop';
     return [
       canGoOn ? button(`Next: ${next.title}`, () => goOn(next), 'primary') : null,
-      won && !next && context.mission.mode === 'coop' ? h('p', {}, 'The bay is safe. That was the last mission of the campaign.') : null,
+      won && !next && context.mission.mode === 'coop' ? h('p', {}, 'The sky is clear. That was the last mission on this map, so try another one.') : null,
       button('Fly again', () => goOn(context.mission), canGoOn ? '' : 'primary'),
       context.role === 'host'
         ? button('Back to the lobby', () => this.actions.returnToLobby())
@@ -381,28 +389,22 @@ export class Menu {
 
   private skyPicker(): HTMLElement {
     const { settings } = this;
-    return h(
-      'fieldset',
-      { className: 'sky' },
-      h('legend', {}, 'Time of day'),
-      ...SKIES.map(([sky, label]) =>
-        h(
-          'label',
-          {},
-          h('input', {
-            id: `sky-${sky}`,
-            type: 'radio',
-            name: 'sky',
-            checked: sky === settings.sky,
-            onchange: () => {
-              settings.sky = sky;
-              this.actions.skyChanged();
-            },
-          }),
-          label,
-        ),
-      ),
-    );
+    return chips('sky', 'Time of day', SKIES, settings.sky, (sky) => {
+      settings.sky = sky;
+      this.actions.skyChanged();
+    });
+  }
+
+  /** Other maps have other missions, so `refresh` has to show the screen again. */
+  private mapPicker(refresh: () => void): HTMLElement {
+    const { settings } = this;
+    const maps = MAP_IDS.map((id) => [id, WORLD_MAPS[id].name] as const);
+    return chips('map', 'Map', maps, settings.map, (map) => {
+      settings.map = map;
+      this.actions.mapChanged();
+      refresh();
+      this.root.querySelector<HTMLElement>(`#map-${map}`)?.focus();
+    });
   }
 
   private nameField(): HTMLElement {
@@ -469,6 +471,28 @@ const missionList = (
         }),
         h('span', {}, mission.title),
         h('small', {}, unlocked(i) ? (done(i) ? 'Completed' : mission.mode === 'versus' ? 'Everyone against everyone' : '') : 'Locked'),
+      ),
+    ),
+  );
+
+/** A few short choices in a row. */
+const chips = <T extends string>(
+  name: string,
+  title: string,
+  options: readonly (readonly [T, string])[],
+  current: T,
+  onChoose: (choice: T) => void,
+): HTMLElement =>
+  h(
+    'fieldset',
+    { className: 'chips' },
+    h('legend', {}, title),
+    ...options.map(([value, label]) =>
+      h(
+        'label',
+        {},
+        h('input', { id: `${name}-${value}`, type: 'radio', name, checked: value === current, onchange: () => onChoose(value) }),
+        label,
       ),
     ),
   );

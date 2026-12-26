@@ -2,6 +2,7 @@ import type { Frame, OwnFrame } from '../../application/Frame';
 import type { MissionStatus } from '../../domain/mission/MissionManager';
 import type { GameEvent } from '../../domain/shared/events';
 import { clamp } from '../../domain/shared/math';
+import type { Runway, WorldMap } from '../../domain/world/maps/WorldMap';
 import { h, setText } from '../dom';
 import { liveryOf } from '../liveries';
 import { MarkerLayer, type ViewProjection } from './MarkerLayer';
@@ -50,6 +51,7 @@ export class GameHUD {
   readonly root: HTMLElement;
   private readonly markers = new MarkerLayer();
   private readonly radar = new Radar();
+  private base: Runway | null = null;
   private readonly speed = new Dial('speed', 'km/h');
   private readonly ammo = new Dial('ammo', 'rounds');
   private readonly throttle = h('i');
@@ -104,7 +106,8 @@ export class GameHUD {
     );
   }
 
-  begin(): void {
+  begin(map: WorldMap): void {
+    this.base = map.runway;
     this.messages.replaceChildren();
     this.feed.replaceChildren();
     this.hurtLevel = 0;
@@ -154,7 +157,7 @@ export class GameHUD {
     this.hurtLevel = Math.max(0, this.hurtLevel - dt * 1.6);
     this.hurt.style.opacity = this.hurtLevel.toFixed(2);
     this.markers.draw(frame, view, stick, dt);
-    this.radar.draw(frame);
+    if (this.base) this.radar.draw(frame, this.base);
     this.updateMission(frame.mission);
     if (frame.own) this.updateInstruments(frame.own);
     setText(this.alert, this.alertFor(frame));

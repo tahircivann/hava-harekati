@@ -11,7 +11,9 @@ import type { CollisionWorld } from '../domain/combat/CollisionWorld';
 import type { MissionDefinition } from '../domain/mission/MissionDefinition';
 import { campaignIndex, createDemo, DEMO_ID } from '../domain/mission/missions';
 import type { Vec3 } from '../domain/shared/math';
-import type { Terrain } from '../domain/world/Terrain';
+import { WORLD_MAPS } from '../domain/world/maps';
+import type { MapId } from '../domain/world/maps/WorldMap';
+import { Terrain } from '../domain/world/Terrain';
 import { SoundSystem } from './audio/SoundSystem';
 import { CameraController } from './camera/CameraController';
 import { GameHUD } from './hud/GameHUD';
@@ -50,17 +52,19 @@ export class App implements MenuActions {
   private demoAge = 0;
   /** Counts attempts to connect, so an answer that arrives after "Cancel" is ignored. */
   private attempt = 0;
+  /** Building the ground of a map takes a moment, so it is done once, when somebody flies there. */
+  private readonly terrains = new Map<MapId, Terrain>();
 
   constructor(
     stage: HTMLElement,
-    private readonly terrain: Terrain,
     models: ModelLibrary,
-    private readonly createCollision: () => CollisionWorld,
+    private readonly createCollision: (terrain: Terrain) => CollisionWorld,
     private readonly matchmaking: Matchmaking,
     private readonly settings: Settings,
   ) {
     const canvas = document.createElement('canvas');
     canvas.className = 'view';
+    const terrain = this.terrainOf(settings.map);
     this.camera = new CameraController(terrain);
     this.input = new InputController(canvas, settings);
     this.renderer = new GameRenderer(canvas, models, terrain, this.input.usesTouch);
@@ -122,7 +126,7 @@ export class App implements MenuActions {
   flySolo = (mission: MissionDefinition): void => {
     this.company = SOLO;
     this.fly(
-      new HostSession(mission, this.terrain, this.createCollision(), seed(), this.self()),
+      new HostSession(mission, ...this.placeOf(mission), seed(), this.self()),
     );
   };
 
@@ -142,7 +146,7 @@ export class App implements MenuActions {
           network,
           this.self(),
           (definition, host, send) =>
-            new HostSession(definition, this.terrain, this.createCollision(), seed(), host, send),
+            new HostSession(definition, ...this.placeOf(definition), seed(), host, send),
         );
         room.onRosterChanged = () => {
           if (!this.flying) this.showLobby();
@@ -166,7 +170,7 @@ export class App implements MenuActions {
           network,
           this.self(),
           (definition, pilotId, send) =>
-            new GuestSession(definition, this.terrain, this.createCollision(), pilotId, send),
+            new GuestSession(definition, ...this.placeOf(definition), pilotId, send),
         );
         this.company = { role: 'guest', room };
         const lobby = { code, inviteLink: '', isHost: false };
@@ -230,6 +234,11 @@ export class App implements MenuActions {
     this.replaceSession(this.createDemo());
   }
 
+  mapChanged(): void {
+    saveSettings(this.settings);
+    this.replaceSession(this.createDemo());
+  }
+
   settingsChanged(): void {
     this.muted = false;
     this.renderer.chooseQuality(this.settings.quality);
@@ -244,7 +253,7 @@ export class App implements MenuActions {
     this.flying = true;
     this.paused = false;
     this.menu.hide();
-    this.hud.begin();
+    this.hud.begin(WORLD_MAPS[session.definition.map]);
     this.hud.root.hidden = false;
     this.input.engage();
   }
@@ -275,8 +284,21 @@ export class App implements MenuActions {
 
   private present(session: GameSession): void {
     this.demoAge = 0;
-    this.renderer.begin(session.definition);
-    this.camera.reset();
+    const terrain = this.terrainOf(session.definition.map);
+    this.renderer.begin(session.definition, terrain);
+    this.camera.reset(terrain);
+  }
+
+  private terrainOf(map: MapId): Terrain {
+    const terrain = this.terrains.get(map) ?? new Terrain(WORLD_MAPS[map]);
+    this.terrains.set(map, terrain);
+    return terrain;
+  }
+
+  /** Ground and collision world for a new session. */
+  private placeOf({ map }: MissionDefinition): [Terrain, CollisionWorld] {
+    const terrain = this.terrainOf(map);
+    return [terrain, this.createCollision(terrain)];
   }
 
   private context(): FlightContext {
@@ -308,10 +330,10 @@ export class App implements MenuActions {
   }
 
   private createDemo(): GameSession {
-    const { aircraft, sky } = this.settings;
-    const demo = createDemo(aircraft);
+    const { aircraft, sky, map } = this.settings;
+    const demo = createDemo(aircraft, map);
     const timeOfDay = this.company.role === 'host' && sky !== 'mission' ? sky : demo.timeOfDay;
-    return new HostSession({ ...demo, timeOfDay }, this.terrain, this.createCollision(), seed(), null);
+    return new HostSession({ ...demo, timeOfDay }, ...this.placeOf(demo), seed(), null);
   }
 
   private keepDemoAlive(seconds: number): void {

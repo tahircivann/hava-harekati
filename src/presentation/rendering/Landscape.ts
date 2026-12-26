@@ -17,8 +17,10 @@ import {
 } from 'three';
 import { clamp, smoothstep } from '../../domain/shared/math';
 import { createRandom } from '../../domain/shared/random';
-import { RUNWAY, SITES } from '../../domain/world/bayMap';
+import type { Runway, WorldMap } from '../../domain/world/maps/WorldMap';
 import type { Terrain } from '../../domain/world/Terrain';
+import type { Atmosphere } from './atmosphere';
+import { Buildings } from './Buildings';
 import type { ModelLibrary } from './ModelLibrary';
 
 /** Sea floor below this is never visible and not worth drawing. */
@@ -27,14 +29,31 @@ const TREE_COUNT = 5200;
 const TREE_CHUNK = 1000;
 const CROWN_CENTRE = new Vector3(0, 2.5, 0);
 
-/** Islands, trees and the runway. Static, built once. */
+/** Ground, trees, buildings and the runway of one map. Static, built once. */
 export class Landscape {
   readonly group = new Group();
+  private readonly buildings: Buildings;
   private readonly trees: readonly { readonly mesh: InstancedMesh; readonly planted: number }[];
 
   constructor(terrain: Terrain, models: ModelLibrary, detail: Texture) {
     this.trees = createTrees(terrain, models).map((mesh) => ({ mesh, planted: mesh.count }));
-    this.group.add(...createGround(terrain, detail), createRunway(), ...this.trees.map(({ mesh }) => mesh));
+    this.buildings = new Buildings(terrain.buildings);
+    this.group.add(
+      ...createGround(terrain, detail),
+      createRunway(terrain.map.runway),
+      ...this.trees.map(({ mesh }) => mesh),
+      ...this.buildings.meshes,
+      ...terrain.landmarks.map(({ kind, x, y, z, yaw }) => {
+        const landmark = models.create(kind);
+        landmark.position.set(x, y, z);
+        landmark.rotation.y = yaw;
+        return landmark;
+      }),
+    );
+  }
+
+  apply(atmosphere: Atmosphere): void {
+    this.buildings.apply(atmosphere);
   }
 
   /** Thins out the woods. `share` is 0..1. */
@@ -43,14 +62,23 @@ export class Landscape {
   }
 }
 
-const distanceToRunway = (x: number, z: number): number => {
-  const ax = -Math.sin(RUNWAY.yaw);
-  const az = -Math.cos(RUNWAY.yaw);
-  const along = Math.max(-300, Math.min(300, (x - RUNWAY.x) * ax + (z - RUNWAY.z) * az));
-  return Math.hypot(x - RUNWAY.x - ax * along, z - RUNWAY.z - az * along);
+const distanceToRunway = (runway: Runway, x: number, z: number): number => {
+  const ax = -Math.sin(runway.yaw);
+  const az = -Math.cos(runway.yaw);
+  const along = clamp((x - runway.x) * ax + (z - runway.z) * az, -300, 300);
+  return Math.hypot(x - runway.x - ax * along, z - runway.z - az * along);
 };
 
+/** 0..1, how much of the ground is paved. */
+const urbanAt = (map: WorldMap, x: number, z: number): number =>
+  map.districts.reduce((most, { x: dx, z: dz, radius, density }) => {
+    const reach = Math.hypot(x - dx, z - dz) / radius;
+    return Math.max(most, (1 - smoothstep(0.8, 1.08, reach)) * Math.min(1, 0.35 + density * 0.65));
+  }, 0);
+
 const GROUND_CHUNKS = 10;
+/** The ground goes on this far beyond the map, into the haze. */
+const OUTSKIRTS = 7000;
 
 /** Smooth ground in square pieces, so that islands out of view cost nothing. */
 const createGround = (terrain: Terrain, detail: Texture): Mesh[] => {
@@ -84,7 +112,8 @@ const createGround = (terrain: Terrain, detail: Texture): Mesh[] => {
         // Hollows get less light from the sky than ridges.
         const around = (at(row, column - 2) + at(row, column + 2) + at(row - 2, column) + at(row + 2, column)) / 4;
         const light = clamp(1 - (around - y) / 70, 0.6, 1.12);
-        looks.push(light, 1 - smoothstep(150, 215, distanceToRunway(x, z)));
+        const lawn = 1 - smoothstep(150, 215, distanceToRunway(terrain.map.runway, x, z));
+        looks.push(light, lawn, urbanAt(terrain.map, x, z) * (1 - lawn));
         if (row === top + span || column === left + span) continue;
         if (Math.max(y, at(row, column + 1), at(row + 1, column), at(row + 1, column + 1)) < VISIBLE_DEPTH) continue;
         const i = (row - top) * (span + 1) + (column - left);
@@ -93,17 +122,61 @@ const createGround = (terrain: Terrain, detail: Texture): Mesh[] => {
         index.push(i, below, i + 1, i + 1, below, below + 1);
       }
     }
-    if (index.length === 0) continue;
-    const geometry = new BufferGeometry();
-    geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
-    geometry.setAttribute('normal', new Float32BufferAttribute(normals, 3));
-    geometry.setAttribute('aLook', new Float32BufferAttribute(looks, 2));
-    geometry.setIndex(index);
-    const mesh = new Mesh(geometry, material);
-    mesh.receiveShadow = true;
-    meshes.push(mesh);
+    if (index.length > 0) meshes.push(groundPiece(positions, normals, looks, index, material));
   }
-  return meshes;
+  return [...meshes, ...createOutskirts(terrain, at, material)];
+};
+
+const groundPiece = (positions: number[], normals: number[], looks: number[], index: number[], material: MeshLambertMaterial): Mesh => {
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new Float32BufferAttribute(normals, 3));
+  geometry.setAttribute('aLook', new Float32BufferAttribute(looks, 3));
+  geometry.setIndex(index);
+  const mesh = new Mesh(geometry, material);
+  mesh.receiveShadow = true;
+  return mesh;
+};
+
+/** Stretches the edge of the map outwards on all sides, so that nobody sees where it ends. */
+const createOutskirts = (
+  terrain: Terrain,
+  at: (row: number, column: number) => number,
+  material: MeshLambertMaterial,
+): Mesh[] => {
+  const n = terrain.segments;
+  const half = terrain.size / 2;
+  // Two extra lines beyond the grid: -1 and n + 1 stand for the far ends.
+  const place = (i: number): number => (i < 0 ? -half - OUTSKIRTS : i > n ? half + OUTSKIRTS : (i / n) * terrain.size - half);
+  const along = Array.from({ length: n + 3 }, (_, i) => i - 1);
+  const strips: (readonly (readonly [row: number, column: number])[][])[] = [
+    [along.map((c) => [-1, c] as const), along.map((c) => [0, c] as const)],
+    [along.map((c) => [n, c] as const), along.map((c) => [n + 1, c] as const)],
+    [along.slice(1, -1).map((r) => [r, 0] as const), along.slice(1, -1).map((r) => [r, -1] as const)],
+    [along.slice(1, -1).map((r) => [r, n + 1] as const), along.slice(1, -1).map((r) => [r, n] as const)],
+  ];
+  return strips.flatMap((lines) => {
+    const positions: number[] = [];
+    const normals: number[] = [];
+    const looks: number[] = [];
+    const index: number[] = [];
+    const count = lines[0]!.length;
+    for (const line of lines) {
+      for (const [row, column] of line) {
+        const x = place(column);
+        const z = place(row);
+        positions.push(x, at(row, column), z);
+        normals.push(0, 1, 0);
+        looks.push(1, 0, urbanAt(terrain.map, clamp(x, -half, half), clamp(z, -half, half)));
+      }
+    }
+    for (let i = 0; i < count - 1; i++) {
+      const [a, b, c, d] = [i, i + 1, i + count, i + count + 1];
+      if (Math.max(...[a, b, c, d].map((v) => positions[v * 3 + 1]!)) < VISIBLE_DEPTH) continue;
+      index.push(a, c, b, b, c, d);
+    }
+    return index.length > 0 ? [groundPiece(positions, normals, looks, index, material)] : [];
+  });
 };
 
 /** Sand, grass, woods and rock, mixed per pixel by height and steepness. */
@@ -113,10 +186,10 @@ const createGroundMaterial = (detail: Texture): MeshLambertMaterial => {
     shader.uniforms.uDetail = { value: detail };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
-        attribute vec2 aLook;
+        attribute vec3 aLook;
         varying vec3 vGround;
         varying vec3 vUp;
-        varying vec2 vLook;`)
+        varying vec3 vLook;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vGround = position;
         vUp = normal;
@@ -126,11 +199,13 @@ const createGroundMaterial = (detail: Texture): MeshLambertMaterial => {
         uniform sampler2D uDetail;
         varying vec3 vGround;
         varying vec3 vUp;
-        varying vec2 vLook;`)
+        varying vec3 vLook;`)
       .replace('#include <color_fragment>', `
         vec4 broad = texture2D(uDetail, vGround.xz * 0.0011);
-        vec4 mid = texture2D(uDetail, vGround.xz * 0.0085);
-        vec4 fine = texture2D(uDetail, vGround.xz * 0.055);
+        // Two layers, turned against each other, or flat country would show the repeating pattern.
+        vec2 turned = mat2(0.79, 0.61, -0.61, 0.79) * vGround.xz;
+        vec4 mid = (texture2D(uDetail, vGround.xz * 0.0085) + texture2D(uDetail, turned * 0.0051) - 1.0) * 0.72 + 0.5;
+        vec4 fine = (texture2D(uDetail, vGround.xz * 0.055) + texture2D(uDetail, turned * 0.031) - 1.0) * 0.72 + 0.5;
         // Cliffs are textured from the side, or the pattern would smear down the slope.
         vec4 cliff = texture2D(uDetail, vec2((vGround.x + vGround.z) * 0.007, vGround.y * 0.022));
         float y = vGround.y + (mid.r - 0.5) * 9.0;
@@ -147,6 +222,10 @@ const createGroundMaterial = (detail: Texture): MeshLambertMaterial => {
         ground = mix(ground, lawn, vLook.y);
         ground = mix(ground, rock, max(smoothstep(0.88, 0.76, up), smoothstep(190.0, 235.0, y)) * (1.0 - vLook.y));
         ground = mix(sand, ground, smoothstep(4.0, 9.0, y));
+        // Streets, yards and small gardens.
+        vec3 paving = mix(vec3(0.21, 0.20, 0.19), vec3(0.36, 0.34, 0.31), smoothstep(0.35, 0.65, mid.g * 0.6 + fine.r * 0.4));
+        paving = mix(paving, grass * 0.9, smoothstep(0.56, 0.68, mid.r));
+        ground = mix(ground, paving, vLook.z * smoothstep(1.0, 3.0, y));
         // Wet at the water line, darker and bluer below it.
         ground *= mix(0.6, 1.0, smoothstep(0.1, 2.0, vGround.y));
         ground = mix(ground, ground * vec3(0.35, 0.72, 0.75), smoothstep(0.0, -8.0, vGround.y));
@@ -158,7 +237,7 @@ const createGroundMaterial = (detail: Texture): MeshLambertMaterial => {
   return material;
 };
 
-const createRunway = (): Mesh => {
+const createRunway = ({ x, z, yaw, height, halfWidth, halfLength }: Runway): Mesh => {
   const width = 128;
   const length = 1024;
   const canvas = document.createElement('canvas');
@@ -182,9 +261,9 @@ const createRunway = (): Mesh => {
   texture.anisotropy = 8;
 
   const material = new MeshStandardMaterial({ map: texture, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
-  const runway = new Mesh(new PlaneGeometry(RUNWAY.halfWidth * 2, RUNWAY.halfLength * 2), material);
-  runway.rotation.set(-Math.PI / 2, 0, RUNWAY.yaw);
-  runway.position.set(RUNWAY.x, RUNWAY.height + 0.4, RUNWAY.z);
+  const runway = new Mesh(new PlaneGeometry(halfWidth * 2, halfLength * 2), material);
+  runway.rotation.set(-Math.PI / 2, 0, yaw);
+  runway.position.set(x, height + 0.4, z);
   runway.receiveShadow = true;
   return runway;
 };
@@ -194,7 +273,7 @@ const createTrees = (terrain: Terrain, models: ModelLibrary): InstancedMesh[] =>
   const random = createRandom(77);
   const chunks = new Map<string, Matrix4[]>();
   const up = new Vector3(0, 1, 0);
-  const sites = Object.values(SITES);
+  const sites = Object.values(terrain.map.sites);
   let planted = 0;
   for (let tries = 0; tries < TREE_COUNT * 40 && planted < TREE_COUNT; tries++) {
     const x = (random() - 0.5) * terrain.size;
@@ -202,8 +281,9 @@ const createTrees = (terrain: Terrain, models: ModelLibrary): InstancedMesh[] =>
     const y = terrain.heightAt(x, z);
     if (y < 7 || y > 200) continue;
     const slope = Math.abs(terrain.heightAt(x + 8, z) - y) + Math.abs(terrain.heightAt(x, z + 8) - y);
-    if (slope > 8 || distanceToRunway(x, z) < 210) continue;
+    if (slope > 8 || distanceToRunway(terrain.map.runway, x, z) < 210) continue;
     if (sites.some((s) => Math.hypot(s.x - x, s.z - z) < 42)) continue;
+    if (terrain.skylineAt(x, z) > y + 5) continue;
     // Clumps: dense woods with open meadows between them.
     const clump = Math.sin(x / 95) * Math.cos(z / 80) + Math.sin((x + z) / 170);
     if (clump < random() * 1.4 - 0.5) continue;

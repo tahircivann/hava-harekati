@@ -1,6 +1,6 @@
 # Hava Harekatı
 
-An arcade flight combat game for the browser. Defend an island bay against raiders, alone or with up to three friends.
+An arcade flight combat game for the browser. Defend an island bay, Istanbul or Warsaw against raiders, alone or with up to three friends.
 
 ![A Kestrel fighter flying towards an island with raiders ahead](docs/screenshot.jpg)
 
@@ -48,7 +48,7 @@ There are four missions, played in order, and a dogfight for two to four pilots.
 1. Choose **Fly with friends**, enter your name, then **Open a room**.
 2. Send your friends the invite link or the five-character code.
 3. Everyone chooses an aircraft in the lobby.
-4. Pick a campaign mission (you fly together) or **Dogfight** (first to ten kills). You can also choose the time of day: dawn, day, sunset or night.
+4. Pick a map (Island bay, Istanbul or Warsaw), then a mission (you fly together) or **Dogfight** (first to ten kills). You can also choose the time of day: dawn, day, sunset or night.
 5. Choose **Take off together**.
 
 The game runs in the host's browser, so the room closes when the host leaves. The host may switch to another tab, but should not let the computer sleep.
@@ -104,4 +104,4 @@ The files in `public/models/` are simple models built by [a Blender script](tool
 - Give parts that should show the pilot's colour a material named `Livery`.
 - Use plain material colours. Textures are not read yet.
 
-Hit boxes do not come from the models. They are set in `src/domain/aircraft/AircraftSpec.ts` and `src/domain/world/Structure.ts`.
+Hit boxes do not come from the models. They are set in `src/domain/aircraft/AircraftSpec.ts`, `src/domain/world/Structure.ts` and, for the landmarks of the cities, `src/domain/world/landmarks.ts`.

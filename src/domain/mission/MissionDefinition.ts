@@ -2,6 +2,7 @@ import type { AircraftModel } from '../aircraft/AircraftSpec';
 import type { SkillLevel } from '../enemy/EnemyAI';
 import type { Faction } from '../shared/Faction';
 import type { Vec3 } from '../shared/math';
+import type { MapId } from '../world/maps/WorldMap';
 
 export const TIMES_OF_DAY = ['dawn', 'noon', 'dusk', 'night'] as const;
 export type TimeOfDay = (typeof TIMES_OF_DAY)[number];
@@ -59,6 +60,7 @@ export interface MissionDefinition {
   readonly id: string;
   readonly title: string;
   readonly briefing: string;
+  readonly map: MapId;
   readonly timeOfDay: TimeOfDay;
   /** 'coop': pilots share a side. 'versus': every pilot for themselves. */
   readonly mode: 'coop' | 'versus';

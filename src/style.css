@@ -406,17 +406,17 @@ select {
   background: var(--yellow);
 }
 
-.sky {
+.chips {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
   padding: 0;
   border: 0;
 }
-.sky legend {
+.chips legend {
   padding: 0 0 4px;
 }
-.sky label {
+.chips label {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -426,10 +426,10 @@ select {
   font-weight: 600;
   cursor: pointer;
 }
-.sky label:hover {
+.chips label:hover {
   background: #123742;
 }
-.sky label:has(:checked) {
+.chips label:has(:checked) {
   background: var(--teal-lit);
 }
 

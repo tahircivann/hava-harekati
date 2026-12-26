@@ -8,12 +8,12 @@ import type { GuestNetwork, HostNetwork } from '../src/application/network';
 import { decodeGuestMessage, encode, packInput, PROTOCOL_VERSION, unpackInput } from '../src/application/protocol';
 import type { PlayerModel } from '../src/domain/aircraft/AircraftSpec';
 import { NEUTRAL_INPUT, type ControlInput } from '../src/domain/flight/ControlInput';
-import { CAMPAIGN, campaignIndex, DOGFIGHT } from '../src/domain/mission/missions';
+import { CAMPAIGN, campaignIndex, DOGFIGHT, findMission } from '../src/domain/mission/missions';
 import type { GameEvent } from '../src/domain/shared/events';
 import { distance } from '../src/domain/shared/math';
 import { createRandom } from '../src/domain/shared/random';
 import { loadRapier, RapierCollisionWorld } from '../src/infrastructure/physics/RapierCollisionWorld';
-import { terrain } from './helpers';
+import { terrainOf } from './helpers';
 
 beforeAll(loadRapier);
 
@@ -64,7 +64,7 @@ const openHostRoom = (internet: FakeInternet): HostRoom => {
     internet.host,
     host,
     (definition, pilot, send) =>
-      new HostSession(definition, terrain, new RapierCollisionWorld(terrain), 3, pilot, send),
+      new HostSession(definition, terrainOf(definition.map), new RapierCollisionWorld(terrainOf(definition.map)), 3, pilot, send),
   );
 };
 
@@ -74,7 +74,7 @@ const joinAs = (internet: FakeInternet, id: string, callsign = id, model: Player
     internet.connect(id),
     { callsign, model },
     (definition, pilotId, send) =>
-      new GuestSession(definition, terrain, new RapierCollisionWorld(terrain), pilotId, send),
+      new GuestSession(definition, terrainOf(definition.map), new RapierCollisionWorld(terrainOf(definition.map)), pilotId, send),
   );
   room.onMissionStarted = (session) => (joined.session = session);
   room.onRosterChanged = (pilots) => (joined.roster = pilots.map((p) => p.callsign));
@@ -170,6 +170,18 @@ describe('rooms', () => {
     room.start(CAMPAIGN[1]!);
     internet.pass(1);
     expect(early.joined.session?.definition.timeOfDay).toBe(CAMPAIGN[1]!.timeOfDay);
+  });
+
+  it('takes everyone to the same city', () => {
+    const internet = new FakeInternet(0.02, 0);
+    const room = openHostRoom(internet);
+    const { joined } = joinAs(internet, 'guest');
+    internet.pass(1);
+    for (const id of ['istanbul-patrol', 'warsaw-field', 'dogfight-istanbul']) {
+      const { map } = room.start(findMission(id)!).definition;
+      internet.pass(1);
+      expect(joined.session?.definition).toMatchObject({ id, map });
+    }
   });
 
   it('lets friends join a mission in progress, leave, and return to the lobby together', () => {

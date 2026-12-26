@@ -20,6 +20,8 @@ export interface Atmosphere {
   readonly brightness: number;
   /** 0..1 */
   readonly stars: number;
+  /** 0..1, how brightly windows and street lamps shine. */
+  readonly lamps: number;
 }
 
 export const ATMOSPHERES: Readonly<Record<TimeOfDay, Atmosphere>> = {
@@ -39,6 +41,7 @@ export const ATMOSPHERES: Readonly<Record<TimeOfDay, Atmosphere>> = {
     cloudBase: '#c9a08f',
     brightness: 1,
     stars: 0,
+    lamps: 0.1,
   },
   noon: {
     zenith: '#2a78bd',
@@ -56,6 +59,7 @@ export const ATMOSPHERES: Readonly<Record<TimeOfDay, Atmosphere>> = {
     cloudBase: '#a9bfcc',
     brightness: 1,
     stars: 0,
+    lamps: 0,
   },
   dusk: {
     zenith: '#33406e',
@@ -73,6 +77,7 @@ export const ATMOSPHERES: Readonly<Record<TimeOfDay, Atmosphere>> = {
     cloudBase: '#7d6384',
     brightness: 1,
     stars: 0,
+    lamps: 0.45,
   },
   // A bright moon instead of the sun. Real darkness would hide the enemies.
   night: {
@@ -91,5 +96,6 @@ export const ATMOSPHERES: Readonly<Record<TimeOfDay, Atmosphere>> = {
     cloudBase: '#26344e',
     brightness: 0.3,
     stars: 1,
+    lamps: 1,
   },
 };

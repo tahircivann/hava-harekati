@@ -1,6 +1,7 @@
 import type { PlayerModel } from '../aircraft/AircraftSpec';
 import { GUARD } from '../shared/Faction';
 import { vec3, type Vec3 } from '../shared/math';
+import type { MapId } from '../world/maps/WorldMap';
 import type { MissionDefinition, SquadronOrder } from './MissionDefinition';
 
 const circuit = (x: number, z: number, radius: number, height: number): Vec3[] =>
@@ -14,14 +15,20 @@ const overGannet = circuit(1750, -1650, 900, 520);
 const overHarbour = circuit(1700, -100, 600, 380);
 const towardsHome = [vec3(-1500, 300, 1400), ...circuit(-1500, 1400, 700, 300)];
 
-const escort = (group: string, count: number, start: Vec3, skill: SquadronOrder['skill']): SquadronOrder => ({
+const escort = (
+  group: string,
+  count: number,
+  start: Vec3,
+  skill: SquadronOrder['skill'],
+  route: readonly Vec3[] = towardsHome,
+): SquadronOrder => ({
   group,
   model: 'shrike',
   count,
   extraPerPilot: 1,
   skill,
   start,
-  route: towardsHome,
+  route,
 });
 
 const bombers = (count: number, start: Vec3): SquadronOrder => ({
@@ -41,6 +48,7 @@ export const CAMPAIGN: readonly MissionDefinition[] = [
     title: 'Morning Patrol',
     briefing:
       'Two raider scouts are circling Middle Rock and counting our aircraft. Shoot them down before they report back. Expect company.',
+    map: 'bay',
     timeOfDay: 'dawn',
     mode: 'coop',
     spares: 3,
@@ -77,6 +85,7 @@ export const CAMPAIGN: readonly MissionDefinition[] = [
     title: 'Dry Tanks',
     briefing:
       'The raiders keep their fuel in four depots around Gannet Island. Bomb all of them. The flak is worst when you come in high and slow.',
+    map: 'bay',
     timeOfDay: 'noon',
     mode: 'coop',
     spares: 3,
@@ -108,6 +117,7 @@ export const CAMPAIGN: readonly MissionDefinition[] = [
     title: 'Hold the Strip',
     briefing:
       'Pelican bombers are on their way to our hangars, in three waves with escort. If all three hangars burn, the squadron is finished.',
+    map: 'bay',
     timeOfDay: 'noon',
     mode: 'coop',
     spares: 3,
@@ -157,6 +167,7 @@ export const CAMPAIGN: readonly MissionDefinition[] = [
     title: 'Blind the Harbour',
     briefing:
       'Three supply ships are at anchor south of Gannet Island. Their flak is guided by one radar on the shore. Take out the radar first, then sink the ships.',
+    map: 'bay',
     timeOfDay: 'dusk',
     mode: 'coop',
     spares: 3,
@@ -186,46 +197,212 @@ export const CAMPAIGN: readonly MissionDefinition[] = [
   },
 ];
 
-export const DOGFIGHT: MissionDefinition = {
-  id: 'dogfight',
+/** Raiders over a real city. The fighting is about the airfield, never about the city itself. */
+const overBosphorus = circuit(350, -350, 850, 400);
+const overVistula = circuit(950, -250, 800, 400);
+
+const CITY_MISSIONS: readonly MissionDefinition[] = [
+  {
+    id: 'istanbul-patrol',
+    title: 'Over the Bosphorus',
+    briefing:
+      'Raider scouts are circling over the strait between Dolmabahçe and the bridge. Chase them away. The bridge deck is 62 metres up, if you dare.',
+    map: 'istanbul',
+    timeOfDay: 'noon',
+    mode: 'coop',
+    spares: 3,
+    raiderSites: [],
+    garrison: [],
+    objectives: [
+      {
+        kind: 'eliminate',
+        label: 'Shoot down the scouts over the Bosphorus',
+        group: 'scouts',
+        squadrons: [
+          { group: 'scouts', model: 'shrike', count: 2, extraPerPilot: 1, skill: 'rookie', start: vec3(1200, 400, -350), route: overBosphorus },
+        ],
+      },
+      {
+        kind: 'eliminate',
+        label: 'Turn back the flight from the Marmara',
+        group: 'second-flight',
+        squadrons: [escort('second-flight', 3, vec3(-900, 420, 3500), 'rookie', circuit(700, 1500, 700, 380))],
+      },
+      { kind: 'returnToBase', label: 'Return to base: fly low over the runway' },
+    ],
+  },
+  {
+    id: 'istanbul-night',
+    title: 'Night Over Üsküdar',
+    briefing:
+      'Pelican bombers come over the water in the dark, in three waves. They want the hangars of our airfield in Üsküdar. Keep at least one standing.',
+    map: 'istanbul',
+    timeOfDay: 'night',
+    mode: 'coop',
+    spares: 3,
+    raiderSites: [],
+    garrison: [],
+    objectives: [
+      {
+        kind: 'defend',
+        label: 'Stop the bombers before they reach the hangars',
+        protect: 'hangars',
+        minimumStanding: 1,
+        group: 'bombers',
+        waves: [
+          { delay: 2, squadrons: [bombers(2, vec3(-700, 380, -300))] },
+          {
+            delay: 55,
+            squadrons: [
+              bombers(2, vec3(-1000, 340, 3500)),
+              escort('escort', 2, vec3(-900, 420, 3650), 'rookie', circuit(1300, 1600, 700, 380)),
+            ],
+          },
+          {
+            delay: 60,
+            squadrons: [
+              bombers(3, vec3(700, 380, -1100)),
+              escort('escort', 2, vec3(600, 460, -1250), 'regular', circuit(1300, 1600, 700, 380)),
+            ],
+          },
+        ],
+      },
+      { kind: 'returnToBase', label: 'Return to base: fly low over the runway' },
+    ],
+  },
+  {
+    id: 'warsaw-patrol',
+    title: 'Vistula Patrol',
+    briefing:
+      'Raider scouts are following the Vistula through Warsaw. Shoot them down over the river, and mind the towers in the centre.',
+    map: 'warsaw',
+    timeOfDay: 'dawn',
+    mode: 'coop',
+    spares: 3,
+    raiderSites: [],
+    garrison: [],
+    objectives: [
+      {
+        kind: 'eliminate',
+        label: 'Shoot down the scouts over the Vistula',
+        group: 'scouts',
+        squadrons: [
+          { group: 'scouts', model: 'shrike', count: 2, extraPerPilot: 1, skill: 'rookie', start: vec3(1750, 400, -250), route: overVistula },
+        ],
+      },
+      {
+        kind: 'eliminate',
+        label: 'Turn back the flight from the east',
+        group: 'second-flight',
+        squadrons: [escort('second-flight', 3, vec3(3300, 420, 1500), 'rookie', circuit(300, 1900, 700, 380))],
+      },
+      { kind: 'returnToBase', label: 'Return to base: fly low over the runway' },
+    ],
+  },
+  {
+    id: 'warsaw-field',
+    title: 'Hold Mokotów Field',
+    briefing:
+      'Three waves of Pelican bombers are heading for the hangars on our airfield in Mokotów. Meet them over the river and keep at least one hangar standing.',
+    map: 'warsaw',
+    timeOfDay: 'dusk',
+    mode: 'coop',
+    spares: 3,
+    raiderSites: [],
+    garrison: [],
+    objectives: [
+      {
+        kind: 'defend',
+        label: 'Stop the bombers before they reach the hangars',
+        protect: 'hangars',
+        minimumStanding: 1,
+        group: 'bombers',
+        waves: [
+          { delay: 2, squadrons: [bombers(2, vec3(1750, 340, 1200))] },
+          {
+            delay: 55,
+            squadrons: [
+              bombers(2, vec3(2050, 340, 2900)),
+              escort('escort', 2, vec3(2200, 420, 2800), 'rookie', circuit(-600, 2300, 700, 380)),
+            ],
+          },
+          {
+            delay: 60,
+            squadrons: [
+              bombers(3, vec3(1300, 380, 300)),
+              escort('escort', 2, vec3(1450, 460, 200), 'regular', circuit(-600, 2300, 700, 380)),
+            ],
+          },
+        ],
+      },
+      { kind: 'returnToBase', label: 'Return to base: fly low over the runway' },
+    ],
+  },
+];
+
+const createDogfight = (map: MapId, id: string, place: string): MissionDefinition => ({
+  id,
   title: 'Dogfight',
-  briefing: 'Everyone for themselves over the bay. The first pilot to score ten kills wins. Rearm low over the runway.',
+  briefing: `Everyone for themselves over ${place}. The first pilot to score ten kills wins. Rearm low over the runway.`,
+  map,
   timeOfDay: 'dusk',
   mode: 'versus',
   spares: null,
   raiderSites: [],
   garrison: [],
   objectives: [{ kind: 'duel', label: 'First to ten kills wins', kills: 10 }],
-};
+});
+
+export const DOGFIGHT = createDogfight('bay', 'dogfight', 'the bay');
+
+const DOGFIGHTS: readonly MissionDefinition[] = [
+  DOGFIGHT,
+  createDogfight('istanbul', 'dogfight-istanbul', 'the Bosphorus'),
+  createDogfight('warsaw', 'dogfight-warsaw', 'the Vistula'),
+];
 
 export const DEMO_ID = 'demo';
 
-const ALL_MISSIONS: readonly MissionDefinition[] = [...CAMPAIGN, DOGFIGHT];
+export const ALL_MISSIONS: readonly MissionDefinition[] = [...CAMPAIGN, ...CITY_MISSIONS, ...DOGFIGHTS];
+
+/** Missions on one map. A pilot alone has nobody to dogfight with. */
+export const missionsOn = (map: MapId, withFriends: boolean): MissionDefinition[] =>
+  ALL_MISSIONS.filter((mission) => mission.map === map && (withFriends || mission.mode === 'coop'));
+
+/** What follows on the same map after this mission has been won. */
+export const nextMission = (mission: MissionDefinition): MissionDefinition | undefined => {
+  const series = missionsOn(mission.map, false);
+  const index = series.findIndex(({ id }) => id === mission.id);
+  return index < 0 ? undefined : series[index + 1];
+};
+
+/** Middle of the demo battle on every map, over open water and away from towers. */
+const DEMO_CENTRE: Readonly<Record<MapId, Vec3>> = {
+  bay: vec3(-150, 330, 250),
+  istanbul: vec3(250, 330, -50),
+  warsaw: vec3(800, 330, -300),
+};
 
 /** AI pilots fighting each other behind the main menu. Never ends by itself. */
-export const createDemo = (model: PlayerModel): MissionDefinition => ({
-  id: DEMO_ID,
-  title: 'Demo',
-  briefing: '',
-  timeOfDay: 'dawn',
-  mode: 'coop',
-  spares: null,
-  raiderSites: [],
-  garrison: [
-    {
-      group: 'guard',
-      model,
-      count: 3,
-      extraPerPilot: 0,
-      skill: 'regular',
-      start: vec3(-1000, 230, 1000),
-      route: overMiddleRock,
-      faction: GUARD,
-    },
-    escort('raiders', 3, vec3(400, 300, -100), 'regular'),
-  ],
-  objectives: [{ kind: 'duel', label: '', kills: Number.MAX_SAFE_INTEGER }],
-});
+export const createDemo = (model: PlayerModel, map: MapId): MissionDefinition => {
+  const { x, y, z } = DEMO_CENTRE[map];
+  const route = circuit(x, z, 480, y);
+  return {
+    id: DEMO_ID,
+    title: 'Demo',
+    briefing: '',
+    map,
+    timeOfDay: 'dawn',
+    mode: 'coop',
+    spares: null,
+    raiderSites: [],
+    garrison: [
+      { group: 'guard', model, count: 3, extraPerPilot: 0, skill: 'regular', start: vec3(x - 850, y - 60, z + 750), route, faction: GUARD },
+      escort('raiders', 3, vec3(x + 550, y - 30, z - 350), 'regular', route),
+    ],
+    objectives: [{ kind: 'duel', label: '', kills: Number.MAX_SAFE_INTEGER }],
+  };
+};
 
 export const findMission = (id: string): MissionDefinition | undefined =>
   ALL_MISSIONS.find((mission) => mission.id === id);

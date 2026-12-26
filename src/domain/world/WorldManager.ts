@@ -2,20 +2,23 @@ import type { Aircraft } from '../aircraft/Aircraft';
 import { FlightController, type FlightState } from '../flight/FlightController';
 import type { Faction } from '../shared/Faction';
 import { addScaled, distance, forwardOf, horizontalDistance, vec3, type Vec3 } from '../shared/math';
-import { RUNWAY } from './bayMap';
 import { Structure, type StructurePlacement } from './Structure';
 import type { Terrain } from './Terrain';
 
 export const SERVICE_RADIUS = 380;
 export const SERVICE_HEIGHT = 130;
 
-/** Owns everything that exists in the bay and answers questions about where things are. */
+/** Owns everything that exists on the map and answers questions about where things are. */
 export class WorldManager {
-  readonly runway: Vec3 = vec3(RUNWAY.x, RUNWAY.height, RUNWAY.z);
+  /** Middle of the runway. */
+  readonly runway: Vec3;
   private readonly aircraftById = new Map<string, Aircraft>();
   private readonly structuresById = new Map<string, Structure>();
 
-  constructor(readonly terrain: Terrain) {}
+  constructor(readonly terrain: Terrain) {
+    const { x, z, height } = terrain.map.runway;
+    this.runway = vec3(x, height, z);
+  }
 
   get aircraft(): Iterable<Aircraft> {
     return this.aircraftById.values();
@@ -75,17 +78,18 @@ export class WorldManager {
 
   /** Climbing out above the runway. `slot` staggers pilots who launch together. */
   runwayLaunch(slot: number): FlightState {
-    const along = forwardOf({ yaw: RUNWAY.yaw, pitch: 0, bank: 0 });
+    const { yaw } = this.terrain.map.runway;
+    const along = forwardOf({ yaw, pitch: 0, bank: 0 });
     const side = vec3(-along.z, 0, along.x);
     const offset = (slot % 2 === 0 ? 1 : -1) * Math.ceil(slot / 2) * 28;
     const position = addScaled(addScaled(this.runway, along, -200 - slot * 14), side, offset);
     return {
-      ...FlightController.launch({ ...position, y: this.runway.y + 38 }, RUNWAY.yaw, 72),
-      attitude: { yaw: RUNWAY.yaw, pitch: 0.12, bank: 0 },
+      ...FlightController.launch({ ...position, y: this.runway.y + 38 }, yaw, 72),
+      attitude: { yaw, pitch: 0.12, bank: 0 },
     };
   }
 
-  /** Evenly spaced around the middle of the bay, facing inwards. */
+  /** Evenly spaced around the middle of the map, facing inwards. */
   arenaLaunch(slot: number, slots: number): FlightState {
     const angle = (slot / Math.max(1, slots)) * Math.PI * 2;
     const position = vec3(Math.sin(angle) * 1300, 420, Math.cos(angle) * 1300);

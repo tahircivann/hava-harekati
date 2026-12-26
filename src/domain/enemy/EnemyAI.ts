@@ -273,7 +273,7 @@ export class EnemyAI {
     let pull = 0;
     for (const seconds of [0.6, 1.4, 2.4, 3.6]) {
       const ahead = add(position, vec3(velocity.x * seconds, velocity.y * seconds, velocity.z * seconds));
-      const clearance = ahead.y - this.world.terrain.surfaceAt(ahead.x, ahead.z);
+      const clearance = ahead.y - this.world.terrain.skylineAt(ahead.x, ahead.z);
       pull = Math.max(pull, clamp((60 - clearance) / 40, 0, 1));
     }
     return pull > 0 ? { ...input, steerY: Math.max(input.steerY * (1 - pull), pull), bomb: input.bomb } : input;

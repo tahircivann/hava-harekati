@@ -1,6 +1,7 @@
 import { cleanCallsign, NO_NAME } from '../application/protocol';
 import { toPlayerModel, type PlayerModel } from '../domain/aircraft/AircraftSpec';
 import { TIMES_OF_DAY, type TimeOfDay } from '../domain/mission/MissionDefinition';
+import { MAP_IDS, type MapId } from '../domain/world/maps/WorldMap';
 
 /** 'auto' follows the frame rate. */
 export type Quality = 'auto' | 'high' | 'medium' | 'low';
@@ -12,6 +13,8 @@ export interface Settings {
   quality: Quality;
   /** Time of day in the player's own rooms. 'mission' leaves it to the mission. */
   sky: TimeOfDay | 'mission';
+  /** Where the menus offer missions. */
+  map: MapId;
   /** 0.4 .. 2 */
   sensitivity: number;
   invertY: boolean;
@@ -27,6 +30,7 @@ const DEFAULTS: Settings = {
   aircraft: 'kestrel',
   quality: 'auto',
   sky: 'mission',
+  map: 'bay',
   sensitivity: 1,
   invertY: false,
   volume: 0.7,
@@ -44,6 +48,7 @@ export const loadSettings = (): Settings => {
       callsign: callsign === NO_NAME ? '' : callsign,
       aircraft: toPlayerModel(settings.aircraft),
       sky: TIMES_OF_DAY.find((time) => time === settings.sky) ?? 'mission',
+      map: MAP_IDS.find((map) => map === settings.map) ?? 'bay',
     };
   } catch {
     return { ...DEFAULTS };

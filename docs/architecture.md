@@ -22,7 +22,7 @@ The game rules are plain TypeScript that knows nothing about Three.js, Rapier, t
 | Combat | `combat` | `WeaponSystem`, `ProjectileSystem`, `DamageResolver`, and the `CollisionWorld` port |
 | Enemy | `enemy` | `EnemyAI` (patrol, pursue, attack, evade, strike, withdraw), `TurretAI` |
 | Mission | `mission` | `MissionManager`, `PilotRoster`, and the missions as data in `missions.ts` |
-| World | `world` | `WorldManager`, `Terrain`, `Structure`, the map of the bay |
+| World | `world` | `WorldManager`, `Terrain`, `Structure`, the maps (bay, Istanbul, Warsaw), `city` and `landmarks` |
 
 Contexts report what happened as events (`src/domain/shared/events.ts`). Missions, sound, effects and the kill feed all react to the same events.
 
@@ -73,5 +73,7 @@ Raise `PROTOCOL_VERSION` in `src/application/protocol.ts` whenever messages or r
 | Aircraft that players can choose | `PLAYER_MODELS` in the same file, `MODEL_NAMES`, `WING_TIP`, and `CHARACTER` in the menu |
 | Buildings, ships and flak | `src/domain/world/Structure.ts` |
 | Missions | `src/domain/mission/missions.ts` |
-| Islands and target positions | `src/domain/world/bayMap.ts` |
+| Land, districts, landmarks and target positions of a map | `src/domain/world/maps/` |
+| A new map | Add its id to `MAP_IDS`, its definition to `WORLD_MAPS`, and missions with that `map` |
+| Shapes and hit boxes of landmarks | `tools/blender/build_models.py` and `src/domain/world/landmarks.ts` |
 | Enemy skill | `src/domain/enemy/EnemyAI.ts` |

@@ -48,6 +48,13 @@ export class RapierCollisionWorld implements CollisionWorld {
 
     const sea = RAPIER.ColliderDesc.cuboid(terrain.size * 2, 10, terrain.size * 2).setTranslation(0, -10, 0);
     this.placed.set(this.world.createCollider(sea).handle, { surface: 'water', id: null });
+
+    for (const { x, y, z, yaw, width, height, depth } of terrain.blocks) {
+      const block = RAPIER.ColliderDesc.cuboid(width / 2, height / 2, depth / 2)
+        .setTranslation(x, y + height / 2, z)
+        .setRotation(attitudeToQuaternion({ yaw, pitch: 0, bank: 0 }));
+      this.placed.set(this.world.createCollider(block).handle, { surface: 'ground', id: null });
+    }
     this.refresh();
   }
 
