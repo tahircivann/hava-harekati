@@ -36,6 +36,7 @@ const fragmentShader = /* glsl */ `
   uniform vec3 uFogColour;
   uniform vec2 uFogRange;
   uniform float uNearFade;
+  uniform float uBrightness;
   varying vec2 vUv;
   varying vec4 vColour;
   varying float vGlow;
@@ -49,7 +50,7 @@ const fragmentShader = /* glsl */ `
     alpha *= smoothstep(uNearFade * 0.15, uNearFade, vDepth);
     if (alpha < 0.004) discard;
     float fog = smoothstep(uFogRange.x, uFogRange.y, vDepth);
-    vec3 colour = mix(vColour.rgb, uFogColour, fog * (1.0 - vGlow));
+    vec3 colour = mix(vColour.rgb * mix(uBrightness, 1.0, vGlow), uFogColour, fog * (1.0 - vGlow));
     alpha *= 1.0 - fog * 0.85;
     gl_FragColor = vec4(colour, 1.0);
     #include <tonemapping_fragment>
@@ -86,6 +87,7 @@ export class Sprites {
         uFogColour: { value: null },
         uFogRange: { value: [0, 1] },
         uNearFade: { value: nearFade },
+        uBrightness: { value: 1 },
       },
       transparent: true,
       depthWrite: false,
@@ -100,6 +102,11 @@ export class Sprites {
   setFog(colour: Color, near: number, far: number): void {
     this.material.uniforms.uFogColour!.value = colour;
     this.material.uniforms.uFogRange!.value = [near, far];
+  }
+
+  /** Dims everything that does not glow by itself. */
+  setBrightness(brightness: number): void {
+    this.material.uniforms.uBrightness!.value = brightness;
   }
 
   set(

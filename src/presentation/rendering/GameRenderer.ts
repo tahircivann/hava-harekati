@@ -142,6 +142,7 @@ export class GameRenderer {
     this.sky.apply(atmosphere);
     this.sea.apply(atmosphere);
     this.effects.setFog(this.sky.horizon, FOG_NEAR, FOG_FAR);
+    this.effects.setBrightness(atmosphere.brightness);
     this.effects.clear();
     this.battle.clear();
     this.aircraft.clear();

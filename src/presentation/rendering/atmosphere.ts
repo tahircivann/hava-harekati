@@ -16,6 +16,10 @@ export interface Atmosphere {
   readonly shallowWater: string;
   readonly cloudTop: string;
   readonly cloudBase: string;
+  /** 0..1, how bright unlit things look: smoke, dust and foam. */
+  readonly brightness: number;
+  /** 0..1 */
+  readonly stars: number;
 }
 
 export const ATMOSPHERES: Readonly<Record<TimeOfDay, Atmosphere>> = {
@@ -33,6 +37,8 @@ export const ATMOSPHERES: Readonly<Record<TimeOfDay, Atmosphere>> = {
     shallowWater: '#4fb3a6',
     cloudTop: '#fff1dc',
     cloudBase: '#c9a08f',
+    brightness: 1,
+    stars: 0,
   },
   noon: {
     zenith: '#2a78bd',
@@ -48,6 +54,8 @@ export const ATMOSPHERES: Readonly<Record<TimeOfDay, Atmosphere>> = {
     shallowWater: '#46c2b6',
     cloudTop: '#ffffff',
     cloudBase: '#a9bfcc',
+    brightness: 1,
+    stars: 0,
   },
   dusk: {
     zenith: '#33406e',
@@ -63,5 +71,25 @@ export const ATMOSPHERES: Readonly<Record<TimeOfDay, Atmosphere>> = {
     shallowWater: '#58939a',
     cloudTop: '#ffd3ae',
     cloudBase: '#7d6384',
+    brightness: 1,
+    stars: 0,
+  },
+  // A bright moon instead of the sun. Real darkness would hide the enemies.
+  night: {
+    zenith: '#070f24',
+    horizon: '#263c5c',
+    sun: '#a9c0e6',
+    sunElevation: 38,
+    sunAzimuth: -40,
+    sunIntensity: 1.5,
+    skyLight: '#6d8cc0',
+    groundLight: '#2b3448',
+    ambientIntensity: 1.3,
+    deepWater: '#071a30',
+    shallowWater: '#1d5468',
+    cloudTop: '#5b6d8e',
+    cloudBase: '#26344e',
+    brightness: 0.3,
+    stars: 1,
   },
 };

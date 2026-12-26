@@ -9,7 +9,7 @@ import type { Pilot } from '../application/GameSimulation';
 import { NO_NAME } from '../application/protocol';
 import type { CollisionWorld } from '../domain/combat/CollisionWorld';
 import type { MissionDefinition } from '../domain/mission/MissionDefinition';
-import { CAMPAIGN, createDemo, DEMO_ID } from '../domain/mission/missions';
+import { campaignIndex, createDemo, DEMO_ID } from '../domain/mission/missions';
 import type { Vec3 } from '../domain/shared/math';
 import type { Terrain } from '../domain/world/Terrain';
 import { SoundSystem } from './audio/SoundSystem';
@@ -127,7 +127,9 @@ export class App implements MenuActions {
   };
 
   startInRoom = (mission: MissionDefinition): void => {
-    if (this.company.role === 'host') this.fly(this.company.room.start(mission));
+    if (this.company.role !== 'host') return;
+    const { sky } = this.settings;
+    this.fly(this.company.room.start(mission, sky === 'mission' ? undefined : sky));
   };
 
   openRoom(): void {
@@ -146,6 +148,7 @@ export class App implements MenuActions {
           if (!this.flying) this.showLobby();
         };
         this.company = { role: 'host', room };
+        if (this.settings.sky !== 'mission') this.skyChanged();
         this.showLobby();
       },
       (error: Error) => attempt === this.attempt && this.menu.showFriends('', error.message),
@@ -221,6 +224,12 @@ export class App implements MenuActions {
     if (this.company.role !== 'solo') this.company.room.chooseAircraft(this.settings.aircraft);
   }
 
+  skyChanged(): void {
+    saveSettings(this.settings);
+    // Shown behind the lobby right away.
+    this.replaceSession(this.createDemo());
+  }
+
   settingsChanged(): void {
     this.muted = false;
     this.renderer.chooseQuality(this.settings.quality);
@@ -288,7 +297,7 @@ export class App implements MenuActions {
   }
 
   private recordProgress(mission: MissionDefinition): void {
-    const index = CAMPAIGN.indexOf(mission);
+    const index = campaignIndex(mission);
     if (index < 0 || index !== this.settings.progress) return;
     this.settings.progress = index + 1;
     saveSettings(this.settings);
@@ -299,7 +308,10 @@ export class App implements MenuActions {
   }
 
   private createDemo(): GameSession {
-    return new HostSession(createDemo(this.settings.aircraft), this.terrain, this.createCollision(), seed(), null);
+    const { aircraft, sky } = this.settings;
+    const demo = createDemo(aircraft);
+    const timeOfDay = this.company.role === 'host' && sky !== 'mission' ? sky : demo.timeOfDay;
+    return new HostSession({ ...demo, timeOfDay }, this.terrain, this.createCollision(), seed(), null);
   }
 
   private keepDemoAlive(seconds: number): void {

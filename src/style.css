@@ -406,6 +406,33 @@ select {
   background: var(--yellow);
 }
 
+.sky {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+}
+.sky legend {
+  padding: 0 0 4px;
+}
+.sky label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 46px;
+  padding: 6px 14px;
+  background: #0a232c;
+  font-weight: 600;
+  cursor: pointer;
+}
+.sky label:hover {
+  background: #123742;
+}
+.sky label:has(:checked) {
+  background: var(--teal-lit);
+}
+
 /* Cockpit */
 
 .hud {

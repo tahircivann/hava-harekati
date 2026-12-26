@@ -3,7 +3,8 @@ import type { SkillLevel } from '../enemy/EnemyAI';
 import type { Faction } from '../shared/Faction';
 import type { Vec3 } from '../shared/math';
 
-export type TimeOfDay = 'dawn' | 'noon' | 'dusk';
+export const TIMES_OF_DAY = ['dawn', 'noon', 'dusk', 'night'] as const;
+export type TimeOfDay = (typeof TIMES_OF_DAY)[number];
 /** Which raider installations exist in a mission. */
 export type RaiderGroup = 'fuel' | 'radar' | 'flak' | 'ships';
 

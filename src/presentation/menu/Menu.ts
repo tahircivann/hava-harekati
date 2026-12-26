@@ -3,7 +3,7 @@ import { cleanCallsign } from '../../application/protocol';
 import { AIRCRAFT_SPECS, PLAYER_MODELS, type PlayerModel } from '../../domain/aircraft/AircraftSpec';
 import type { MissionDefinition } from '../../domain/mission/MissionDefinition';
 import type { MissionStatus } from '../../domain/mission/MissionManager';
-import { CAMPAIGN, DOGFIGHT } from '../../domain/mission/missions';
+import { CAMPAIGN, campaignIndex, DOGFIGHT } from '../../domain/mission/missions';
 import { h, setText } from '../dom';
 import { liveryOf } from '../liveries';
 import type { Quality, Settings } from '../settings';
@@ -19,6 +19,7 @@ export interface MenuActions {
   restart(): void;
   leave(): void;
   aircraftChanged(): void;
+  skyChanged(): void;
   settingsChanged(): void;
 }
 
@@ -64,6 +65,14 @@ const CHARACTER: Readonly<Record<PlayerModel, string>> = {
   swift: 'Fast and nimble, but fragile',
   heron: 'Tough bomber with twelve bombs, turns slowly',
 };
+
+const SKIES: readonly (readonly [Settings['sky'], string])[] = [
+  ['mission', 'Set by mission'],
+  ['dawn', 'Dawn'],
+  ['noon', 'Day'],
+  ['dusk', 'Sunset'],
+  ['night', 'Night'],
+];
 
 const QUALITIES: readonly (readonly [Quality, string])[] = [
   ['auto', 'Automatic: follows your device'],
@@ -199,6 +208,7 @@ export class Menu {
         briefing.textContent = mission.briefing;
       }),
       briefing,
+      this.skyPicker(),
       button('Take off together', () => this.actions.startInRoom(this.lobbyChoice), 'primary'),
       button('Close the room', () => this.actions.leave()),
     );
@@ -219,7 +229,7 @@ export class Menu {
 
   showDebrief(context: FlightContext, status: MissionStatus): void {
     const won = status.phase === 'completed';
-    const index = CAMPAIGN.indexOf(context.mission);
+    const index = campaignIndex(context.mission);
     const next = CAMPAIGN[index + 1];
     const ranked = [...status.pilots].sort((a, b) => b.kills + b.structures - (a.kills + a.structures));
     const winner = ranked[0];
@@ -366,6 +376,32 @@ export class Menu {
           ),
         );
       }),
+    );
+  }
+
+  private skyPicker(): HTMLElement {
+    const { settings } = this;
+    return h(
+      'fieldset',
+      { className: 'sky' },
+      h('legend', {}, 'Time of day'),
+      ...SKIES.map(([sky, label]) =>
+        h(
+          'label',
+          {},
+          h('input', {
+            id: `sky-${sky}`,
+            type: 'radio',
+            name: 'sky',
+            checked: sky === settings.sky,
+            onchange: () => {
+              settings.sky = sky;
+              this.actions.skyChanged();
+            },
+          }),
+          label,
+        ),
+      ),
     );
   }
 

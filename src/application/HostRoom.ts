@@ -1,5 +1,5 @@
 import type { PlayerModel } from '../domain/aircraft/AircraftSpec';
-import type { MissionDefinition } from '../domain/mission/MissionDefinition';
+import type { MissionDefinition, TimeOfDay } from '../domain/mission/MissionDefinition';
 import type { Pilot } from './GameSimulation';
 import { HostSession } from './HostSession';
 import type { HostNetwork } from './network';
@@ -8,6 +8,8 @@ import { decodeGuestMessage, encode, PROTOCOL_VERSION, type GuestMessage, type H
 export const MAX_PILOTS = 4;
 
 type Hello = Extract<GuestMessage, { type: 'hello' }>;
+
+const announcementOf = ({ id, timeOfDay }: MissionDefinition): HostMessage => ({ type: 'start', missionId: id, timeOfDay });
 
 export type StartHostSession = (
   definition: MissionDefinition,
@@ -37,11 +39,13 @@ export class HostRoom {
     return [this.host, ...this.guests.values()];
   }
 
-  start(definition: MissionDefinition): HostSession {
+  /** Everyone flies under the same sky: the mission's own, unless the host picked another. */
+  start(mission: MissionDefinition, timeOfDay: TimeOfDay = mission.timeOfDay): HostSession {
+    const definition = { ...mission, timeOfDay };
     this.session?.dispose();
     this.session = this.startSession(definition, this.host, (guestId, snapshot) => this.send(guestId, snapshot));
     for (const guest of this.guests.values()) this.session.addGuest(guest);
-    this.broadcast({ type: 'start', missionId: definition.id });
+    this.broadcast(announcementOf(definition));
     return this.session;
   }
 
@@ -97,7 +101,7 @@ export class HostRoom {
     this.announceRoster();
     if (this.session) {
       this.session.addGuest(pilot);
-      this.send(guestId, { type: 'start', missionId: this.session.definition.id });
+      this.send(guestId, announcementOf(this.session.definition));
     }
   }
 

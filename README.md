@@ -48,7 +48,8 @@ There are four missions, played in order, and a dogfight for two to four pilots.
 1. Choose **Fly with friends**, enter your name, then **Open a room**.
 2. Send your friends the invite link or the five-character code.
 3. Everyone chooses an aircraft in the lobby.
-4. Pick a campaign mission (you fly together) or **Dogfight** (first to ten kills), then **Take off together**.
+4. Pick a campaign mission (you fly together) or **Dogfight** (first to ten kills). You can also choose the time of day: dawn, day, sunset or night.
+5. Choose **Take off together**.
 
 The game runs in the host's browser, so the room closes when the host leaves. The host may switch to another tab, but should not let the computer sleep.
 

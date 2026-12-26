@@ -45,6 +45,7 @@ export class Sea {
         uZenith: { value: new Color() },
         uHorizon: { value: horizon },
         uSun: { value: new Color() },
+        uBrightness: { value: 1 },
         uSunDirection: { value: sunDirection },
         uFogRange: { value: new Vector2(FOG_NEAR, FOG_FAR) },
       },
@@ -68,6 +69,7 @@ export class Sea {
         uniform vec3 uZenith;
         uniform vec3 uHorizon;
         uniform vec3 uSun;
+        uniform float uBrightness;
         uniform vec3 uSunDirection;
         uniform vec2 uFogRange;
         varying vec3 vWorld;
@@ -115,7 +117,7 @@ export class Sea {
           // From far away single flecks would flicker, so they blend into one even line.
           foam = mix(smoothstep(3.4, 0.2, depth) * 0.55, foam, exp(-vDepth / 700.0));
           foam += smoothstep(0.62, 0.74, wave.z) * 0.12 * calm;
-          colour = mix(colour, vec3(1.0, 0.98, 0.93) * (0.55 + 0.45 * uSun), clamp(foam, 0.0, 1.0) * 0.8);
+          colour = mix(colour, vec3(1.0, 0.98, 0.93) * (0.55 + 0.45 * uSun) * uBrightness, clamp(foam, 0.0, 1.0) * 0.8);
 
           // Clear in the shallows and gone at the water line, so land and sea never compete there.
           float body = mix(0.42, 1.0, smoothstep(0.0, 11.0, depth));
@@ -138,6 +140,7 @@ export class Sea {
     uniforms.uShallow!.value.set(atmosphere.shallowWater);
     uniforms.uZenith!.value.set(atmosphere.zenith);
     uniforms.uSun!.value.set(atmosphere.sun);
+    uniforms.uBrightness!.value = atmosphere.brightness;
   }
 
   update(camera: Vector3, dt: number): void {

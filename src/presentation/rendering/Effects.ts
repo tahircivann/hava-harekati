@@ -51,6 +51,10 @@ export class Effects {
     this.sprites.setFog(colour, near, far);
   }
 
+  setBrightness(brightness: number): void {
+    this.sprites.setBrightness(brightness);
+  }
+
   clear(): void {
     this.particles.length = 0;
     this.oldest = 0;

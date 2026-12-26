@@ -59,9 +59,10 @@ export class GuestRoom {
         this.onRosterChanged(message.pilots);
         break;
       case 'start': {
-        const definition = findMission(message.missionId);
-        if (!definition) return this.finish('The host started a mission this version does not know.');
+        const mission = findMission(message.missionId);
+        if (!mission) return this.finish('The host started a mission this version does not know.');
         this.endSession();
+        const definition = { ...mission, timeOfDay: message.timeOfDay };
         this.session = this.startSession(definition, this.pilotId, (sequence, inputs) =>
           this.network.send(encode({ type: 'input', sequence, inputs })),
         );

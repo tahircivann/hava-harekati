@@ -229,3 +229,6 @@ export const createDemo = (model: PlayerModel): MissionDefinition => ({
 
 export const findMission = (id: string): MissionDefinition | undefined =>
   ALL_MISSIONS.find((mission) => mission.id === id);
+
+/** Place in the campaign, or -1. By id, because a room may fly a mission at another time of day. */
+export const campaignIndex = (mission: MissionDefinition): number => CAMPAIGN.findIndex(({ id }) => id === mission.id);

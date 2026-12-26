@@ -8,7 +8,7 @@ import type { GuestNetwork, HostNetwork } from '../src/application/network';
 import { decodeGuestMessage, encode, packInput, PROTOCOL_VERSION, unpackInput } from '../src/application/protocol';
 import type { PlayerModel } from '../src/domain/aircraft/AircraftSpec';
 import { NEUTRAL_INPUT, type ControlInput } from '../src/domain/flight/ControlInput';
-import { CAMPAIGN, DOGFIGHT } from '../src/domain/mission/missions';
+import { CAMPAIGN, campaignIndex, DOGFIGHT } from '../src/domain/mission/missions';
 import type { GameEvent } from '../src/domain/shared/events';
 import { distance } from '../src/domain/shared/math';
 import { createRandom } from '../src/domain/shared/random';
@@ -153,6 +153,23 @@ describe('rooms', () => {
     expect(session.frame().aircraft.map((a) => a.model)).toEqual(expect.arrayContaining(['swift', 'heron']));
     // Unknown aircraft and enemy aircraft are not for players.
     expect(decodeGuestMessage('{"type":"choose","model":"pelican"}')).toEqual({ type: 'choose', model: 'kestrel' });
+  });
+
+  it('shows everyone the sky the host picked, also those who join late', () => {
+    const internet = new FakeInternet(0.02, 0);
+    const room = openHostRoom(internet);
+    const early = joinAs(internet, 'early');
+    internet.pass(1);
+    expect(room.start(CAMPAIGN[0]!, 'night').definition.timeOfDay).toBe('night');
+    const late = joinAs(internet, 'late');
+    internet.pass(1);
+    internet.pass(1);
+    for (const { joined } of [early, late]) expect(joined.session?.definition.timeOfDay).toBe('night');
+    // Campaign progress must still recognise the mission.
+    expect(campaignIndex(early.joined.session!.definition)).toBe(0);
+    room.start(CAMPAIGN[1]!);
+    internet.pass(1);
+    expect(early.joined.session?.definition.timeOfDay).toBe(CAMPAIGN[1]!.timeOfDay);
   });
 
   it('lets friends join a mission in progress, leave, and return to the lobby together', () => {

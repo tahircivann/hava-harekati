@@ -1,5 +1,6 @@
 import { cleanCallsign, NO_NAME } from '../application/protocol';
 import { toPlayerModel, type PlayerModel } from '../domain/aircraft/AircraftSpec';
+import { TIMES_OF_DAY, type TimeOfDay } from '../domain/mission/MissionDefinition';
 
 /** 'auto' follows the frame rate. */
 export type Quality = 'auto' | 'high' | 'medium' | 'low';
@@ -9,6 +10,8 @@ export interface Settings {
   callsign: string;
   aircraft: PlayerModel;
   quality: Quality;
+  /** Time of day in the player's own rooms. 'mission' leaves it to the mission. */
+  sky: TimeOfDay | 'mission';
   /** 0.4 .. 2 */
   sensitivity: number;
   invertY: boolean;
@@ -23,7 +26,12 @@ const DEFAULTS: Settings = {
   callsign: '',
   aircraft: 'kestrel',
   quality: 'auto',
-  sensitivity: 1, invertY: false, volume: 0.7, progress: 0 };
+  sky: 'mission',
+  sensitivity: 1,
+  invertY: false,
+  volume: 0.7,
+  progress: 0,
+};
 
 /** Player preferences and campaign progress, kept in this browser. */
 export const loadSettings = (): Settings => {
@@ -31,7 +39,12 @@ export const loadSettings = (): Settings => {
     const stored: unknown = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     const settings = { ...DEFAULTS, ...(stored as Partial<Settings>) };
     const callsign = cleanCallsign(settings.callsign);
-    return { ...settings, callsign: callsign === NO_NAME ? '' : callsign, aircraft: toPlayerModel(settings.aircraft) };
+    return {
+      ...settings,
+      callsign: callsign === NO_NAME ? '' : callsign,
+      aircraft: toPlayerModel(settings.aircraft),
+      sky: TIMES_OF_DAY.find((time) => time === settings.sky) ?? 'mission',
+    };
   } catch {
     return { ...DEFAULTS };
   }

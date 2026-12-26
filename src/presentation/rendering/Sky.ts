@@ -51,6 +51,7 @@ export class Sky {
           uHorizon: { value: this.horizon },
           uSun: { value: new Color() },
           uSunDirection: { value: this.sunDirection },
+          uStars: { value: 0 },
         },
         vertexShader: /* glsl */ `
           varying vec3 vDirection;
@@ -63,7 +64,21 @@ export class Sky {
           uniform vec3 uHorizon;
           uniform vec3 uSun;
           uniform vec3 uSunDirection;
+          uniform float uStars;
           varying vec3 vDirection;
+
+          /** At most one star in every cell of a grid around the camera. */
+          float stars(vec3 d) {
+            vec3 p = d * 70.0;
+            vec3 cell = floor(p);
+            vec3 random = fract(sin(vec3(
+              dot(cell, vec3(127.1, 311.7, 74.7)),
+              dot(cell, vec3(269.5, 183.3, 246.1)),
+              dot(cell, vec3(113.5, 271.9, 124.6)))) * 43758.5453);
+            float reach = length(p - cell - 0.25 - random * 0.5);
+            return step(0.86, random.x) * smoothstep(0.17, 0.03, reach) * (0.35 + 0.65 * random.y);
+          }
+
           void main() {
             vec3 d = normalize(vDirection);
             float height = max(d.y, 0.0);
@@ -71,6 +86,7 @@ export class Sky {
             float toSun = max(dot(d, uSunDirection), 0.0);
             colour += uSun * (pow(toSun, 7.0) * 0.22 + pow(toSun, 90.0) * 0.45);
             colour = mix(colour, uSun * 1.25 + 0.2, smoothstep(0.9988, 0.9993, toSun));
+            if (uStars > 0.0) colour += vec3(0.85, 0.92, 1.0) * stars(d) * uStars * smoothstep(0.04, 0.3, d.y);
             gl_FragColor = vec4(colour, 1.0);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
@@ -107,6 +123,7 @@ export class Sky {
     const { uniforms } = this.dome.material;
     uniforms.uZenith!.value.set(atmosphere.zenith);
     uniforms.uSun!.value.set(atmosphere.sun);
+    uniforms.uStars!.value = atmosphere.stars;
     this.sun.color.set(atmosphere.sun);
     this.sun.intensity = atmosphere.sunIntensity;
     this.ambient.color.set(atmosphere.skyLight);

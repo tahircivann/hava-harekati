@@ -1,6 +1,7 @@
 import { toPlayerModel, type AircraftModel, type PlayerModel } from '../domain/aircraft/AircraftSpec';
 import { sanitizeInput, type ControlInput } from '../domain/flight/ControlInput';
 import type { FlightState } from '../domain/flight/FlightController';
+import type { TimeOfDay } from '../domain/mission/MissionDefinition';
 import type { MissionStatus } from '../domain/mission/MissionManager';
 import type { Aircraft, Loadout } from '../domain/aircraft/Aircraft';
 import type { GameEvent } from '../domain/shared/events';
@@ -8,7 +9,7 @@ import type { Faction } from '../domain/shared/Faction';
 import type { Pilot } from './GameSimulation';
 
 /** Raise whenever messages or game rules change, so old and new builds do not meet in one room. */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 export interface AircraftState {
   readonly id: string;
@@ -34,7 +35,7 @@ export type HostMessage =
   | { readonly type: 'welcome'; readonly pilotId: string }
   | { readonly type: 'refused'; readonly reason: string }
   | { readonly type: 'roster'; readonly pilots: readonly Pilot[] }
-  | { readonly type: 'start'; readonly missionId: string }
+  | { readonly type: 'start'; readonly missionId: string; readonly timeOfDay: TimeOfDay }
   | { readonly type: 'lobby' }
   | Snapshot;
 
