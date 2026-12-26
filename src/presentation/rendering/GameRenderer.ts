@@ -11,7 +11,8 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
-  NeutralToneMapping,
+  ACESFilmicToneMapping,
+  CircleGeometry,
   PCFShadowMap,
   Quaternion,
   Scene,
@@ -37,7 +38,8 @@ import { SurfaceRig } from './ControlSurfaces';
 import { Effects } from './Effects';
 import { createDetailTexture } from './detail';
 import { Landscape } from './Landscape';
-import { modelGlow, type ModelLibrary } from './ModelLibrary';
+import { installHaze } from './haze';
+import { modelDetail, modelGlow, type ModelLibrary } from './ModelLibrary';
 import { QualityGovernor } from './quality';
 import { Sea } from './Sea';
 import { FOG_FAR, FOG_NEAR, Sky } from './Sky';
@@ -107,13 +109,15 @@ export class GameRenderer {
   ) {
     this.quality = new QualityGovernor(weakDevice);
     this.webgl = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.webgl.toneMapping = NeutralToneMapping;
-    this.webgl.toneMappingExposure = 1.05;
+    this.webgl.toneMapping = ACESFilmicToneMapping;
+    this.webgl.toneMappingExposure = 1.02;
     this.webgl.shadowMap.enabled = true;
     this.webgl.shadowMap.type = PCFShadowMap;
 
+    installHaze();
     this.detail = createDetailTexture();
-    this.sky = new Sky(this.scene, this.webgl, weakDevice ? 1024 : 2048);
+    modelDetail.value = this.detail;
+    this.sky = new Sky(this.scene, this.webgl, weakDevice, this.detail);
     this.terrain = terrain;
     this.scenery = this.sceneryOf(terrain);
     this.tracers = new InstancedMesh(
@@ -278,7 +282,9 @@ export class GameRenderer {
 
   private createAircraft(aircraft: AircraftFrame, pilots: readonly PilotRecord[]): AircraftView {
     const object = this.models.create(aircraft.model, liveryOf(aircraft.id, pilots));
-    return { object, rig: new SurfaceRig(object), propellers: object.children.filter((child) => child.name.startsWith('Prop')) };
+    const propellers = object.children.filter((child) => child.name.startsWith('Prop'));
+    for (const propeller of propellers) propeller.add(createBlur(propeller));
+    return { object, rig: new SurfaceRig(object), propellers };
   }
 
   private trail(aircraft: AircraftFrame, dt: number): void {
@@ -396,6 +402,36 @@ export class GameRenderer {
     });
   }
 }
+
+/** What the eye makes of blades that turn too fast to follow. */
+const blurMaterial = new ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  side: DoubleSide,
+  vertexShader: /* glsl */ `
+    varying vec2 vPlace;
+    void main() {
+      vPlace = uv * 2.0 - 1.0;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: /* glsl */ `
+    varying vec2 vPlace;
+    void main() {
+      float r = length(vPlace);
+      float streak = 0.6 + 0.4 * sin(atan(vPlace.y, vPlace.x) * 3.0 + r * 1.5);
+      float tip = smoothstep(0.86, 0.93, r) * smoothstep(1.0, 0.96, r);
+      float alpha = smoothstep(0.2, 0.35, r) * smoothstep(1.0, 0.94, r) * 0.2 * streak + tip * 0.12;
+      gl_FragColor = vec4(mix(vec3(0.05), vec3(0.6, 0.45, 0.12), tip), alpha);
+    }`,
+});
+
+const createBlur = (propeller: Object3D): Mesh => {
+  const { geometry } = propeller as Mesh;
+  if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+  const disc = new Mesh(new CircleGeometry(geometry.boundingSphere!.radius, 40), blurMaterial);
+  disc.position.z = -0.12;
+  return disc;
+};
 
 const pose = (object: Object3D, position: Vec3, { yaw, pitch, bank }: Attitude): void => {
   object.position.set(position.x, position.y, position.z);

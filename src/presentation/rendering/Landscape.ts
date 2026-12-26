@@ -211,12 +211,18 @@ const createGroundMaterial = (detail: Texture): MeshLambertMaterial => {
         float y = vGround.y + (mid.r - 0.5) * 9.0;
         float up = normalize(vUp).y + (mid.g - 0.5) * 0.16;
 
-        vec3 grass = mix(vec3(0.115, 0.215, 0.045), vec3(0.30, 0.34, 0.085), smoothstep(0.3, 0.68, broad.r * 0.6 + mid.g * 0.4));
+        // Tufts and gravel, only close to the camera.
+        float near = exp(-length(vViewPosition) / 170.0);
+        vec4 tiny = texture2D(uDetail, vGround.xz * 0.31);
+        fine.rg = mix(fine.rg, tiny.rg * 0.75 + fine.rg * 0.25, near * 0.65);
+        fine.ba += (tiny.ba - 0.5) * near * 0.9;
+
+        vec3 grass = mix(vec3(0.10, 0.17, 0.05), vec3(0.31, 0.30, 0.12), smoothstep(0.3, 0.68, broad.r * 0.6 + mid.g * 0.4));
         grass *= 0.68 + fine.r * 0.68;
-        vec3 woods = vec3(0.075, 0.15, 0.04) * (0.6 + fine.g * 0.9);
+        vec3 woods = vec3(0.062, 0.115, 0.04) * (0.6 + fine.g * 0.9);
         vec3 rock = mix(vec3(0.20, 0.175, 0.15), vec3(0.46, 0.41, 0.35), smoothstep(0.25, 0.75, cliff.r)) * (0.72 + fine.r * 0.58);
         vec3 sand = vec3(0.70, 0.54, 0.31) * (0.84 + fine.g * 0.32);
-        vec3 lawn = vec3(0.21, 0.32, 0.085) * (0.84 + 0.32 * fine.r);
+        vec3 lawn = vec3(0.19, 0.265, 0.095) * (0.84 + 0.32 * fine.r);
 
         vec3 ground = mix(grass, woods, smoothstep(38.0, 85.0, y) * 0.75);
         ground = mix(ground, lawn, vLook.y);

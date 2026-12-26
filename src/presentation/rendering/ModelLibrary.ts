@@ -5,6 +5,7 @@ import {
   MeshStandardMaterial,
   Object3D,
   type BufferGeometry,
+  type Texture,
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -52,26 +53,46 @@ const LIVERY = 'Livery';
 /** Name of the GLB material that shines in the dark. */
 const LAMP = 'Lamp';
 
+const PAINT_ROUGHNESS = 0.4;
+
 /** 0..1, how brightly lamps shine. */
 export const modelGlow = { value: 0 };
 
-/** One material for all models: colour, polish and lamps are baked into the vertices, so they batch well. */
+/** Noise for dirt and wear, set by the renderer. */
+export const modelDetail: { value: Texture | null } = { value: null };
+
+/**
+ * One material for all models: colour, polish and lamps are baked into the vertices, so they batch
+ * well. Aircraft get panel lines, worn paint and a metallic sheen, everything else some dirt.
+ */
 export const modelMaterial = new MeshStandardMaterial({ vertexColors: true, metalness: 0 });
 modelMaterial.onBeforeCompile = (shader) => {
   shader.uniforms.uGlow = modelGlow;
+  shader.uniforms.uDetail = modelDetail;
   shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nattribute vec2 aFinish;\nvarying vec2 vFinish;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFinish = aFinish;');
+    .replace('#include <common>', '#include <common>\nattribute vec2 aFinish;\nvarying vec2 vFinish;\nvarying vec3 vLocal;\nvarying vec3 vFace;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFinish = aFinish;\nvLocal = position;\nvFace = normal;');
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nuniform float uGlow;\nvarying vec2 vFinish;')
+    .replace('#include <common>', '#include <common>\nuniform float uGlow;\nuniform sampler2D uDetail;\nvarying vec2 vFinish;\nvarying vec3 vLocal;\nvarying vec3 vFace;')
+    .replace('#include <color_fragment>', `#include <color_fragment>
+      float painted = step(abs(vFinish.x - ${PAINT_ROUGHNESS.toFixed(2)}), 0.05);
+      vec3 facing = abs(vFace);
+      vec2 skin = facing.y > max(facing.x, facing.z) ? vLocal.xz : facing.x > facing.z ? vLocal.zy : vLocal.xy;
+      float pixel = length(fwidth(vLocal));
+      vec4 wear = texture2D(uDetail, skin * mix(0.021, 0.13, painted));
+      float speckle = texture2D(uDetail, skin * mix(0.11, 0.7, painted)).g;
+      vec2 seam = abs(fract(skin / vec2(0.92, 1.18) - 0.5) - 0.5) * vec2(0.92, 1.18);
+      float panels = (1.0 - smoothstep(0.006, 0.006 + pixel, min(seam.x, seam.y))) * clamp(0.035 / pixel, 0.0, 1.0);
+      float dirt = smoothstep(0.46, 0.74, wear.r) * 0.2 + (0.5 - speckle) * 0.22;
+      diffuseColor.rgb *= 1.0 - mix(dirt * 1.1, dirt + panels * 0.42, painted);`)
     .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vColor.rgb * (vFinish.y * uGlow * 1.6);')
-    .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vFinish.x;');
+    .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vFinish.x + painted * ((wear.g - 0.5) * 0.5 + panels * 0.2), 0.05, 1.0);')
+    .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness + painted * 0.35;');
 };
 
 /** Landmarks are lit from below at night. */
 const FLOODLIGHT = 0.16;
 const GLASS_ROUGHNESS = 0.08;
-const PAINT_ROUGHNESS = 0.4;
 const BUILDING_ROUGHNESS = 0.85;
 
 /**

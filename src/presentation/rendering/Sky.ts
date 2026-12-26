@@ -11,6 +11,7 @@ import {
   Vector3,
   PMREMGenerator,
   Scene,
+  type Texture,
   type WebGLRenderTarget,
   type WebGLRenderer,
 } from 'three';
@@ -30,7 +31,7 @@ export class Sky {
   private readonly dome: Mesh<SphereGeometry, ShaderMaterial>;
   private readonly sun = new DirectionalLight();
   private readonly ambient = new HemisphereLight();
-  private readonly clouds = new Sprites(900, 90);
+  private readonly clouds: Sprites;
 
   private reflection: WebGLRenderTarget | null = null;
   private readonly reflector: PMREMGenerator;
@@ -38,8 +39,11 @@ export class Sky {
   constructor(
     private readonly scene: Scene,
     webgl: WebGLRenderer,
-    shadowMapSize: number,
+    weakDevice: boolean,
+    detail: Texture,
   ) {
+    this.clouds = new Sprites(900, 90, { detail, sunDirection: this.sunDirection, simple: weakDevice });
+    const shadowMapSize = weakDevice ? 1024 : 2048;
     this.reflector = new PMREMGenerator(webgl);
     this.dome = new Mesh(
       new SphereGeometry(9000, 32, 16),
@@ -52,6 +56,8 @@ export class Sky {
           uSun: { value: new Color() },
           uSunDirection: { value: this.sunDirection },
           uStars: { value: 0 },
+          uCirrus: { value: new Color() },
+          uDetail: { value: detail },
         },
         vertexShader: /* glsl */ `
           varying vec3 vDirection;
@@ -65,6 +71,8 @@ export class Sky {
           uniform vec3 uSun;
           uniform vec3 uSunDirection;
           uniform float uStars;
+          uniform vec3 uCirrus;
+          uniform sampler2D uDetail;
           varying vec3 vDirection;
 
           /** At most one star in every cell of a grid around the camera. */
@@ -85,6 +93,11 @@ export class Sky {
             vec3 colour = mix(uHorizon, uZenith, 1.0 - pow(1.0 - height, 3.2));
             float toSun = max(dot(d, uSunDirection), 0.0);
             colour += uSun * (pow(toSun, 7.0) * 0.22 + pow(toSun, 90.0) * 0.45);
+            // Thin ice clouds very high up, drawn out by the wind.
+            vec2 high = d.xz / (height + 0.16);
+            float veil = texture2D(uDetail, high * vec2(0.035, 0.11)).r * 0.6 + texture2D(uDetail, high * vec2(0.13, 0.34) + 0.3).g * 0.4;
+            veil = smoothstep(0.47, 0.78, veil) * smoothstep(0.05, 0.3, d.y) * 0.42;
+            colour = mix(colour, uCirrus * (0.9 + 0.5 * pow(toSun, 6.0)), veil);
             colour = mix(colour, uSun * 1.25 + 0.2, smoothstep(0.9988, 0.9993, toSun));
             if (uStars > 0.0) colour += vec3(0.85, 0.92, 1.0) * stars(d) * uStars * smoothstep(0.04, 0.3, d.y);
             gl_FragColor = vec4(colour, 1.0);
@@ -123,6 +136,7 @@ export class Sky {
     const { uniforms } = this.dome.material;
     uniforms.uZenith!.value.set(atmosphere.zenith);
     uniforms.uSun!.value.set(atmosphere.sun);
+    uniforms.uCirrus!.value.set(atmosphere.cloudTop);
     uniforms.uStars!.value = atmosphere.stars;
     this.sun.color.set(atmosphere.sun);
     this.sun.intensity = atmosphere.sunIntensity;
@@ -184,7 +198,7 @@ export class Sky {
     }
     puffs.slice(0, 900).forEach((p, i) => {
       colour.copy(base).lerp(top, 0.35 + p.shade * 0.65);
-      this.clouds.set(i, p.x, p.y, p.z, p.size, colour, 0.5, 0, random() * 6);
+      this.clouds.set(i, p.x, p.y, p.z, p.size * 1.25, colour, 0.72, 0, random() * 6);
     });
     this.clouds.commit(Math.min(900, puffs.length));
   }

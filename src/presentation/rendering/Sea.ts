@@ -13,6 +13,7 @@ import {
 } from 'three';
 import type { Terrain } from '../../domain/world/Terrain';
 import type { Atmosphere } from './atmosphere';
+import { HAZE } from './haze';
 import { FOG_FAR, FOG_NEAR } from './Sky';
 
 const MAX_DEPTH = 32;
@@ -76,6 +77,7 @@ export class Sea {
         uniform float uBrightness;
         uniform vec3 uSunDirection;
         uniform vec2 uFogRange;
+        ${HAZE}
         varying vec3 vWorld;
         varying float vDepth;
 
@@ -127,7 +129,8 @@ export class Sea {
           float body = mix(0.42, 1.0, smoothstep(0.0, 11.0, depth));
           float alpha = smoothstep(-0.7, 0.9, depth) * max(body, max(foam * 0.9, fresnel));
 
-          colour = mix(colour, uHorizon, smoothstep(uFogRange.x, uFogRange.y, vDepth));
+          float haze = hazeAmount(vDepth, uFogRange.x, uFogRange.y);
+          colour = mix(colour, hazeColour(uHorizon, uSun * 0.22, dot(-view, uSunDirection), haze), haze);
           gl_FragColor = vec4(colour, alpha);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

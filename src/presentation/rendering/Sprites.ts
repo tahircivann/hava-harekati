@@ -9,6 +9,8 @@ import {
   PlaneGeometry,
   ShaderMaterial,
   type Color,
+  type Texture,
+  type Vector3,
 } from 'three';
 
 const vertexShader = /* glsl */ `
@@ -19,6 +21,11 @@ const vertexShader = /* glsl */ `
   varying vec4 vColour;
   varying float vGlow;
   varying float vDepth;
+  #ifdef CLOUD
+    uniform vec3 uSunDirection;
+    varying vec2 vSeed;
+    varying vec3 vToSun;
+  #endif
   void main() {
     float c = cos(aLook.y);
     float s = sin(aLook.y);
@@ -28,6 +35,12 @@ const vertexShader = /* glsl */ `
     vColour = aColour;
     vGlow = aLook.x;
     vDepth = -view.z;
+    #ifdef CLOUD
+      vSeed = fract(aPlace.xz * 0.0137);
+      vec3 sun = mat3(viewMatrix) * uSunDirection;
+      // Where the sun is across the turned square, and how much one looks towards it.
+      vToSun = vec3(sun.xy * mat2(c, s, -s, c), dot(normalize(view.xyz), sun));
+    #endif
     gl_Position = projectionMatrix * view;
   }
 `;
@@ -41,16 +54,39 @@ const fragmentShader = /* glsl */ `
   varying vec4 vColour;
   varying float vGlow;
   varying float vDepth;
+  #ifdef CLOUD
+    uniform sampler2D uDetail;
+    varying vec2 vSeed;
+    varying vec3 vToSun;
+    float billow(vec2 p) {
+      #ifdef SIMPLE
+        return texture2D(uDetail, p * 0.24 + vSeed).r;
+      #endif
+      return texture2D(uDetail, p * 0.17 + vSeed).r * 0.62 + texture2D(uDetail, p * 0.47 + vSeed.yx).g * 0.38;
+    }
+  #endif
   void main() {
     float r = length(vUv);
+    if (r > 1.0) discard;
     // A lumpy edge, so puffs do not look like discs.
     float angle = atan(vUv.y, vUv.x);
     float edge = 0.88 + 0.07 * sin(angle * 2.0 + vColour.a * 40.0) + 0.05 * sin(angle * 3.0 + 2.0);
     float alpha = vColour.a * smoothstep(edge, 0.05, r);
     alpha *= smoothstep(uNearFade * 0.15, uNearFade, vDepth);
+    vec3 tint = vColour.rgb;
+    #ifdef CLOUD
+      // Noise eats into the edge, and the side towards the sun is brighter.
+      float here = billow(vUv);
+      float body = 1.0 - r * r;
+      alpha = vColour.a * smoothstep(0.12, 0.62, body * 1.25 + (here - 0.5) * 2.4 - 0.32) * smoothstep(1.0, 0.8, r);
+      alpha *= smoothstep(uNearFade * 0.15, uNearFade, vDepth);
+      float lit = clamp(0.5 + dot(vUv, vToSun.xy) * 0.3 + (here - billow(vUv + vToSun.xy * 0.3)) * 2.2, 0.0, 1.0);
+      tint *= mix(0.66, 1.16, lit);
+      tint += vColour.rgb * pow(max(vToSun.z, 0.0), 10.0) * (1.0 - body) * 0.7;
+    #endif
     if (alpha < 0.004) discard;
     float fog = smoothstep(uFogRange.x, uFogRange.y, vDepth);
-    vec3 colour = mix(vColour.rgb * mix(uBrightness, 1.0, vGlow), uFogColour, fog * (1.0 - vGlow));
+    vec3 colour = mix(tint * mix(uBrightness, 1.0, vGlow), uFogColour, fog * (1.0 - vGlow));
     alpha *= 1.0 - fog * 0.85;
     gl_FragColor = vec4(colour, 1.0);
     #include <tonemapping_fragment>
@@ -69,7 +105,8 @@ export class Sprites {
   private readonly geometry = new InstancedBufferGeometry();
   private readonly material: ShaderMaterial;
 
-  constructor(capacity: number, nearFade: number) {
+  /** `cloud` turns the plain puffs into sunlit clouds. */
+  constructor(capacity: number, nearFade: number, cloud?: { readonly detail: Texture; readonly sunDirection: Vector3; readonly simple: boolean }) {
     const quad = new PlaneGeometry(1, 1);
     this.geometry.index = quad.index;
     this.geometry.setAttribute('position', quad.getAttribute('position'));
@@ -83,7 +120,9 @@ export class Sprites {
     this.material = new ShaderMaterial({
       vertexShader,
       fragmentShader,
+      defines: cloud ? { CLOUD: '', ...(cloud.simple && { SIMPLE: '' }) } : {},
       uniforms: {
+        ...(cloud && { uDetail: { value: cloud.detail }, uSunDirection: { value: cloud.sunDirection } }),
         uFogColour: { value: null },
         uFogRange: { value: [0, 1] },
         uNearFade: { value: nearFade },
