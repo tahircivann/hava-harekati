@@ -10,6 +10,7 @@ import { NEUTRAL_INPUT, type ControlInput } from '../domain/flight/ControlInput'
 import type { FlightState } from '../domain/flight/FlightController';
 import type { MissionDefinition, Rival } from '../domain/mission/MissionDefinition';
 import { MissionManager } from '../domain/mission/MissionManager';
+import { computerPilots } from '../domain/mission/teams';
 import { placeStructures } from '../domain/mission/placeStructures';
 import type { GameEvent } from '../domain/shared/events';
 import { GUARD, TEAMS, type Faction, type Team } from '../domain/shared/Faction';
@@ -24,8 +25,6 @@ export const TICK = 1 / TICK_RATE;
 
 const SERVICE_PER_SECOND = 0.4;
 const LAUNCH_SLOTS = 4;
-/** Computer pilots fill a team up to this size, or to the size of the other team if that has more players. */
-export const TEAM_SIZE = 2;
 /** Radians between the places where a team appears, on its own side of the map. */
 const TEAM_SPREAD = 0.2;
 /** Where AI pilots look for a fight: around the middle of the map. */
@@ -122,23 +121,20 @@ export class GameSimulation {
     rivals.forEach((rival, i) => this.enlistRival(rival, `rival-${i + 1}`, null));
   }
 
-  /** AI pilots come and go until both teams have the same number of aircraft. */
+  /** AI pilots come and go until every team has as many as planned. */
   private balanceTeams(): void {
-    const { rivals = [], mode } = this.mission.definition;
+    const { rivals = [], mode, bots = 'equal' } = this.mission.definition;
     if (mode !== 'teams') return;
     const { roster } = this.mission;
-    const crews = TEAMS.map((team) => {
-      const members = roster.pilots.filter((pilot) => pilot.team === team);
-      const hired = members.filter(({ id }) => this.ai.controls(id));
-      return { team, hired, players: members.length - hired.length };
-    });
-    const size = Math.max(TEAM_SIZE, ...crews.map(({ players }) => players));
+    const membersOf = (team: Team, hired: boolean): string[] =>
+      roster.pilots.filter((pilot) => pilot.team === team && this.ai.controls(pilot.id) === hired).map(({ id }) => id);
+    const wanted = computerPilots({ gold: membersOf('gold', false).length, blue: membersOf('blue', false).length }, bots);
     // First everybody who has to go, because the other team may need them.
-    for (const { hired, players } of crews) {
-      for (const { id } of hired.slice(size - players)) this.discharge(id);
+    for (const team of TEAMS) {
+      for (const id of membersOf(team, true).slice(wanted[team])) this.discharge(id);
     }
-    for (const { team, hired, players } of crews) {
-      for (let missing = size - players - hired.length; missing > 0; missing--) {
+    for (const team of TEAMS) {
+      for (let missing = wanted[team] - membersOf(team, true).length; missing > 0; missing--) {
         const free = rivals.findIndex((_, i) => !roster.has(`rival-${i + 1}`));
         const rival = rivals[free];
         if (rival) this.enlistRival(rival, `rival-${free + 1}`, team);

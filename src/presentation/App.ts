@@ -10,6 +10,7 @@ import { NO_NAME } from '../application/protocol';
 import type { CollisionWorld } from '../domain/combat/CollisionWorld';
 import type { MissionDefinition } from '../domain/mission/MissionDefinition';
 import { campaignIndex, createDemo, DEMO_ID } from '../domain/mission/missions';
+import type { BotPlan } from '../domain/mission/teams';
 import type { Team } from '../domain/shared/Faction';
 import type { Vec3 } from '../domain/shared/math';
 import { WORLD_MAPS } from '../domain/world/maps';
@@ -177,16 +178,16 @@ export class App implements MenuActions {
             new GuestSession(definition, ...this.placeOf(definition), pilotId, send),
         );
         this.company = { role: 'guest', room };
-        const lobby = { code, inviteLink: '', isHost: false };
+        const lobby = { code, inviteLink: '', bots: 'equal', isHost: false } as const;
         let pilots: Parameters<GuestRoom['onRosterChanged']>[0] = [];
         room.onRosterChanged = (current) => {
           pilots = current;
-          if (!this.flying) this.menu.showLobby({ ...lobby, pilotId: room.pilotId, pilots });
+          if (!this.flying) this.menu.showLobby({ ...lobby, pilots });
         };
         room.onMissionStarted = (session) => this.fly(session);
         room.onReturnToLobby = () => {
           this.land();
-          this.menu.showLobby({ ...lobby, pilotId: room.pilotId, pilots });
+          this.menu.showLobby({ ...lobby, pilots });
         };
         room.onClosed = (reason) => {
           this.company = SOLO;
@@ -232,8 +233,14 @@ export class App implements MenuActions {
     if (this.company.role !== 'solo') this.company.room.chooseAircraft(this.settings.aircraft);
   }
 
-  changeTeam(team: Team): void {
-    if (this.company.role !== 'solo') this.company.room.changeTeam(team);
+  assignTeam(pilotId: string, team: Team): void {
+    if (this.company.role === 'host') this.company.room.assignTeam(pilotId, team);
+  }
+
+  planBots(plan: BotPlan): void {
+    if (this.company.role !== 'host') return;
+    this.company.room.planBots(plan);
+    this.showLobby();
   }
 
   skyChanged(): void {
@@ -353,11 +360,11 @@ export class App implements MenuActions {
 
   private showLobby(): void {
     if (this.company.role !== 'host') return;
-    const { code, pilots } = this.company.room;
+    const { code, pilots, bots } = this.company.room;
     const link = new URL(location.href);
     link.search = `?join=${code}`;
     link.hash = '';
-    this.menu.showLobby({ code, inviteLink: link.href, pilots, isHost: true, pilotId: HOST_ID });
+    this.menu.showLobby({ code, inviteLink: link.href, pilots, bots, isHost: true });
   }
 
   private readonly project = (point: Vec3): ScreenPoint => {

@@ -7,8 +7,9 @@ import { CAMPAIGN, missionsOn, nextMission } from '../../domain/mission/missions
 import { WORLD_MAPS } from '../../domain/world/maps';
 import { MAP_IDS } from '../../domain/world/maps/WorldMap';
 import { h, setText } from '../dom';
+import { computerPilots, MAX_TEAM_SIZE, type BotPlan } from '../../domain/mission/teams';
 import { TEAMS, type Team } from '../../domain/shared/Faction';
-import { liveryOf, TEAM_NAMES } from '../liveries';
+import { liveryOf, TEAM_COLOURS, TEAM_NAMES } from '../liveries';
 import type { Quality, Settings } from '../settings';
 
 /** What the menu can ask the application to do. */
@@ -22,7 +23,8 @@ export interface MenuActions {
   restart(): void;
   leave(): void;
   aircraftChanged(): void;
-  changeTeam(team: Team): void;
+  assignTeam(pilotId: string, team: Team): void;
+  planBots(plan: BotPlan): void;
   skyChanged(): void;
   mapChanged(): void;
   settingsChanged(): void;
@@ -32,8 +34,8 @@ export interface LobbyView {
   readonly code: string;
   readonly inviteLink: string;
   readonly pilots: readonly Pilot[];
+  readonly bots: BotPlan;
   readonly isHost: boolean;
-  readonly pilotId: string;
 }
 
 export interface FlightContext {
@@ -192,16 +194,11 @@ export class Menu {
         return h('li', { style: `--livery:${liveryOf(pilot.id, pilots)}` }, pilot.callsign, h('small', {}, details.filter(Boolean).join(', ')));
       }),
     );
-    const ownTeam = lobby.pilots.find(({ id }) => id === lobby.pilotId)?.team ?? 'gold';
-    const teamPicker = chips('team', 'Your side in a team battle', TEAMS.map((team) => [team, TEAM_NAMES[team]] as const), ownTeam, (team) =>
-      this.actions.changeTeam(team),
-    );
     if (!lobby.isHost) {
       this.show(
         h('h2', {}, 'On the airfield'),
         roster,
         this.aircraftPicker(),
-        teamPicker,
         h('p', { className: 'wait' }, 'Waiting for the host to start a mission.'),
         button('Leave', () => this.actions.leave()),
       );
@@ -210,6 +207,8 @@ export class Menu {
     const choices = missionsOn(this.settings.map);
     if (!choices.includes(this.lobbyChoice)) this.lobbyChoice = choices[0]!;
     const briefing = h('p', { className: 'briefing' }, this.lobbyChoice.briefing);
+    const teams = this.teamSetup(lobby);
+    teams.hidden = this.lobbyChoice.mode !== 'teams';
     const copy = button('Copy invite link', () => {
       void navigator.clipboard.writeText(lobby.inviteLink).then(
         () => (copy.textContent = 'Link copied'),
@@ -222,16 +221,63 @@ export class Menu {
       copy,
       roster,
       this.aircraftPicker(),
-      teamPicker,
       this.mapPicker(() => this.showLobby(lobby)),
       missionList(choices, this.lobbyChoice, () => true, () => false, (mission) => {
         this.lobbyChoice = mission;
         briefing.textContent = mission.briefing;
+        teams.hidden = mission.mode !== 'teams';
       }),
       briefing,
+      teams,
       this.skyPicker(),
       button('Take off together', () => this.actions.startInRoom(this.lobbyChoice), 'primary'),
       button('Close the room', () => this.actions.leave()),
+    );
+  }
+
+  /** The host decides who flies on which side, and with how many computer pilots. */
+  private teamSetup({ pilots, bots }: LobbyView): HTMLElement {
+    const playersIn = (team: Team): Pilot[] => pilots.filter((pilot) => pilot.team === team);
+    const players = { gold: playersIn('gold').length, blue: playersIn('blue').length };
+    const counts = computerPilots(players, bots);
+    const stepper = (team: Team, id: string, label: string, sign: string, change: number): HTMLElement => {
+      const wanted = { ...counts, [team]: counts[team] + change };
+      const step = button(sign, () => this.actions.planBots(wanted));
+      step.id = `bots-${team}-${id}`;
+      step.ariaLabel = `${label} computer pilot for ${TEAM_NAMES[team]}`;
+      step.disabled = computerPilots(players, wanted)[team] !== wanted[team];
+      return step;
+    };
+    const crew = (team: Team): HTMLElement => {
+      const other = TEAM_NAMES[team === 'gold' ? 'blue' : 'gold'];
+      return h(
+        'section',
+        { style: `--livery:${TEAM_COLOURS[team]}` },
+        h('h3', {}, `${TEAM_NAMES[team]} team`, h('small', {}, `${players[team] + counts[team]} of ${MAX_TEAM_SIZE}`)),
+        ...playersIn(team).map(({ id, callsign }) => {
+          const move = button(`To ${other}`, () => this.actions.assignTeam(id, team === 'gold' ? 'blue' : 'gold'));
+          move.id = `move-${id}`;
+          move.ariaLabel = `Move ${callsign} to ${other}`;
+          return h('div', {}, h('span', {}, callsign), move);
+        }),
+        h(
+          'div',
+          {},
+          h('span', {}, 'Computer pilots'),
+          stepper(team, 'less', 'One less', '−', -1),
+          h('b', {}, String(counts[team])),
+          stepper(team, 'more', 'One more', '+', 1),
+        ),
+      );
+    };
+    return h(
+      'fieldset',
+      { className: 'crews' },
+      h('legend', {}, 'Teams'),
+      ...TEAMS.map(crew),
+      bots === 'equal'
+        ? h('p', {}, 'Computer pilots keep the teams equal until you change a number.')
+        : button('Make the teams equal', () => this.actions.planBots('equal')),
     );
   }
 
@@ -453,11 +499,14 @@ export class Menu {
     // A roster that changes redraws the lobby. Keep the place of someone who is choosing right now.
     const focused = this.root.contains(document.activeElement) ? document.activeElement?.id : '';
     const { scrollTop } = this.root;
+    const titleOf = (): string => this.root.querySelector('h1, h2')?.textContent ?? '';
+    const before = this.root.hidden ? '' : titleOf();
     this.root.hidden = false;
     this.root.replaceChildren(h('div', { className: 'sheet' }, ...content));
     const again = focused ? document.getElementById(focused) : null;
     again?.focus({ preventScroll: true });
-    this.root.scrollTop = again ? scrollTop : 0;
+    // Not every browser focuses a button that is tapped, so the title tells whether this is the same screen.
+    this.root.scrollTop = titleOf() === before ? scrollTop : 0;
   }
 }
 

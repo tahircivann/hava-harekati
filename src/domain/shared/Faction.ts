@@ -9,5 +9,3 @@ export const RAIDERS: Faction = 'raiders';
 
 export const TEAMS = ['gold', 'blue'] as const;
 export type Team = (typeof TEAMS)[number];
-
-export const isTeam = (value: unknown): value is Team => TEAMS.some((team) => team === value);

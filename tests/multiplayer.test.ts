@@ -69,7 +69,7 @@ const openHostRoom = (internet: FakeInternet): HostRoom => {
 };
 
 const joinAs = (internet: FakeInternet, id: string, callsign = id, model: PlayerModel = 'kestrel') => {
-  const joined = { session: null as GuestSession | null, roster: [] as string[], closed: '' };
+  const joined = { session: null as GuestSession | null, roster: [] as string[], closed: '', teams: [] as (string | undefined)[] };
   const room = new GuestRoom(
     internet.connect(id),
     { callsign, model },
@@ -77,7 +77,10 @@ const joinAs = (internet: FakeInternet, id: string, callsign = id, model: Player
       new GuestSession(definition, terrainOf(definition.map), new RapierCollisionWorld(terrainOf(definition.map)), pilotId, send),
   );
   room.onMissionStarted = (session) => (joined.session = session);
-  room.onRosterChanged = (pilots) => (joined.roster = pilots.map((p) => p.callsign));
+  room.onRosterChanged = (pilots) => {
+    joined.roster = pilots.map((p) => p.callsign);
+    joined.teams = pilots.map((p) => p.team);
+  };
   room.onReturnToLobby = () => (joined.session = null);
   room.onClosed = (reason) => (joined.closed = reason);
   return { room, joined };
@@ -176,21 +179,26 @@ describe('rooms', () => {
     expect(early.joined.session?.definition.timeOfDay).toBe(CAMPAIGN[1]!.timeOfDay);
   });
 
-  it('puts friends on the smaller team and lets them change sides', () => {
+  it('puts friends on the smaller team and lets the host decide about sides and computer pilots', () => {
     const internet = new FakeInternet(0.02, 0);
     const room = openHostRoom(internet);
     const guests = ['a', 'b', 'c'].map((id) => joinAs(internet, id));
     internet.pass(1);
     internet.pass(1);
     expect(room.pilots.map((p) => p.team)).toEqual(['gold', 'blue', 'gold', 'blue']);
-    room.changeTeam('blue');
-    guests[0]!.room.changeTeam('gold');
+    room.assignTeam('host', 'blue');
+    room.assignTeam('a', 'gold');
     internet.pass(1);
+    expect(guests[0]!.joined.teams).toEqual(['blue', 'gold', 'gold', 'blue']);
     expect(room.pilots.map((p) => p.team)).toEqual(['blue', 'gold', 'gold', 'blue']);
-    expect(decodeGuestMessage('{"type":"changeTeam","team":"raiders"}')).toBeNull();
-    const session = room.start(TEAM_BATTLE);
-    session.advance(TICK, NEUTRAL_INPUT);
-    expect(session.frame().aircraft.map((a) => a.faction)).toEqual(['blue', 'gold', 'gold', 'blue']);
+    const fly = () => {
+      const session = room.start(TEAM_BATTLE);
+      session.advance(TICK, NEUTRAL_INPUT);
+      return session.frame().aircraft.map((a) => a.faction);
+    };
+    expect(fly()).toEqual(['blue', 'gold', 'gold', 'blue']);
+    room.planBots({ gold: 0, blue: 2 });
+    expect(fly()).toEqual(['blue', 'gold', 'gold', 'blue', 'blue', 'blue']);
   });
 
   it('takes everyone to the same city', () => {

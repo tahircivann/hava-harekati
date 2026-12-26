@@ -2,6 +2,7 @@ import type { AircraftModel, PlayerModel } from '../aircraft/AircraftSpec';
 import type { SkillLevel } from '../enemy/EnemyAI';
 import type { Faction } from '../shared/Faction';
 import type { Vec3 } from '../shared/math';
+import type { BotPlan } from './teams';
 import type { MapId } from '../world/maps/WorldMap';
 
 export const TIMES_OF_DAY = ['dawn', 'noon', 'dusk', 'night'] as const;
@@ -79,7 +80,9 @@ export interface MissionDefinition {
   readonly objectives: readonly Objective[];
   /**
    * AI pilots. In a dogfight they are opponents for somebody who starts alone, and friends who join
-   * take their places. In a team battle as many of them fly as it takes to make the teams equal.
+   * take their places. In a team battle `bots` says how many of them fly.
    */
   readonly rivals?: readonly Rival[];
+  /** Only for team battles. Equal teams if left out. */
+  readonly bots?: BotPlan;
 }

@@ -46,14 +46,14 @@ You can choose between three aircraft:
 
 The graphics adapt to the speed of your device. You can set a fixed level under **Controls and settings**.
 
-There are four missions on the island bay, played in order, and two on each city map. Every map also has a **Dogfight**: the first pilot to score ten kills wins. Alone you fight three computer pilots; friends who join take their places. In a **Team battle**, Gold flies against Blue and the first team to ten kills wins; computer pilots make the teams equal.
+There are four missions on the island bay, played in order, and two on each city map. Every map also has a **Dogfight**: the first pilot to score ten kills wins. Alone you fight three computer pilots; friends who join take their places. In a **Team battle**, Gold flies against Blue and the first team to ten kills wins; computer pilots fill the teams.
 
 ## Play with friends
 
 1. Choose **Fly with friends**, enter your name, then **Open a room**.
 2. Send your friends the invite link or the five-character code.
 3. Everyone chooses an aircraft in the lobby.
-4. Pick a map (Island bay, Istanbul or Warsaw), then a mission (you fly together), **Dogfight** (first to ten kills) or **Team battle** (first team to ten kills). For a team battle everyone picks Gold or Blue in the lobby: play two against two, or all on one side against computer pilots. You can also choose the time of day: dawn, day, sunset or night.
+4. Pick a map (Island bay, Istanbul or Warsaw), then a mission (you fly together), **Dogfight** (first to ten kills) or **Team battle** (first team to ten kills). For a team battle the host decides who flies for Gold or Blue and how many computer pilots each team gets, with up to four aircraft in a team. You can also choose the time of day: dawn, day, sunset or night.
 5. Choose **Take off together**.
 
 The game runs in the host's browser, so the room closes when the host leaves. The host may switch to another tab, but should not let the computer sleep.

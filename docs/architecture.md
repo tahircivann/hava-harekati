@@ -69,8 +69,9 @@ A mission with `mode: 'versus'` makes every pilot a faction of their own. `rival
 
 With `mode: 'teams'` the faction of a pilot is their team, `gold` or `blue`. Everything that asks for friend or foe therefore works without knowing about teams.
 
-- Players choose a side in the lobby (`changeTeam`). `HostRoom` puts everybody who joins on the smaller side.
-- `GameSimulation.balanceTeams` runs at the start and whenever somebody joins or leaves. AI pilots from `rivals` fill both teams to two aircraft, or to the size of the larger group of players. So friends can also fly together against the computer.
+- `HostRoom` puts everybody who joins on the smaller side. The host moves pilots (`assignTeam`) and sets the number of AI pilots (`planBots`).
+- `domain/mission/teams.ts` turns that plan into numbers, for the lobby and for the simulation alike: at most four aircraft in a team and never none.
+- `GameSimulation.balanceTeams` applies it at the start and whenever somebody joins or leaves. The AI pilots come from `rivals`.
 - `MissionManager` counts the score of a team apart from its pilots, so it stays when a pilot leaves.
 
 ## Multiplayer

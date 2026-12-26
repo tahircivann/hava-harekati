@@ -369,7 +369,7 @@ const DOGFIGHTS: readonly MissionDefinition[] = [
 const createTeamBattle = (map: MapId, id: string, place: string): MissionDefinition => ({
   id,
   title: 'Team battle',
-  briefing: `Gold against Blue over ${place}. The first team to score ten kills wins, and you cannot hurt your own team. Computer pilots make the teams equal. Rearm low over the runway.`,
+  briefing: `Gold against Blue over ${place}. The first team to score ten kills wins, and you cannot hurt your own team. Computer pilots fill the teams. Rearm low over the runway.`,
   map,
   timeOfDay: 'noon',
   mode: 'teams',
@@ -382,6 +382,9 @@ const createTeamBattle = (map: MapId, id: string, place: string): MissionDefinit
     { callsign: 'Lodos', model: 'swift', skill: 'regular' },
     { callsign: 'Karayel', model: 'heron', skill: 'regular' },
     { callsign: 'Meltem', model: 'kestrel', skill: 'rookie' },
+    { callsign: 'Bora', model: 'swift', skill: 'rookie' },
+    { callsign: 'Samyeli', model: 'kestrel', skill: 'regular' },
+    { callsign: 'Tayfun', model: 'heron', skill: 'rookie' },
   ],
 });
 

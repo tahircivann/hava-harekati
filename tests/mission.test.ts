@@ -17,6 +17,7 @@ import {
   wrapAngle,
   type Vec3,
 } from '../src/domain/shared/math';
+import { computerPilots } from '../src/domain/mission/teams';
 import { CEILING } from '../src/domain/world/airspace';
 import { MAP_IDS } from '../src/domain/world/maps/WorldMap';
 import { loadRapier, RapierCollisionWorld } from '../src/infrastructure/physics/RapierCollisionWorld';
@@ -272,6 +273,25 @@ describe('team battle', () => {
     expect(sidesOf(simulation)).toEqual([2, 2]);
     const { pilots } = simulation.mission.roster;
     expect(new Set(pilots.map((p) => p.callsign)).size).toBe(4);
+  });
+
+  it('flies with the computer pilots the host asked for, but never with an empty or oversized team', () => {
+    expect(computerPilots({ gold: 1, blue: 3 }, 'equal')).toEqual({ gold: 2, blue: 0 });
+    expect(computerPilots({ gold: 2, blue: 0 }, { gold: 0, blue: 0 })).toEqual({ gold: 0, blue: 1 });
+    expect(computerPilots({ gold: 2, blue: 1 }, { gold: 4, blue: 3 })).toEqual({ gold: 2, blue: 3 });
+
+    const simulation = createSimulation({ ...TEAM_BATTLE, bots: { gold: 0, blue: 3 } });
+    simulation.step(new Map());
+    expect(sidesOf(simulation)).toEqual([1, 3]);
+    join(simulation, 'p2', 'gold');
+    expect(sidesOf(simulation)).toEqual([2, 3]);
+    join(simulation, 'p3', 'blue');
+    join(simulation, 'p4', 'blue');
+    expect(sidesOf(simulation)).toEqual([2, 4]);
+
+    const full = createSimulation({ ...TEAM_BATTLE, bots: { gold: 4, blue: 4 } });
+    full.step(new Map());
+    expect(sidesOf(full)).toEqual([4, 4]);
   });
 
   it('ends at the kill limit of the team, with one winner', () => {

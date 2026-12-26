@@ -1,5 +1,6 @@
 import type { PlayerModel } from '../domain/aircraft/AircraftSpec';
 import type { MissionDefinition, TimeOfDay } from '../domain/mission/MissionDefinition';
+import type { BotPlan } from '../domain/mission/teams';
 import { TEAMS, type Team } from '../domain/shared/Faction';
 import type { Pilot } from './GameSimulation';
 import { HostSession } from './HostSession';
@@ -24,6 +25,7 @@ export class HostRoom {
   private readonly guests = new Map<string, Pilot>();
   private host: Pilot;
   private session: HostSession | null = null;
+  private botPlan: BotPlan = 'equal';
 
   constructor(
     private readonly network: HostNetwork,
@@ -42,9 +44,14 @@ export class HostRoom {
     return [this.host, ...this.guests.values()];
   }
 
+  /** Computer pilots in team battles. */
+  get bots(): BotPlan {
+    return this.botPlan;
+  }
+
   /** Everyone flies under the same sky: the mission's own, unless the host picked another. */
   start(mission: MissionDefinition, timeOfDay: TimeOfDay = mission.timeOfDay): HostSession {
-    const definition = { ...mission, timeOfDay };
+    const definition = { ...mission, timeOfDay, bots: this.botPlan };
     this.session?.dispose();
     this.session = this.startSession(definition, this.host, (guestId, snapshot) => this.send(guestId, snapshot));
     for (const guest of this.guests.values()) this.session.addGuest(guest);
@@ -58,10 +65,16 @@ export class HostRoom {
     this.announceRoster();
   }
 
-  /** The host's side, from the next team battle on. */
-  changeTeam(team: Team): void {
-    this.host = { ...this.host, team };
+  /** Puts a pilot on a side, from the next team battle on. */
+  assignTeam(pilotId: string, team: Team): void {
+    if (pilotId === this.host.id) this.host = { ...this.host, team };
+    else this.update(pilotId, { team });
     this.announceRoster();
+  }
+
+  /** Decides about the computer pilots, from the next team battle on. */
+  planBots(plan: BotPlan): void {
+    this.botPlan = plan;
   }
 
   /** Ends the current mission for everyone and goes back to choosing the next one. */
@@ -80,15 +93,13 @@ export class HostRoom {
   private receive(guestId: string, text: string): void {
     const message = decodeGuestMessage(text);
     if (message?.type === 'hello') this.admit(guestId, message);
-    else if (message?.type === 'choose') this.update(guestId, { model: message.model });
-    else if (message?.type === 'changeTeam') this.update(guestId, { team: message.team });
+    else if (message?.type === 'choose') this.reequip(guestId, message.model);
     else if (message?.type === 'input') this.session?.receiveInput(guestId, message);
   }
 
-  private update(guestId: string, change: Partial<Pick<Pilot, 'model' | 'team'>>): void {
-    const pilot = this.guests.get(guestId);
-    if (!pilot) return;
-    this.guests.set(guestId, { ...pilot, ...change });
+  private reequip(guestId: string, model: PlayerModel): void {
+    if (this.guests.get(guestId)?.model === model) return;
+    this.update(guestId, { model });
     this.announceRoster();
   }
 
@@ -119,6 +130,11 @@ export class HostRoom {
     if (!this.guests.delete(guestId)) return;
     this.session?.removeGuest(guestId);
     this.announceRoster();
+  }
+
+  private update(guestId: string, change: Partial<Pick<Pilot, 'model' | 'team'>>): void {
+    const pilot = this.guests.get(guestId);
+    if (pilot) this.guests.set(guestId, { ...pilot, ...change });
   }
 
   private smallerTeam(): Team {

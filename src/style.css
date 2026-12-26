@@ -406,6 +406,55 @@ select {
   background: var(--yellow);
 }
 
+.crews {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.crews[hidden] {
+  display: none;
+}
+.crews section {
+  padding: 8px 12px;
+  border-left: 8px solid var(--livery);
+  background: rgb(0 0 0 / 0.18);
+}
+.crews h3 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 0 0 4px;
+  font-size: 19px;
+}
+.crews section div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+}
+.crews section span {
+  flex: 1;
+}
+.crews section b {
+  min-width: 1.4em;
+  text-align: center;
+  font-size: 20px;
+}
+.crews section button {
+  width: auto;
+  min-width: 48px;
+  min-height: 44px;
+  margin: 0;
+  padding: 4px 14px;
+  text-align: center;
+  clip-path: none;
+}
+.crews button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
 .chips {
   display: flex;
   flex-wrap: wrap;
