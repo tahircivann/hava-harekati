@@ -10,13 +10,24 @@ import type { Impact } from './ProjectileSystem';
 const BOMB_DAMAGE = 170;
 const BLAST_RADIUS = 48;
 const COLLISION_DAMAGE = 70;
+/** Whoever flies into the ground this soon after a hit was shot down. Otherwise a crash would rob the attacker. */
+const BLAME_SECONDS = 10;
 
 /** Decides what an impact does. Nobody can hurt their own faction. */
 export class DamageResolver {
+  private readonly attackers = new Map<string, { readonly by: string; secondsLeft: number }>();
+
   constructor(
     private readonly world: WorldManager,
     private readonly emit: EmitEvent,
   ) {}
+
+  step(dt: number): void {
+    for (const [id, attacker] of this.attackers) {
+      attacker.secondsLeft -= dt;
+      if (attacker.secondsLeft <= 0) this.attackers.delete(id);
+    }
+  }
 
   resolveImpact({ projectile, hit }: Impact): void {
     const { faction } = projectile;
@@ -39,7 +50,9 @@ export class DamageResolver {
   resolveContact(aircraft: Aircraft, contact: Hit): void {
     const fatal = contact.surface !== 'aircraft';
     const damage = fatal ? Number.POSITIVE_INFINITY : COLLISION_DAMAGE;
-    if (aircraft.takeDamage(damage)) this.reportLoss(aircraft, fatal ? null : contact.id);
+    if (aircraft.takeDamage(damage)) {
+      this.reportLoss(aircraft, fatal ? (this.attackers.get(aircraft.id)?.by ?? null) : contact.id);
+    }
   }
 
   private explode(position: Vec3, onWater: boolean, by: string, faction: Faction): void {
@@ -56,6 +69,7 @@ export class DamageResolver {
 
   private damageAircraft(aircraft: Aircraft, amount: number, by: string, faction: Faction): void {
     if (aircraft.faction === faction || !aircraft.alive || amount <= 0) return;
+    this.attackers.set(aircraft.id, { by, secondsLeft: BLAME_SECONDS });
     this.emit({ type: 'aircraftHit', id: aircraft.id, by });
     if (aircraft.takeDamage(amount)) this.reportLoss(aircraft, by);
   }
@@ -69,6 +83,7 @@ export class DamageResolver {
   }
 
   private reportLoss(aircraft: Aircraft, by: string | null): void {
+    this.attackers.delete(aircraft.id);
     this.emit({ type: 'aircraftDestroyed', id: aircraft.id, by, position: aircraft.position });
   }
 }

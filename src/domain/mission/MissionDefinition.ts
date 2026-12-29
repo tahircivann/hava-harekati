@@ -62,7 +62,7 @@ export type Objective =
       readonly waves: readonly Wave[];
     }
   | { readonly kind: 'returnToBase'; readonly label: string }
-  | { readonly kind: 'duel'; readonly label: string; readonly kills: number };
+  | { readonly kind: 'duel'; readonly label: string; readonly points: number };
 
 export interface MissionDefinition {
   readonly id: string;

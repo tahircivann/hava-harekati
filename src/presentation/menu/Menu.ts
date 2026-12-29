@@ -2,6 +2,7 @@ import type { Pilot } from '../../application/GameSimulation';
 import { cleanCallsign } from '../../application/protocol';
 import { AIRCRAFT_SPECS, PLAYER_MODELS, type PlayerModel } from '../../domain/aircraft/AircraftSpec';
 import type { MissionDefinition } from '../../domain/mission/MissionDefinition';
+import type { PilotRecord } from '../../domain/mission/PilotRoster';
 import type { MissionStatus } from '../../domain/mission/MissionManager';
 import { CAMPAIGN, missionsOn, nextMission } from '../../domain/mission/missions';
 import { WORLD_MAPS } from '../../domain/world/maps';
@@ -297,11 +298,12 @@ export class Menu {
   showDebrief(context: FlightContext, status: MissionStatus): void {
     const won = status.phase === 'completed';
     const next = nextMission(context.mission);
-    const ranked = [...status.pilots].sort((a, b) => b.kills + b.structures - (a.kills + a.structures));
-    const teams = [...status.teams].sort((a, b) => b.kills - a.kills);
+    const versus = context.mission.mode !== 'coop';
+    const scoreOf = (p: PilotRecord): number => (versus ? p.points : p.kills + p.structures);
+    const ranked = [...status.pilots].sort((a, b) => scoreOf(b) - scoreOf(a));
+    const teams = [...status.teams].sort((a, b) => b.points - a.points);
     const winners = teams[0]?.team ?? null;
     if (winners) ranked.sort((a, b) => Number(b.team === winners) - Number(a.team === winners));
-    const versus = context.mission.mode !== 'coop';
     const best = winners ? ranked.some((p) => p.id === context.pilotId && p.team === winners) : ranked[0]?.id === context.pilotId;
     const winner = winners ? `${TEAM_NAMES[winners]} team` : (ranked[0]?.callsign ?? 'Nobody');
     const title = versus ? (best ? (winners ? 'Your team wins' : 'You win') : `${winner} wins`) : won ? 'Mission complete' : 'Mission failed';
@@ -310,11 +312,11 @@ export class Menu {
     this.show(
       h('h2', { className: (versus ? best : won) ? 'won' : 'lost' }, title),
       h('p', {}, `${context.mission.title}, ${minutes}:${seconds} in the air`),
-      winners ? h('p', { className: 'result' }, teams.map(({ team, kills }) => `${TEAM_NAMES[team]} ${kills}`).join(', ')) : null,
+      winners ? h('p', { className: 'result' }, teams.map(({ team, points }) => `${TEAM_NAMES[team]} ${points}`).join(', ')) : null,
       h(
         'table',
         {},
-        h('thead', {}, h('tr', {}, h('th', {}, 'Pilot'), h('th', {}, 'Aircraft'), h('th', {}, 'Targets'), h('th', {}, 'Lost'))),
+        h('thead', {}, h('tr', {}, h('th', {}, 'Pilot'), versus ? h('th', {}, 'Points') : null, h('th', {}, 'Aircraft'), versus ? null : h('th', {}, 'Targets'), h('th', {}, 'Lost'))),
         h(
           'tbody',
           {},
@@ -323,8 +325,9 @@ export class Menu {
               'tr',
               { style: `--livery:${liveryOf(p.id, status.pilots)}` },
               h('th', {}, p.callsign),
+              versus ? h('td', {}, String(p.points)) : null,
               h('td', {}, String(p.kills)),
-              h('td', {}, String(p.structures)),
+              versus ? null : h('td', {}, String(p.structures)),
               h('td', {}, String(p.losses)),
             ),
           ),

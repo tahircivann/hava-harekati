@@ -12,7 +12,7 @@ export type MissionPhase = 'active' | 'completed' | 'failed';
 
 export interface TeamScore {
   readonly team: Team;
-  readonly kills: number;
+  readonly points: number;
 }
 
 export interface MissionStatus {
@@ -34,6 +34,9 @@ export interface MissionStatus {
   readonly markers: readonly Vec3[];
 }
 
+/** In a dogfight or team battle, for the pilot and the team. */
+export const KILL_POINTS = 2;
+export const LOSS_POINTS = -1;
 /** After the first pilot is home, the others get this long to follow. */
 const LANDING_GRACE = 20;
 /** The next wave comes early when the sky is already clear. */
@@ -42,8 +45,8 @@ const EARLY_WAVE = 4;
 /** Runs one mission: places the opposition, tracks objectives and decides when it is won or lost. */
 export class MissionManager {
   readonly roster: PilotRoster;
-  /** Kept apart from the pilots' records: a team keeps the kills of a pilot who leaves. */
-  private readonly teamKills = new Map<Team, number>();
+  /** Kept apart from the pilots' records: a team keeps the points of a pilot who leaves. */
+  private readonly teamPoints = new Map<Team, number>();
   private phase: MissionPhase = 'active';
   private objectiveIndex = -1;
   private elapsed = 0;
@@ -64,7 +67,7 @@ export class MissionManager {
     private readonly emit: EmitEvent,
   ) {
     this.roster = new PilotRoster(definition.spares);
-    if (definition.mode === 'teams') for (const team of TEAMS) this.teamKills.set(team, 0);
+    if (definition.mode === 'teams') for (const team of TEAMS) this.teamPoints.set(team, 0);
   }
 
   /** Call once, after the first pilots have been enlisted: the opposition scales with them. */
@@ -77,19 +80,26 @@ export class MissionManager {
     if (this.phase !== 'active') return;
     if (event.type === 'aircraftDestroyed') {
       this.roster.reportLoss(event.id);
-      if (event.by !== null && event.by !== event.id) this.creditKill(event.by);
+      const killer = event.by === event.id ? null : event.by;
+      if (killer !== null) this.roster.creditKill(killer);
+      this.score(event.id, killer);
     } else if (event.type === 'structureDestroyed' && event.by !== null) {
       this.roster.creditStructure(event.by);
     }
   }
 
-  private creditKill(by: string): void {
-    this.roster.creditKill(by);
-    const team = this.roster.teamOf(by);
+  private score(victim: string, killer: string | null): void {
     const objective = this.current;
-    // The first team at the limit has won, even if the other gets there in the same moment.
-    if (!team || (objective && this.isAchieved(objective))) return;
-    this.teamKills.set(team, (this.teamKills.get(team) ?? 0) + 1);
+    // The first one at the limit has won, even if somebody else gets there in the same moment.
+    if (objective?.kind !== 'duel' || this.isAchieved(objective)) return;
+    this.addPoints(victim, LOSS_POINTS);
+    if (killer !== null) this.addPoints(killer, KILL_POINTS);
+  }
+
+  private addPoints(id: string, points: number): void {
+    this.roster.addPoints(id, points);
+    const team = this.roster.teamOf(id);
+    if (team) this.teamPoints.set(team, (this.teamPoints.get(team) ?? 0) + points);
   }
 
   step(dt: number): void {
@@ -119,7 +129,7 @@ export class MissionManager {
       spares: this.roster.spares,
       elapsed: this.elapsed,
       pilots: this.roster.pilots,
-      teams: [...this.teamKills].map(([team, kills]) => ({ team, kills })),
+      teams: [...this.teamPoints].map(([team, points]) => ({ team, points })),
       markers: objective && this.phase === 'active' ? this.markersFor(objective) : [],
     };
   }
@@ -196,9 +206,9 @@ export class MissionManager {
       case 'returnToBase':
         return { done: this.home.size, total: Math.max(1, this.roster.size) };
       case 'duel': {
-        const scores = this.teamKills.size > 0 ? [...this.teamKills.values()] : this.roster.pilots.map((p) => p.kills);
+        const scores = this.teamPoints.size > 0 ? [...this.teamPoints.values()] : this.roster.pilots.map((p) => p.points);
         const best = Math.max(0, ...scores);
-        return { done: best, total: objective.kills };
+        return { done: best, total: objective.points };
       }
     }
   }

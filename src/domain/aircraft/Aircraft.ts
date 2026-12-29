@@ -119,9 +119,10 @@ export class Aircraft {
     if (this.bombsLeft > maxBombs - 1e-6) this.bombsLeft = maxBombs;
   }
 
-  relaunch(start: FlightState): void {
+  /** The next aircraft of this pilot, with a share (0..1) of the full health. */
+  relaunch(start: FlightState, health = 1): void {
     this.flightState = start;
-    this.healthLeft = this.spec.maxHealth;
+    this.healthLeft = this.spec.maxHealth * health;
     this.ammoLeft = this.spec.maxAmmo;
     this.bombsLeft = this.spec.maxBombs;
   }

@@ -313,7 +313,7 @@ describe('flying together over a slow connection', () => {
     expect(own!.aircraft.faction).toBe('blue');
     expect(aircraft.filter((a) => a.faction === 'gold')).toHaveLength(2);
     expect(aircraft.filter((a) => a.faction === 'blue')).toHaveLength(2);
-    expect(mission.teams).toEqual([{ team: 'gold', kills: 0 }, { team: 'blue', kills: 0 }]);
+    expect(mission.teams).toEqual([{ team: 'gold', points: 0 }, { team: 'blue', points: 0 }]);
   });
 
   it('puts friends on different sides in a dogfight', () => {

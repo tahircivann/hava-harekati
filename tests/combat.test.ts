@@ -107,6 +107,22 @@ describe('machine gun', () => {
     expect(world.nearestHostile(shooter.position, GUARD, 5000)).toBeNull();
   });
 
+  it('gives the kill to the attacker when somebody hit flies into the ground, but not much later', () => {
+    const { projectiles, damage, add, events } = setUp();
+    const ground = { id: null, surface: 'ground', point: vec3(0, 0, 0) } as const;
+    const crashAfter = (id: string, seconds: number) => {
+      const target = add(id, RAIDERS, vec3(0, 600, -300));
+      projectiles.addBullet('me', GUARD, vec3(0, 600, 0), vec3(0, 0, -700), 1);
+      damage.resolveImpact({ projectile: [...projectiles.active].at(-1)!, hit: { id, surface: 'aircraft', point: target.position } });
+      damage.step(seconds);
+      damage.resolveContact(target, ground);
+    };
+    crashAfter('soon', 5);
+    crashAfter('late', 11);
+    expect(events).toContainEqual(expect.objectContaining({ type: 'aircraftDestroyed', id: 'soon', by: 'me' }));
+    expect(events).toContainEqual(expect.objectContaining({ type: 'aircraftDestroyed', id: 'late', by: null }));
+  });
+
   it('never hurts the own side', () => {
     const { projectiles, weapons, damage, add } = setUp();
     const shooter = add('me', GUARD, vec3(0, 600, 0));

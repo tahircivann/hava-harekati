@@ -4,6 +4,8 @@ import type { GameEvent } from '../../domain/shared/events';
 import { clamp } from '../../domain/shared/math';
 import type { Runway, WorldMap } from '../../domain/world/maps/WorldMap';
 import { h, setText } from '../dom';
+import { KILL_POINTS, LOSS_POINTS } from '../../domain/mission/MissionManager';
+import type { PilotRecord } from '../../domain/mission/PilotRoster';
 import { liveryOf, TEAM_COLOURS, TEAM_NAMES } from '../liveries';
 import { MarkerLayer, type Steering, type ViewProjection } from './MarkerLayer';
 import { Radar } from './Radar';
@@ -151,6 +153,9 @@ export class GameHUD {
   notice(events: readonly GameEvent[], frame: Frame, ownId: string): void {
     const nameOf = (id: string): string =>
       frame.mission.pilots.find((p) => p.id === id)?.callsign ?? (frame.structures.some((s) => s.id === id) ? 'Flak' : 'Raider');
+    const battle = frame.mission.kind === 'duel';
+    const won = battle ? ` +${KILL_POINTS}` : '';
+    const lost = battle ? ` −${-LOSS_POINTS}` : '';
     for (const event of events) {
       switch (event.type) {
         case 'aircraftHit':
@@ -162,11 +167,15 @@ export class GameHUD {
           break;
         case 'aircraftDestroyed': {
           if (event.by === ownId) this.markers.confirmHit(true);
-          if (event.id === ownId) this.report(event.by === null ? 'You crashed' : `${nameOf(event.by)} shot you down`, true);
-          else if (event.by === ownId) this.report(`You shot down ${withArticle(nameOf(event.id))}`, true);
+          if (event.id === ownId) this.report(`${event.by === null ? 'You crashed' : `${nameOf(event.by)} shot you down`}${lost}`, true);
+          else if (event.by === ownId) this.report(`You shot down ${withArticle(nameOf(event.id))}${won}`, true);
           else this.report(event.by === null ? `${nameOf(event.id)} crashed` : `${nameOf(event.by)} shot down ${withArticle(nameOf(event.id))}`, false);
           break;
         }
+        case 'playerLaunched':
+          // The first aircraft is as good as new, the next ones are not.
+          if (battle && event.id === ownId && lossesOf(ownId, frame) > 0) this.say('Half health: repair low over the runway');
+          break;
         case 'structureDestroyed':
           if (event.by === ownId) this.markers.confirmHit(true);
           break;
@@ -233,17 +242,18 @@ export class GameHUD {
     setText(this.note, mission.note);
     setText(this.spares, mission.spares === null ? '' : `${mission.spares} spare aircraft`);
 
-    const text = mission.pilots.length > 1 ? JSON.stringify([mission.teams, mission.pilots.map((p) => [p.id, p.kills])]) : '';
+    const scoreOf = (p: PilotRecord): number => (versus ? p.points : p.kills);
+    const text = mission.pilots.length > 1 ? JSON.stringify([mission.teams, mission.pilots.map((p) => [p.id, scoreOf(p)])]) : '';
     if (text !== this.scoreText) {
       this.scoreText = text;
-      const ranked = text ? [...mission.pilots].sort((a, b) => b.kills - a.kills) : [];
-      const row = (name: string, kills: number, livery: string, className = ''): HTMLElement =>
-        h('li', { className, style: `--livery:${livery}` }, h('span', {}, name), h('b', {}, String(kills)));
+      const ranked = text ? [...mission.pilots].sort((a, b) => scoreOf(b) - scoreOf(a)) : [];
+      const row = (name: string, score: number, livery: string, className = ''): HTMLElement =>
+        h('li', { className, style: `--livery:${livery}` }, h('span', {}, name), h('b', {}, String(score)));
       const rowsOf = (pilots: typeof ranked): HTMLElement[] =>
-        pilots.map((p) => row(p.callsign, p.kills, liveryOf(p.id, mission.pilots)));
+        pilots.map((p) => row(p.callsign, scoreOf(p), liveryOf(p.id, mission.pilots)));
       this.scores.replaceChildren(
-        ...mission.teams.flatMap(({ team, kills }) => [
-          row(TEAM_NAMES[team], kills, TEAM_COLOURS[team], 'team'),
+        ...mission.teams.flatMap(({ team, points }) => [
+          row(TEAM_NAMES[team], points, TEAM_COLOURS[team], 'team'),
           ...rowsOf(ranked.filter((p) => p.team === team)),
         ]),
         ...rowsOf(ranked.filter((p) => p.team === null)),
@@ -281,5 +291,7 @@ export class GameHUD {
     setTimeout(() => line.remove(), 6000);
   }
 }
+
+const lossesOf = (id: string, { mission }: Frame): number => mission.pilots.find((p) => p.id === id)?.losses ?? 0;
 
 const withArticle = (name: string): string => (name === 'Raider' ? 'a raider' : name);

@@ -155,7 +155,7 @@ describe('MissionManager', () => {
     expect(simulation.mission.status().phase).toBe('failed');
   }, 30_000);
 
-  it('makes every pilot an opponent in a dogfight and ends it at the kill limit', () => {
+  it('makes every pilot an opponent in a dogfight and ends it at the point limit', () => {
     const simulation = createSimulation(DOGFIGHT, 2);
     simulation.step(new Map());
     const [first, second] = [...simulation.world.aircraft];
@@ -163,6 +163,32 @@ describe('MissionManager', () => {
     for (let i = 0; i < 10; i++) simulation.mission.observe({ type: 'aircraftDestroyed', id: 'p2', by: 'p1', position: second!.position });
     simulation.step(new Map());
     expect(simulation.mission.status().phase).toBe('completed');
+  });
+});
+
+describe('losing an aircraft', () => {
+  const crash = (simulation: GameSimulation) => {
+    simulation.step(new Map());
+    simulation.world.findAircraft('p1')!.takeDamage(Infinity);
+    simulation.mission.observe({ type: 'aircraftDestroyed', id: 'p1', by: null, position: vec3(0, 0, 0) });
+    for (let t = 0; t < 4; t += TICK) simulation.step(new Map());
+    const { loadout, spec, alive } = simulation.world.findAircraft('p1')!;
+    expect(alive).toBe(true);
+    return loadout.health / spec.maxHealth;
+  };
+
+  it('costs a point and half the health of the next aircraft in battles between players', () => {
+    for (const definition of [DOGFIGHT, TEAM_BATTLE]) {
+      const simulation = createSimulation(definition);
+      expect(crash(simulation)).toBeCloseTo(0.5, 1);
+      expect(simulation.mission.status().pilots[0]).toMatchObject({ points: -1, losses: 1 });
+    }
+  });
+
+  it('costs a spare aircraft in missions, and the next one is as good as new', () => {
+    const simulation = createSimulation(CAMPAIGN[0]!);
+    expect(crash(simulation)).toBe(1);
+    expect(simulation.mission.status().spares).toBe(CAMPAIGN[0]!.spares! - 1);
   });
 });
 
@@ -218,7 +244,7 @@ describe('team battle', () => {
     simulation.addPilot({ id, callsign: id, model: 'kestrel', team });
   const kill = (simulation: GameSimulation, by: string, id: string) =>
     simulation.mission.observe({ type: 'aircraftDestroyed', id, by, position: vec3(0, 0, 0) });
-  const scoresOf = (simulation: GameSimulation) => simulation.mission.status().teams.map(({ kills }) => kills);
+  const scoresOf = (simulation: GameSimulation) => simulation.mission.status().teams.map(({ points }) => points);
 
   it.each(BATTLES.map((mission) => [mission.map, mission] as const))(
     'over %s: two against two, everybody fights and nobody hurts the own team',
@@ -231,7 +257,7 @@ describe('team battle', () => {
       const kills = events.flatMap((e) => (e.type === 'aircraftDestroyed' && e.by !== null ? [e] : []));
       expect(kills.length).toBeGreaterThan(2);
       for (const { id, by } of kills) expect(teamOf.get(by!)).not.toBe(teamOf.get(id));
-      expect(scoresOf(simulation).reduce((a, b) => a + b, 0)).toBe(kills.length);
+      expect(scoresOf(simulation).reduce((a, b) => a + b, 0)).toBe(simulation.mission.roster.pilots.reduce((sum, p) => sum + p.points, 0));
       expect(events.filter((e) => e.type === 'aircraftDestroyed' && e.by === null && e.id !== 'p1')).toEqual([]);
     },
     30_000,
@@ -256,6 +282,22 @@ describe('team battle', () => {
     }
   });
 
+  it('starts new aircraft away from the enemy and clear of the ground', () => {
+    for (const definition of BATTLES) {
+      const { world } = createSimulation(definition);
+      const enemy = [...world.aircraft][0]!;
+      for (let angle = 0; angle < Math.PI * 2; angle += Math.PI / 4) {
+        enemy.relaunch(world.arenaLaunch(angle));
+        const start = world.safeArenaLaunch('blue');
+        expect(distance(start.position, enemy.position)).toBeGreaterThan(2400);
+        for (let t = 0; t <= 5; t++) {
+          const { x, y, z } = addScaled(start.position, vec3(-Math.sin(start.attitude.yaw), 0, -Math.cos(start.attitude.yaw)), t * start.speed);
+          expect(y - world.terrain.skylineAt(x, z)).toBeGreaterThan(60);
+        }
+      }
+    }
+  });
+
   it('keeps the teams equal while friends come and go, and keeps the score', () => {
     const simulation = createSimulation(TEAM_BATTLE);
     simulation.step(new Map());
@@ -267,7 +309,7 @@ describe('team battle', () => {
     expect(sidesOf(simulation)).toEqual([3, 3]);
     simulation.removePilot('p2');
     expect(sidesOf(simulation)).toEqual([2, 2]);
-    expect(scoresOf(simulation)).toEqual([0, 1]);
+    expect(scoresOf(simulation)).toEqual([-1, 2]);
     simulation.removePilot('p3');
     simulation.removePilot('p4');
     expect(sidesOf(simulation)).toEqual([2, 2]);
@@ -294,12 +336,12 @@ describe('team battle', () => {
     expect(sidesOf(full)).toEqual([4, 4]);
   });
 
-  it('ends at the kill limit of the team, with one winner', () => {
+  it('ends at the point limit of the team, with one winner', () => {
     const simulation = createSimulation(TEAM_BATTLE);
     join(simulation, 'p2', 'blue');
     join(simulation, 'p3', 'gold');
     simulation.step(new Map());
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 13; i++) {
       kill(simulation, i % 2 ? 'p1' : 'p3', 'p2');
       kill(simulation, 'p2', 'p1');
     }
@@ -309,7 +351,7 @@ describe('team battle', () => {
     kill(simulation, 'p1', 'p2');
     simulation.step(new Map());
     expect(simulation.mission.status().phase).toBe('completed');
-    expect(scoresOf(simulation)).toEqual([9, 10]);
+    expect(scoresOf(simulation)).toEqual([12, 15]);
   });
 });
 

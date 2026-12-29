@@ -74,6 +74,10 @@ With `mode: 'teams'` the faction of a pilot is their team, `gold` or `blue`. Eve
 - `GameSimulation.balanceTeams` applies it at the start and whenever somebody joins or leaves. The AI pilots come from `rivals`.
 - `MissionManager` counts the score of a team apart from its pilots, so it stays when a pilot leaves.
 
+## Losing an aircraft
+
+Missions have a limited number of spare aircraft. Dogfights and team battles do not, so there a loss costs a point (`LOSS_POINTS`) and the next aircraft of a player starts with half its health, on the side of the map farthest from the enemy. AI pilots cannot repair and get a full one. Whoever flies into the ground within ten seconds after a hit counts as shot down by the attacker (`DamageResolver`), so nobody can deny a kill by crashing.
+
 ## Multiplayer
 
 - The host's browser runs the only real simulation and sends its state 20 times per second.

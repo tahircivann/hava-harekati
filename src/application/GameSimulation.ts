@@ -25,6 +25,8 @@ export const TICK = 1 / TICK_RATE;
 
 const SERVICE_PER_SECOND = 0.4;
 const LAUNCH_SLOTS = 4;
+/** In battles between players there are no spares to run out of. Instead the next aircraft needs a repair first. AI pilots cannot repair, so they are spared this. */
+const BATTLE_RELAUNCH_HEALTH = 0.5;
 /** Radians between the places where a team appears, on its own side of the map. */
 const TEAM_SPREAD = 0.2;
 /** Where AI pilots look for a fight: around the middle of the map. */
@@ -180,6 +182,7 @@ export class GameSimulation {
       const input = this.lastInputs.get(aircraft.id) ?? NEUTRAL_INPUT;
       this.weapons.update(aircraft, input, this.aimAssistFor(aircraft.id), TICK);
     }
+    this.damage.step(TICK);
     this.turrets.step(TICK);
     for (const impact of this.projectiles.step(TICK)) this.damage.resolveImpact(impact);
     this.resolveContacts();
@@ -253,7 +256,8 @@ export class GameSimulation {
 
   private relaunch(id: string): void {
     const aircraft = this.world.findAircraft(id);
-    aircraft?.relaunch(this.launchState(aircraft.faction));
+    if (this.mission.definition.mode === 'coop') aircraft?.relaunch(this.launchState(aircraft.faction));
+    else aircraft?.relaunch(this.world.safeArenaLaunch(aircraft.faction), this.ai.controls(id) ? 1 : BATTLE_RELAUNCH_HEALTH);
     this.pending.push({ type: 'playerLaunched', id });
   }
 

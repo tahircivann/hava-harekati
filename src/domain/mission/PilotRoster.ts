@@ -5,6 +5,8 @@ export interface PilotRecord {
   readonly callsign: string;
   /** Null unless this is a team battle. */
   readonly team: Team | null;
+  /** Score in a dogfight or team battle. */
+  readonly points: number;
   readonly kills: number;
   readonly structures: number;
   readonly losses: number;
@@ -45,6 +47,7 @@ export class PilotRoster {
       id,
       callsign,
       team,
+      points: 0,
       kills: 0,
       structures: 0,
       losses: 0,
@@ -63,6 +66,10 @@ export class PilotRoster {
 
   creditKill(id: string): void {
     this.update(id, (r) => ({ kills: r.kills + 1 }));
+  }
+
+  addPoints(id: string, points: number): void {
+    this.update(id, (r) => ({ points: r.points + points }));
   }
 
   creditStructure(id: string): void {

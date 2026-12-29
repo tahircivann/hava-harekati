@@ -5,6 +5,7 @@ import { addScaled, distance, forwardOf, horizontalDistance, vec3, type Vec3 } f
 import { Structure, type StructurePlacement } from './Structure';
 import type { Terrain } from './Terrain';
 
+const SAFE_PLACES = 8;
 export const SERVICE_RADIUS = 380;
 export const SERVICE_HEIGHT = 130;
 
@@ -84,6 +85,16 @@ export class WorldManager {
     const offset = (slot % 2 === 0 ? 1 : -1) * Math.ceil(slot / 2) * 28;
     const position = addScaled(addScaled(this.runway, along, -200 - slot * 14), side, offset);
     return FlightController.launch({ ...position, y: this.runway.y + 38 }, yaw, 72, 0.12);
+  }
+
+  /** The place on that circle where the nearest hostile is farthest away, so nobody can wait there for a new aircraft. */
+  safeArenaLaunch(faction: Faction): FlightState {
+    const places = Array.from({ length: SAFE_PLACES }, (_, i) => {
+      const start = this.arenaLaunch((i / SAFE_PLACES) * Math.PI * 2);
+      const hostile = this.nearestHostile(start.position, faction, Infinity);
+      return { start, gap: hostile ? distance(start.position, hostile.position) : 0 };
+    });
+    return places.reduce((best, place) => (place.gap > best.gap ? place : best)).start;
   }
 
   /** On a circle around the middle of the map, facing inwards. */
