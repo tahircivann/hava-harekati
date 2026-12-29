@@ -587,6 +587,10 @@ button.primary:disabled {
   font-weight: 600;
   color: var(--yellow);
 }
+.alert.danger {
+  color: var(--red);
+  font-size: 28px;
+}
 
 .side {
   position: absolute;
@@ -768,7 +772,20 @@ button.primary:disabled {
   width: 9px;
   height: 20px;
 }
-.bombs .spent {
+.bombs.rockets {
+  grid-template-columns: repeat(4, 9px);
+}
+.bombs.rockets i {
+  width: 9px;
+  height: 32px;
+  border-radius: 9px 9px 0 0 / 14px 14px 0 0;
+  background: var(--red);
+}
+.bombs.smoke i {
+  height: 13px;
+  border-radius: 50%;
+}
+.bombs.bombs .spent {
   background: rgb(246 238 218 / 0.2);
 }
 
@@ -840,6 +857,12 @@ button.primary:disabled {
   bottom: 18px;
   width: 72px;
   height: 72px;
+}
+.touch-button.smoke {
+  right: calc(190px + env(safe-area-inset-right));
+  bottom: 100px;
+  width: 62px;
+  height: 62px;
 }
 .touch-button.boost {
   right: calc(112px + env(safe-area-inset-right));
@@ -982,6 +1005,11 @@ button.primary:disabled {
   }
 }
 @media (orientation: portrait) {
+  /* Further left the thumb steers. */
+  .touch-button.smoke {
+    right: calc(100px + env(safe-area-inset-right));
+    bottom: 180px;
+  }
   .hud:has(+ .touch:not([hidden])) {
     .objective {
       top: 122px;
@@ -991,17 +1019,17 @@ button.primary:disabled {
       top: 190px;
     }
     .side {
-      top: 180px;
+      top: 250px;
     }
     .panel.left,
     .panel.right {
-      bottom: 236px;
+      bottom: 266px;
     }
     .panel.middle {
-      bottom: 222px;
+      bottom: 252px;
     }
     .alert {
-      bottom: 310px;
+      bottom: 340px;
     }
   }
 }

@@ -121,6 +121,7 @@ export class App implements MenuActions {
     this.renderer.render(frame, events, this.camera.camera, this.camera.hidesOwnAircraft, seconds);
     if (this.flying) {
       this.hud.notice(events, frame, session.pilotId);
+      if (frame.own) this.input.touch.carry(frame.own.maxRockets > 0);
       this.hud.update(frame, this.project, this.input, seconds);
       this.sound.play(events, session.pilotId, this.camera.camera.position);
       this.watchForEnd(events);

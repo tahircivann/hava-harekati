@@ -133,7 +133,9 @@ export class GuestSession implements GameSession {
     if (own?.alive) {
       this.previousOwn = own.flight;
       own.fly(keepInAirspace(own.flight, input), TICK);
-      this.weapons.update(own, input, AIM_ASSIST.local, TICK);
+      // Rockets and smoke come from the host. Only the seeker works here, for the marker on the screen.
+      const predicted = { ...input, bomb: input.bomb && own.spec.maxRockets === 0, smoke: false };
+      this.weapons.update(own, predicted, AIM_ASSIST.local, TICK);
     }
     for (const aircraft of this.world.aircraft) {
       if (!aircraft.alive) this.collision.remove(aircraft.id);
@@ -162,7 +164,7 @@ export class GuestSession implements GameSession {
     const trusted =
       this.triggerReleasedFor < 0.5 && wasAlive && Math.abs(local.ammo - state.loadout.ammo) < AMMO_TOLERANCE;
     own.synchronize(state.flight, {
-      health: state.loadout.health,
+      ...state.loadout,
       ammo: trusted ? local.ammo : state.loadout.ammo,
       bombs: trusted ? Math.min(local.bombs, state.loadout.bombs) : state.loadout.bombs,
     });
@@ -224,6 +226,12 @@ export class GuestSession implements GameSession {
         next.loadout,
       );
     }
+    this.projectiles.showRockets(
+      to.rockets.map((next) => {
+        const before = from.rockets.find(({ id }) => id === next.id) ?? next;
+        return { ...next, position: lerpVec(before.position, next.position, t) };
+      }),
+    );
     for (const { id } of [...this.world.aircraft]) {
       if (present.has(id)) continue;
       this.world.removeAircraft(id);

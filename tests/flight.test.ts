@@ -267,7 +267,7 @@ describe('sanitizeInput', () => {
   it('clamps and repairs what other machines send', () => {
     expect(
       sanitizeInput({ steerX: 99, steerY: Number.NaN, throttle: 'full', boost: 1, fire: true }),
-    ).toEqual({ aim: null, steerX: 1, steerY: 0, throttle: 0, roll: 0, rudder: 0, airbrake: false, flaps: false, boost: false, fire: true, bomb: false });
+    ).toEqual({ aim: null, steerX: 1, steerY: 0, throttle: 0, roll: 0, rudder: 0, airbrake: false, flaps: false, boost: false, fire: true, bomb: false, smoke: false });
   });
   it('accepts an aim point only when it is complete', () => {
     expect(sanitizeInput({ aim: { yaw: 0.5, pitch: 9 } }).aim).toEqual({ yaw: 0.5, pitch: Math.PI / 2 });

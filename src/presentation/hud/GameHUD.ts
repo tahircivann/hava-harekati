@@ -93,7 +93,9 @@ export class GameHUD {
   private readonly altitude = h('b');
   private readonly flaps = new FlapGauge();
   private readonly load = h('b');
+  private readonly weapon = h('span', {}, 'Bombs');
   private readonly bombs = h('div', { className: 'bombs' });
+  private readonly smoke = h('div', { className: 'bombs smoke' });
   private readonly hull = h('i');
   private readonly spares = h('span', { className: 'spares' });
   private readonly step = h('span');
@@ -139,7 +141,7 @@ export class GameHUD {
         ),
       ),
       h('div', { className: 'panel middle' }, h('span', {}, 'Hull'), h('div', { className: 'bar hull' }, this.hull), this.spares),
-      h('div', { className: 'panel right' }, h('div', { className: 'load' }, h('span', {}, 'Bombs'), this.bombs), this.ammo.root),
+      h('div', { className: 'panel right' }, h('div', { className: 'load' }, this.weapon, this.bombs, h('span', {}, 'Smoke'), this.smoke), this.ammo.root),
     );
   }
 
@@ -205,12 +207,13 @@ export class GameHUD {
     if (this.base) this.radar.draw(frame, this.base);
     this.updateMission(frame.mission);
     if (frame.own) this.updateInstruments(frame.own);
-    setText(this.alert, this.alertFor(frame) || (steering.flaps && frame.own?.flapsHeldUp ? 'Too fast for flaps' : ''));
+    this.alert.classList.toggle('danger', frame.own?.threat != null && !frame.own.aircraft.smoking);
+    setText(this.alert, this.alertFor(frame, steering) || (steering.flaps && frame.own?.flapsHeldUp ? 'Too fast for flaps' : ''));
   }
 
   private updateInstruments(own: OwnFrame): void {
     const { aircraft } = own;
-    this.speed.set(String(Math.round(aircraft.speed * 3.6)), aircraft.speed / 160);
+    this.speed.set(String(Math.round(aircraft.speed * 3.6)), aircraft.speed / 180);
     this.ammo.set(String(own.ammo), own.ammo / own.maxAmmo, own.ammo < 80);
     setText(this.altitude, String(Math.max(0, Math.round(own.altitude))));
     setText(this.load, aircraft.load.toFixed(1));
@@ -221,11 +224,11 @@ export class GameHUD {
     this.boost.style.width = `${Math.round(own.boostCharge * 100)}%`;
     this.hull.style.width = `${Math.round(aircraft.health * 100)}%`;
     this.hull.parentElement?.classList.toggle('alarm', aircraft.health < 0.35);
-    if (this.bombs.childElementCount !== own.maxBombs) {
-      this.bombs.classList.toggle('many', own.maxBombs > 6);
-      this.bombs.replaceChildren(...Array.from({ length: own.maxBombs }, () => h('i')));
-    }
-    [...this.bombs.children].forEach((pip, i) => pip.classList.toggle('spent', i >= own.bombs));
+    const rockets = own.maxRockets > 0;
+    setText(this.weapon, rockets ? 'Rockets' : 'Bombs');
+    this.bombs.classList.toggle('rockets', rockets);
+    showPips(this.bombs, rockets ? own.rockets : own.bombs, rockets ? own.maxRockets : own.maxBombs);
+    showPips(this.smoke, own.smoke, own.maxSmoke);
   }
 
   private updateMission(mission: MissionStatus): void {
@@ -261,7 +264,7 @@ export class GameHUD {
     }
   }
 
-  private alertFor(frame: Frame): string {
+  private alertFor(frame: Frame, steering: Steering): string {
     const { own, mission } = frame;
     if (!own || mission.phase !== 'active') return '';
     if (!own.aircraft.alive) {
@@ -269,9 +272,13 @@ export class GameHUD {
       if (record?.grounded) return 'No spare aircraft left. Your friends are still flying.';
       return `New aircraft in ${Math.ceil(record?.relaunchIn ?? 0)}`;
     }
+    if (own.aircraft.smoking) return 'Hidden in smoke';
+    if (own.threat !== null) {
+      return own.smoke > 0 ? `Rocket! Lay smoke${steering.usesTouch ? '' : ' with R'}` : 'Rocket! Turn hard';
+    }
     if (own.outsideAirspace) return 'Turning back to the battle';
     if (own.stalling) return 'Too slow: lower the nose';
-    const needsService = own.ammo < own.maxAmmo * 0.95 || own.bombs < own.maxBombs || own.aircraft.health < 1;
+    const needsService = own.ammo < own.maxAmmo * 0.95 || own.bombs < own.maxBombs || own.rockets < own.maxRockets || own.smoke < own.maxSmoke || own.aircraft.health < 1;
     if (own.overBase && needsService) return 'Repairing and rearming';
     if (own.ammo === 0) return 'Out of ammunition. Rearm low over the runway.';
     return '';
@@ -295,3 +302,12 @@ export class GameHUD {
 const lossesOf = (id: string, { mission }: Frame): number => mission.pilots.find((p) => p.id === id)?.losses ?? 0;
 
 const withArticle = (name: string): string => (name === 'Raider' ? 'a raider' : name);
+
+/** One mark for each bomb, rocket or smoke screen, faded when used. */
+const showPips = (box: HTMLElement, left: number, most: number): void => {
+  if (box.childElementCount !== most) {
+    box.classList.toggle('many', most > 6);
+    box.replaceChildren(...Array.from({ length: most }, () => h('i')));
+  }
+  [...box.children].forEach((pip, i) => pip.classList.toggle('spent', i >= left));
+};

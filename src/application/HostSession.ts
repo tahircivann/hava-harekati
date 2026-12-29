@@ -132,6 +132,7 @@ export class HostSession implements GameSession {
       type: 'snapshot',
       tick,
       aircraft: [...world.aircraft].map(describeAircraft),
+      rockets: this.simulation.projectiles.rockets,
       structures: [...world.structures].map((s) => [s.id, s.health] as const),
       mission: mission.status(),
       events: this.guestEvents,

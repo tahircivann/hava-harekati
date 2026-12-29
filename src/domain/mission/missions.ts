@@ -383,7 +383,7 @@ const createTeamBattle = (map: MapId, id: string, place: string): MissionDefinit
   objectives: [{ kind: 'duel', label: `First team to ${POINTS_TO_WIN} points wins`, points: POINTS_TO_WIN, seconds: BATTLE_MINUTES * 60 }],
   rivals: [
     { callsign: 'Poyraz', model: 'kestrel', skill: 'regular' },
-    { callsign: 'Lodos', model: 'swift', skill: 'regular' },
+    { callsign: 'Lodos', model: 'f16', skill: 'regular' },
     { callsign: 'Karayel', model: 'heron', skill: 'regular' },
     { callsign: 'Meltem', model: 'kestrel', skill: 'rookie' },
     { callsign: 'Bora', model: 'swift', skill: 'rookie' },

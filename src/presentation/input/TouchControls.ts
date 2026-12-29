@@ -1,8 +1,8 @@
-import { h } from '../dom';
+import { h, setText } from '../dom';
 
 const STICK_REACH = 58;
 
-type Hold = 'fire' | 'bomb' | 'boost' | 'brake';
+type Hold = 'fire' | 'bomb' | 'boost' | 'brake' | 'smoke';
 
 /**
  * On-screen controls for phones and tablets. The left half of the screen is a stick that appears
@@ -17,6 +17,7 @@ export class TouchControls {
   private readonly held = new Set<Hold>();
   private readonly knob = h('i');
   private readonly base = h('div', { className: 'touch-stick' }, this.knob);
+  private readonly bombButton = this.holdButton('bomb', 'Bomb');
   private stickPointer: number | null = null;
   private centre = { x: 0, y: 0 };
 
@@ -32,7 +33,8 @@ export class TouchControls {
       { className: 'touch', hidden: true },
       zone,
       this.holdButton('fire', 'Fire'),
-      this.holdButton('bomb', 'Bomb'),
+      this.bombButton,
+      this.holdButton('smoke', 'Smoke'),
       this.holdButton('boost', 'Boost'),
       this.holdButton('brake', 'Brake'),
       tapButton('pause', 'Menu', () => this.onPause()),
@@ -46,6 +48,11 @@ export class TouchControls {
 
   isHeld(control: Hold): boolean {
     return this.held.has(control);
+  }
+
+  /** The same button drops bombs or fires rockets. */
+  carry(rockets: boolean): void {
+    setText(this.bombButton, rockets ? 'Rocket' : 'Bomb');
   }
 
   show(visible: boolean): void {

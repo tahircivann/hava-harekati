@@ -71,6 +71,10 @@ export class Structure {
   get health(): number {
     return this.healthLeft;
   }
+  /** Half way up, where rockets aim. */
+  get middle(): Vec3 {
+    return { ...this.position, y: this.position.y + this.spec.hull.y };
+  }
   get standing(): boolean {
     return this.healthLeft > 0;
   }

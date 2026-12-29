@@ -56,7 +56,8 @@ const KEYS: readonly (readonly [string, string])[] = [
   ['Mouse', 'Aim: the aircraft flies to the yellow ring'],
   ['Arrows', 'Stick: turn, climb, dive, loop'],
   ['Left button or F', 'Machine gun'],
-  ['Right button or B', 'Drop bomb'],
+  ['Right button or B', 'Drop bomb, or fire a rocket from the F-16'],
+  ['R', 'Smoke: hides you and shakes off rockets'],
   ['W / S', 'Throttle'],
   ['A / D', 'Roll by hand'],
   ['Q / E', 'Rudder: swing the nose left or right'],
@@ -71,7 +72,8 @@ const KEYS: readonly (readonly [string, string])[] = [
 
 const TOUCH_KEYS: readonly (readonly [string, string])[] = [
   ['Left thumb', 'Stick, anywhere on the left half. Hold it up for a loop'],
-  ['Fire, Bomb', 'Hold to shoot, tap to drop'],
+  ['Fire, Bomb', 'Hold to shoot, tap to drop. The F-16 has rockets instead'],
+  ['Smoke', 'Hides you and shakes off rockets'],
   ['Boost, Brake', 'Hold. Otherwise you fly at full power'],
   ['View', 'Change view'],
   ['Menu', 'Pause'],
@@ -81,6 +83,7 @@ const CHARACTER: Readonly<Record<PlayerModel, string>> = {
   kestrel: 'Good at everything',
   swift: 'Fast and nimble, but fragile',
   heron: 'Tough bomber with twelve bombs, turns slowly',
+  f16: 'Jet with four homing rockets, but it turns wide',
 };
 
 const SKIES: readonly (readonly [Settings['sky'], string])[] = [
@@ -448,7 +451,7 @@ export class Menu {
       { className: 'aircraft' },
       h('legend', {}, 'Your aircraft'),
       ...PLAYER_MODELS.map((model) => {
-        const { name, flight, maxHealth, maxBombs } = AIRCRAFT_SPECS[model];
+        const { name, flight, maxHealth, maxBombs, maxRockets } = AIRCRAFT_SPECS[model];
         return h(
           'label',
           {},
@@ -467,10 +470,10 @@ export class Menu {
           h(
             'span',
             { className: 'stats' },
-            bar('Speed', (flight.boostSpeed - 90) / 66),
+            bar('Speed', (flight.boostSpeed - 90) / 82),
             bar('Turning', (flight.maxLoad / flight.cornerSpeed - 0.06) / 0.045),
             bar('Armour', maxHealth / 165),
-            bar('Bombs', maxBombs / 12),
+            maxRockets > 0 ? bar('Rockets', maxRockets / 4) : bar('Bombs', maxBombs / 12),
           ),
         );
       }),

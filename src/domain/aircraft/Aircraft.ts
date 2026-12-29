@@ -5,6 +5,8 @@ import { clamp, forwardOf, scale, type Vec3 } from '../shared/math';
 import { AIRCRAFT_SPECS, type AircraftModel, type AircraftSpec } from './AircraftSpec';
 
 const BOMB_INTERVAL = 0.45;
+const ROCKET_INTERVAL = 1;
+export const SMOKE_SECONDS = 4;
 
 export interface AircraftIdentity {
   readonly id: string;
@@ -17,6 +19,16 @@ export interface Loadout {
   readonly health: number;
   readonly ammo: number;
   readonly bombs: number;
+  readonly rockets: number;
+  readonly smoke: number;
+  /** Seconds the current smoke screen still lasts. */
+  readonly smokeTime: number;
+}
+
+/** What the seeker of the rockets looks at. It can be fired at when `progress` reaches 1. */
+export interface Lock {
+  readonly targetId: string;
+  readonly progress: number;
 }
 
 /**
@@ -34,6 +46,11 @@ export class Aircraft {
   private healthLeft: number;
   private ammoLeft: number;
   private bombsLeft: number;
+  private rocketsLeft: number;
+  private smokeLeft: number;
+  private smokeTime = 0;
+  private rocketCooldown = 0;
+  lock: Lock | null = null;
   private gunCooldown = 0;
   private bombCooldown = 0;
   private nextMuzzle = 0;
@@ -48,6 +65,8 @@ export class Aircraft {
     this.healthLeft = this.spec.maxHealth;
     this.ammoLeft = this.spec.maxAmmo;
     this.bombsLeft = this.spec.maxBombs;
+    this.rocketsLeft = this.spec.maxRockets;
+    this.smokeLeft = this.spec.maxSmoke;
   }
 
   get flight(): FlightState {
@@ -62,14 +81,27 @@ export class Aircraft {
   get alive(): boolean {
     return this.healthLeft > 0;
   }
+  /** Inside its own smoke screen, where nobody can aim at it. */
+  get hidden(): boolean {
+    return this.smokeTime > 0;
+  }
   get loadout(): Loadout {
-    return { health: this.healthLeft, ammo: this.ammoLeft, bombs: this.bombsLeft };
+    return {
+      health: this.healthLeft,
+      ammo: this.ammoLeft,
+      bombs: this.bombsLeft,
+      rockets: this.rocketsLeft,
+      smoke: this.smokeLeft,
+      smokeTime: this.smokeTime,
+    };
   }
   get fullyServiced(): boolean {
     return (
       this.healthLeft === this.spec.maxHealth &&
       this.ammoLeft === this.spec.maxAmmo &&
-      this.bombsLeft === this.spec.maxBombs
+      this.bombsLeft === this.spec.maxBombs &&
+      this.rocketsLeft === this.spec.maxRockets &&
+      this.smokeLeft === this.spec.maxSmoke
     );
   }
 
@@ -80,6 +112,8 @@ export class Aircraft {
   cool(dt: number): void {
     this.gunCooldown = Math.max(0, this.gunCooldown - dt);
     this.bombCooldown = Math.max(0, this.bombCooldown - dt);
+    this.rocketCooldown = Math.max(0, this.rocketCooldown - dt);
+    this.smokeTime = Math.max(0, this.smokeTime - dt);
   }
 
   /** Uses one round and returns the muzzle it leaves from, or null when the gun cannot fire. */
@@ -101,6 +135,22 @@ export class Aircraft {
     return true;
   }
 
+  /** Uses one rocket and returns its number, counted from 0, or null when none can be fired. */
+  takeRocket(): number | null {
+    if (!this.alive || this.rocketCooldown > 0 || this.rocketsLeft < 1) return null;
+    this.rocketsLeft -= 1;
+    this.rocketCooldown = ROCKET_INTERVAL;
+    return Math.floor(this.rocketsLeft);
+  }
+
+  /** Starts a smoke screen. Returns false when none is left or one is still running. */
+  laySmoke(): boolean {
+    if (!this.alive || this.hidden || this.smokeLeft < 1) return false;
+    this.smokeLeft -= 1;
+    this.smokeTime = SMOKE_SECONDS;
+    return true;
+  }
+
   /** Returns true when this damage destroyed the aircraft. */
   takeDamage(amount: number): boolean {
     if (!this.alive || amount <= 0) return false;
@@ -111,12 +161,12 @@ export class Aircraft {
   /** Repairs and rearms a share (0..1) of the full loadout. */
   service(share: number): void {
     if (!this.alive) return;
-    const { maxHealth, maxAmmo, maxBombs } = this.spec;
+    const { maxHealth, maxAmmo, maxBombs, maxRockets, maxSmoke } = this.spec;
     this.healthLeft = clamp(this.healthLeft + maxHealth * share, 0, maxHealth);
     this.ammoLeft = Math.min(maxAmmo, Math.ceil(this.ammoLeft + maxAmmo * share));
-    this.bombsLeft = Math.min(maxBombs, this.bombsLeft + maxBombs * share);
-    // Bombs are whole, but fractions accumulate while servicing.
-    if (this.bombsLeft > maxBombs - 1e-6) this.bombsLeft = maxBombs;
+    this.bombsLeft = refill(this.bombsLeft, maxBombs, share);
+    this.rocketsLeft = refill(this.rocketsLeft, maxRockets, share);
+    this.smokeLeft = refill(this.smokeLeft, maxSmoke, share);
   }
 
   /** The next aircraft of this pilot, with a share (0..1) of the full health. */
@@ -125,6 +175,10 @@ export class Aircraft {
     this.healthLeft = this.spec.maxHealth * health;
     this.ammoLeft = this.spec.maxAmmo;
     this.bombsLeft = this.spec.maxBombs;
+    this.rocketsLeft = this.spec.maxRockets;
+    this.smokeLeft = this.spec.maxSmoke;
+    this.smokeTime = 0;
+    this.lock = null;
   }
 
   /** Overwrites state with what the host reports. Used only by network replicas. */
@@ -133,5 +187,14 @@ export class Aircraft {
     this.healthLeft = loadout.health;
     this.ammoLeft = loadout.ammo;
     this.bombsLeft = loadout.bombs;
+    this.rocketsLeft = loadout.rockets;
+    this.smokeLeft = loadout.smoke;
+    this.smokeTime = loadout.smokeTime;
   }
 }
+
+/** Bombs are whole, but fractions accumulate while servicing. */
+const refill = (left: number, most: number, share: number): number => {
+  const filled = left + most * share;
+  return filled > most - 1e-6 ? most : filled;
+};

@@ -9,6 +9,11 @@ import type { Impact } from './ProjectileSystem';
 
 const BOMB_DAMAGE = 170;
 const BLAST_RADIUS = 48;
+/** Two rockets bring down everything but a Heron. */
+const ROCKET_DAMAGE = 60;
+const ROCKET_DAMAGE_TO_STRUCTURES = 130;
+/** A rocket that hits the ground this close to a building still damages it. */
+const ROCKET_SPLASH = 12;
 const COLLISION_DAMAGE = 70;
 /** Whoever flies into the ground this soon after a hit was shot down. Otherwise a crash would rob the attacker. */
 const BLAME_SECONDS = 10;
@@ -31,6 +36,10 @@ export class DamageResolver {
 
   resolveImpact({ projectile, hit }: Impact): void {
     const { faction } = projectile;
+    if (projectile.kind === 'rocket') {
+      this.burst(hit, projectile.ownerId, faction);
+      return;
+    }
     if (projectile.kind === 'bomb') {
       this.explode(hit.point, hit.surface === 'water', projectile.ownerId, faction);
       return;
@@ -55,12 +64,20 @@ export class DamageResolver {
     }
   }
 
+  private burst({ point, surface, id }: Hit, by: string, faction: Faction): void {
+    this.emit({ type: 'rocketExploded', position: point, surface });
+    const aircraft = id === null ? undefined : this.world.findAircraft(id);
+    if (aircraft) this.damageAircraft(aircraft, ROCKET_DAMAGE, by, faction);
+    if (aircraft || surface === 'air') return;
+    for (const structure of this.world.structures) {
+      if (gapTo(structure, point) < ROCKET_SPLASH) this.damageStructure(structure, ROCKET_DAMAGE_TO_STRUCTURES, by, faction);
+    }
+  }
+
   private explode(position: Vec3, onWater: boolean, by: string, faction: Faction): void {
     this.emit({ type: 'bombExploded', position, onWater });
     for (const structure of this.world.structures) {
-      const reach = Math.max(structure.spec.hull.x, structure.spec.hull.z);
-      const gap = Math.max(0, distance(position, structure.position) - reach);
-      this.damageStructure(structure, blastDamage(gap), by, faction);
+      this.damageStructure(structure, blastDamage(gapTo(structure, position)), by, faction);
     }
     for (const aircraft of this.world.aircraft) {
       this.damageAircraft(aircraft, blastDamage(distance(position, aircraft.position)), by, faction);
@@ -87,5 +104,8 @@ export class DamageResolver {
     this.emit({ type: 'aircraftDestroyed', id: aircraft.id, by, position: aircraft.position });
   }
 }
+
+const gapTo = ({ spec, position }: Structure, from: Vec3): number =>
+  Math.max(0, distance(from, position) - Math.max(spec.hull.x, spec.hull.z));
 
 const blastDamage = (gap: number): number => BOMB_DAMAGE * Math.max(0, 1 - gap / BLAST_RADIUS);

@@ -1,11 +1,11 @@
-import type { Aircraft } from '../domain/aircraft/Aircraft';
+import type { Aircraft, Lock } from '../domain/aircraft/Aircraft';
 import type { AircraftModel } from '../domain/aircraft/AircraftSpec';
 import type { ProjectileSystem } from '../domain/combat/ProjectileSystem';
 import { liftLimit, RUDDER_TURN, flapRoom } from '../domain/flight/FlightController';
 import type { MissionStatus } from '../domain/mission/MissionManager';
 import { predictBombImpact } from '../domain/shared/ballistics';
 import type { Faction } from '../domain/shared/Faction';
-import { clamp, type Attitude, type Vec3 } from '../domain/shared/math';
+import { clamp, distance, type Attitude, type Vec3 } from '../domain/shared/math';
 import { isOutsideAirspace } from '../domain/world/airspace';
 import type { StructureKind } from '../domain/world/Structure';
 import type { WorldManager } from '../domain/world/WorldManager';
@@ -54,6 +54,9 @@ export interface AircraftFrame extends Pose {
   readonly alive: boolean;
   /** 0..1 */
   readonly health: number;
+  /** Hidden in its own smoke. */
+  readonly smoking: boolean;
+  readonly rockets: number;
 }
 
 export interface StructureFrame {
@@ -67,8 +70,9 @@ export interface StructureFrame {
 }
 
 export interface ProjectileFrame {
-  readonly kind: 'bullet' | 'bomb';
+  readonly kind: 'bullet' | 'bomb' | 'rocket';
   readonly ownerId: string;
+  readonly targetId?: string | null;
   readonly position: Vec3;
   readonly velocity: Vec3;
 }
@@ -87,6 +91,14 @@ export interface OwnFrame {
   readonly maxAmmo: number;
   readonly bombs: number;
   readonly maxBombs: number;
+  readonly rockets: number;
+  readonly maxRockets: number;
+  readonly smoke: number;
+  readonly maxSmoke: number;
+  /** What the rockets look at. */
+  readonly lock: Lock | null;
+  /** Distance of the nearest rocket that follows this aircraft. */
+  readonly threat: number | null;
   readonly shotSpeed: number;
   /** Where a bomb released now would land. Null without bombs. */
   readonly bombImpact: Vec3 | null;
@@ -119,7 +131,7 @@ export const buildFrame = (
     })),
     projectiles: projectiles.active,
     mission,
-    own: ownAircraft && ownFrame ? describeOwn(world, ownAircraft, ownFrame) : null,
+    own: ownAircraft && ownFrame ? describeOwn(world, projectiles, ownAircraft, ownFrame) : null,
   };
 };
 
@@ -137,6 +149,8 @@ const describe = (aircraft: Aircraft, pose: Pose): AircraftFrame => ({
   boosting: aircraft.flight.boosting,
   alive: aircraft.alive,
   health: aircraft.loadout.health / aircraft.spec.maxHealth,
+  smoking: aircraft.hidden,
+  rockets: Math.floor(aircraft.loadout.rockets),
 });
 
 const surfacesOf = ({ flight, spec }: Aircraft): ControlSurfaces => ({
@@ -146,9 +160,10 @@ const surfacesOf = ({ flight, spec }: Aircraft): ControlSurfaces => ({
   rudder: clamp(flight.swing / RUDDER_TURN, -1, 1),
 });
 
-const describeOwn = (world: WorldManager, aircraft: Aircraft, frame: AircraftFrame): OwnFrame => {
+const describeOwn = (world: WorldManager, projectiles: ProjectileSystem, aircraft: Aircraft, frame: AircraftFrame): OwnFrame => {
   const { loadout, flight, spec } = aircraft;
   const bombs = Math.floor(loadout.bombs);
+  const threats = projectiles.active.filter(({ targetId }) => targetId === aircraft.id).map(({ position }) => distance(position, frame.position));
   return {
     aircraft: frame,
     altitude: frame.position.y,
@@ -161,6 +176,12 @@ const describeOwn = (world: WorldManager, aircraft: Aircraft, frame: AircraftFra
     maxAmmo: spec.maxAmmo,
     bombs,
     maxBombs: spec.maxBombs,
+    rockets: frame.rockets,
+    maxRockets: spec.maxRockets,
+    smoke: Math.floor(loadout.smoke),
+    maxSmoke: spec.maxSmoke,
+    lock: aircraft.lock,
+    threat: threats.length > 0 ? Math.min(...threats) : null,
     shotSpeed: spec.gun.muzzleSpeed + flight.speed,
     bombImpact:
       bombs > 0

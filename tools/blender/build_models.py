@@ -35,6 +35,8 @@ PALETTE = {
     "Slate": "#4a6470",
     "Navy": "#23384a",
     "Belly": "#a9b4b3",
+    "Viper": "#75838c",
+    "Radome": "#566168",
     "Livery": "#f2b632",
     "Glass": "#24404a",
     "Metal": "#5c6468",
@@ -690,6 +692,74 @@ def pelican():
     propeller("PropRight", 4.2, x=3.9, z=0.9, radius=1.9, spinner="Bone")
 
 
+def homing_rocket(p, x, y, z, k=1.0):
+    """Slim body with a glass seeker, four wings and four tail fins. `y` is its middle."""
+    p.tube([(y + a * k, r * k) for a, r in ((-1.5, 0.09), (-1.5, 0.11), (1.05, 0.11), (1.35, 0.085), (1.48, 0.03), (1.5, 0.002))], "Ivory", x, z, 12, ["Dark", "Ivory", "Ivory", "Glass", "Glass"])
+    p.cylinder((x, y - 1.49 * k, z), (x, y - 1.47 * k, z), 0.09 * k, 0.09 * k, "Dark", 12)
+    p.cylinder((x, y + 0.72 * k, z), (x, y + 0.84 * k, z), 0.114 * k, 0.114 * k, "Signal", 12)
+    for a in range(4):
+        turn = Matrix.Rotation(a * math.pi / 2 + math.pi / 4, 3, "Y")
+        for along, size in ((-1.25, 0.42), (0.55, 0.26)):
+            p.box(Vector((x, y + along * k, z)) + turn @ Vector((0, 0, 0.24 * k)), (0.025 * k, size * k, 0.3 * k), "Steel", turn, taper=0.7)
+
+
+def f16():
+    """Jet fighter: air intake under the chin, bubble canopy, wings that blend into the body."""
+    p = Part("Body")
+    p.painted = True
+    p.loft(
+        [(7.0, 0.0, 0.02, 0.02), (6.4, 0.02, 0.17, 0.17), (5.2, 0.05, 0.38, 0.38), (3.6, 0.1, 0.55, 0.54), (1.6, 0.14, 0.72, 0.62), (-1.0, 0.15, 0.82, 0.66), (-3.6, 0.12, 0.72, 0.62), (-5.4, 0.1, 0.58, 0.58), (-6.0, 0.1, 0.52, 0.52)],
+        "Viper",
+        colours=["Radome", "Radome", "Viper", "Viper", "Viper", "Viper", "Viper", "Radome"],
+    )
+    p.cylinder((0, 6.95, 0), (0, 7.75, 0), 0.03, 0.012, "Steel", 6)
+    # Pale belly, and the intake that hangs below it.
+    p.loft([(4.6, -0.13, 0.3, 0.26), (3.0, -0.16, 0.5, 0.4), (0.0, -0.2, 0.7, 0.46), (-3.0, -0.12, 0.62, 0.46), (-5.2, 0.02, 0.45, 0.45)], "Belly")
+    p.loft([(2.9, -0.78, 0.5, 0.3), (1.6, -0.78, 0.58, 0.36), (-0.8, -0.62, 0.6, 0.38), (-3.2, -0.34, 0.4, 0.28)], "Belly", sides=24)
+    p.loft([(2.93, -0.78, 0.42, 0.23), (2.7, -0.78, 0.42, 0.23)], "Dark", sides=24)
+    p.loft([(1.0, 0.72, 0.1, 0.05), (-0.6, 0.76, 0.24, 0.12), (-3.4, 0.68, 0.18, 0.1), (-4.6, 0.6, 0.05, 0.05)], "Livery", sides=14)
+    glass = [(4.5, 0.42, 0.06, 0.05), (3.9, 0.56, 0.3, 0.27), (3.1, 0.66, 0.4, 0.44), (2.1, 0.68, 0.38, 0.4), (1.1, 0.66, 0.2, 0.17), (0.7, 0.66, 0.05, 0.05)]
+    canopy(glass)
+    p.cockpit(2.85, 0.58, 0.36, 1.7)
+    # Sharp shoulders in front of the wings
+    p.wings(((0.4, 3.5, 0.13), (0.4, 0.6, 0.13), 0.12, UP), ((1.3, 1.0, 0.1), (1.3, 0.6, 0.1), 0.05, UP), "Viper")
+    root = ((0.5, 1.45, 0.1), (0.5, -2.5, 0.1), 0.2, UP)
+    middle = ((3.0, -0.3, 0.1), (3.0, -2.35, 0.1), 0.11, UP)
+    outer = ((4.3, -1.2, 0.1), (4.3, -2.27, 0.1), 0.06, UP)
+    p.hinged_wings(root, middle, "Viper", [("Flap", 0.22, 0.98, "Viper")])
+    p.hinged_wings(middle, outer, "Viper", [("Aileron", 0.03, 0.9, "Viper")])
+    p.fillets(root, "Viper", 0.6)
+    tail = ((2.55, -5.55, 0.0), (2.55, -6.35, 0.0), 0.05, UP)
+    p.hinged_wings(((0.5, -4.2, 0.05), (0.5, -6.1, 0.05), 0.11, UP), tail, "Viper", [("Elevator", 0.08, 0.97, "Viper")])
+    s = (1, 0, 0)
+    waist = ((0, -4.75, 2.45), (0, -6.0, 2.45), 0.08, s)
+    p.hinged(((0, -2.7, 0.6), (0, -5.6, 0.6), 0.17, s), waist, "Viper", [("Rudder", 0.1, 0.97, "Viper")])
+    p.panel(waist, ((0, -5.35, 3.15), (0, -6.2, 3.15), 0.06, s), "Livery")
+    for x in (-1, 1):
+        p.panel(((x * 0.42, -3.7, -0.25), (x * 0.42, -4.9, -0.25), 0.07, s), ((x * 0.72, -4.2, -0.95), (x * 0.72, -4.95, -0.95), 0.04, s), "Viper")
+        # Rails at the tips and pylons below the wings
+        p.box((x * 4.38, -1.6, 0.1), (0.12, 2.0, 0.1), "Livery")
+        p.box((x * 3.0, -1.2, -0.08), (0.08, 1.5, 0.3), "Viper")
+    # Nozzle with its petals
+    p.tube([(-5.9, 0.53), (-6.4, 0.5), (-6.85, 0.4), (-6.85, 0.36), (-6.3, 0.42), (-6.1, 0.42)], "Burnt", 0, 0.1, 20, ["Metal", "Burnt", "Burnt", "Dark", "Dark"])
+    p.cylinder((0, -6.15, 0.1), (0, -6.1, 0.1), 0.42, 0.42, "Dark", 20)
+    p.box((-0.6, 2.45, 0.38), (0.12, 0.5, 0.12), "Dark")
+    insignia(p, 2.55, -1.2, 0.1, 0.46, 0.066)
+    p.fittings((0, -1.2, 0.8, 0.35), (-0.42, 5.0, -0.1), (4.42, -1.1, 0.1))
+    p.finish()
+    # The game hides them from the last to the first as they are fired.
+    for i, (x, y, z) in enumerate(((3.0, -0.9, -0.36), (-3.0, -0.9, -0.36), (4.55, -1.3, 0.1), (-4.55, -1.3, 0.1))):
+        r = Part(f"Rocket{i + 1}", (x, y, z))
+        homing_rocket(r, x, y, z)
+        r.finish()
+
+
+def rocket():
+    p = Part("Body")
+    homing_rocket(p, 0, 0, 0)
+    p.finish()
+
+
 def bomb():
     p = Part("Body")
     p.loft([(1.0, 0, 0.08, 0.08), (0.7, 0, 0.3, 0.3), (-0.3, 0, 0.32, 0.32), (-1.0, 0, 0.1, 0.1)], "Dark", sides=8, colours=["Signal", "Dark", "Dark"])
@@ -1203,7 +1273,9 @@ MODELS = {
     "kestrel": kestrel,
     "shrike": shrike,
     "pelican": pelican,
+    "f16": f16,
     "bomb": bomb,
+    "rocket": rocket,
     "hangar": hangar,
     "tower": tower,
     "fuelTank": fuel_tank,

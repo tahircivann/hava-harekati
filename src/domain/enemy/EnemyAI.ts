@@ -31,12 +31,16 @@ interface Skill {
   readonly sight: number;
   /** Chance to break away when hit. */
   readonly nerve: number;
+  /** Chance to hide in smoke from a rocket. */
+  readonly caution: number;
+  /** Seconds between two rockets. */
+  readonly rocketPause: number;
 }
 
 const SKILLS: Readonly<Record<SkillLevel, Skill>> = {
-  rookie: { aimError: 0.035, burst: 0.7, pause: 1.9, sight: 1100, nerve: 0.1 },
-  regular: { aimError: 0.024, burst: 1.0, pause: 1.4, sight: 1400, nerve: 0.2 },
-  veteran: { aimError: 0.014, burst: 1.4, pause: 0.9, sight: 1800, nerve: 0.35 },
+  rookie: { aimError: 0.035, burst: 0.7, pause: 1.9, sight: 1100, nerve: 0.1, caution: 0.3, rocketPause: 16 },
+  regular: { aimError: 0.024, burst: 1.0, pause: 1.4, sight: 1400, nerve: 0.2, caution: 0.55, rocketPause: 12 },
+  veteran: { aimError: 0.014, burst: 1.4, pause: 0.9, sight: 1800, nerve: 0.35, caution: 0.8, rocketPause: 9 },
 };
 
 export interface PilotOrders {
@@ -57,6 +61,9 @@ interface PilotMind {
   evadeUntil: number;
   evadeSide: number;
   burstClock: number;
+  nextRocketAt: number;
+  /** When it will lay smoke, or null. */
+  smokeAt: number | null;
   /** Bombers fly on after a pass before they turn back. */
   runningOut: boolean;
 }
@@ -70,6 +77,8 @@ const BREAK_OFF_RANGE = 130;
 const MAX_ATTACKERS = 2;
 const WITHDRAWN_AT = 3300;
 const WINGMAN_GAP = 75;
+/** Seconds before a pilot fires the first rocket. */
+const FIRST_ROCKET = 6;
 /** Above this height pilots who break away dive. */
 const LOW_FIGHT = 450;
 
@@ -96,6 +105,8 @@ export class EnemyAI {
       evadeUntil: 0,
       evadeSide: 1,
       burstClock: 0,
+      nextRocketAt: FIRST_ROCKET,
+      smokeAt: null,
       runningOut: false,
     });
   }
@@ -126,6 +137,14 @@ export class EnemyAI {
     if (this.random() < SKILLS[mind.orders.skill].nerve) this.breakAway(mind, 1.6, 2.8);
   }
 
+  /** A rocket is on its way to this aircraft. */
+  noticeRocket(aircraftId: string): void {
+    const mind = this.minds.get(aircraftId);
+    if (!mind || this.random() > SKILLS[mind.orders.skill].caution) return;
+    mind.smokeAt = mind.time + between(this.random, 0.5, 1.6);
+    if (!mind.orders.strikeGroup) this.breakAway(mind, 2, 3.2);
+  }
+
   decide(self: Aircraft, dt: number): ControlInput {
     const mind = this.minds.get(self.id);
     if (!mind) throw new Error(`No AI pilot assigned to aircraft ${self.id}`);
@@ -133,7 +152,16 @@ export class EnemyAI {
     const input = mind.orders.strikeGroup
       ? this.flyBomber(self, mind, mind.orders.strikeGroup)
       : this.flyFighter(self, mind, dt);
-    return this.avoidGround(self, input.fire ? input : this.keepApart(self, input));
+    return this.avoidGround(self, this.useSpecials(self, mind, input.fire ? input : this.keepApart(self, input)));
+  }
+
+  private useSpecials(self: Aircraft, mind: PilotMind, input: ControlInput): ControlInput {
+    const smoke = mind.smokeAt !== null && mind.time >= mind.smokeAt;
+    if (smoke) mind.smokeAt = null;
+    if (self.spec.maxRockets === 0) return smoke ? { ...input, smoke } : input;
+    const rocket = mind.time >= mind.nextRocketAt && self.lock !== null && self.lock.progress >= 1;
+    if (rocket) mind.nextRocketAt = mind.time + SKILLS[mind.orders.skill].rocketPause;
+    return { ...input, smoke, bomb: rocket };
   }
 
   private flyFighter(self: Aircraft, mind: PilotMind, dt: number): ControlInput {
@@ -203,7 +231,7 @@ export class EnemyAI {
     const input = steer(self, addScaled(aim, offset, wander));
 
     mind.burstClock = (mind.burstClock + dt) % (skill.burst + skill.pause);
-    const fire = mind.burstClock < skill.burst && angleBetween(self, aim) < FIRE_CONE + skill.aimError;
+    const fire = !target.hidden && mind.burstClock < skill.burst && angleBetween(self, aim) < FIRE_CONE + skill.aimError;
     return { ...input, throttle: throttleTo(self, range > 250 ? 0.9 : 0.35), fire };
   }
 

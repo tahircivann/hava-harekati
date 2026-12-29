@@ -1,11 +1,12 @@
 import type { Aircraft } from '../aircraft/Aircraft';
 import { FlightController, type FlightState } from '../flight/FlightController';
 import type { Faction } from '../shared/Faction';
-import { addScaled, distance, forwardOf, horizontalDistance, vec3, type Vec3 } from '../shared/math';
+import { addScaled, distance, forwardOf, horizontalDistance, lerpVec, vec3, type Vec3 } from '../shared/math';
 import { Structure, type StructurePlacement } from './Structure';
 import type { Terrain } from './Terrain';
 
 const SAFE_PLACES = 8;
+const SIGHT_STEP = 25;
 export const SERVICE_RADIUS = 380;
 export const SERVICE_HEIGHT = 130;
 
@@ -55,11 +56,12 @@ export class WorldManager {
     return [...this.structures].filter((s) => s.placement.group === group);
   }
 
-  nearestHostile(from: Vec3, faction: Faction, range: number): Aircraft | null {
+  /** `inSight` leaves out aircraft that hide in smoke. */
+  nearestHostile(from: Vec3, faction: Faction, range: number, inSight = false): Aircraft | null {
     let nearest: Aircraft | null = null;
     let nearestDistance = range;
     for (const candidate of this.aircraft) {
-      if (!candidate.alive || candidate.faction === faction) continue;
+      if (!candidate.alive || candidate.faction === faction || (inSight && candidate.hidden)) continue;
       const d = distance(from, candidate.position);
       if (d < nearestDistance) {
         nearest = candidate;
@@ -67,6 +69,16 @@ export class WorldManager {
       }
     }
     return nearest;
+  }
+
+  /** No hill between two places. The last metres do not count, because buildings stand on the ground. */
+  hasClearView(from: Vec3, to: Vec3): boolean {
+    const range = distance(from, to);
+    for (let along = SIGHT_STEP; along < range - SIGHT_STEP; along += SIGHT_STEP) {
+      const { x, y, z } = lerpVec(from, to, along / range);
+      if (y < this.terrain.heightAt(x, z)) return false;
+    }
+    return true;
   }
 
   /** Low over the runway: where aircraft are serviced and missions end. */

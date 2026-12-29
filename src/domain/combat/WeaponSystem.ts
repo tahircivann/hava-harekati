@@ -1,5 +1,6 @@
 import type { Aircraft } from '../aircraft/Aircraft';
 import type { ControlInput } from '../flight/ControlInput';
+import { GUARD } from '../shared/Faction';
 import { interceptPoint } from '../shared/ballistics';
 import type { EmitEvent } from '../shared/events';
 import {
@@ -20,6 +21,14 @@ import type { WorldManager } from '../world/WorldManager';
 import type { ProjectileSystem } from './ProjectileSystem';
 
 const ASSIST_RANGE = 700;
+/** The seeker of the rockets needs its target this close (m) and this near the nose (radians), for this long (s). */
+export const SEEKER_CONE = 0.2;
+const SEEKER_RANGE = 1300;
+const LOCK_SECONDS = 1.1;
+/** Once found, a target may stray this much farther before the seeker lets go of it. */
+const SEEKER_PATIENCE = 1.5;
+/** Leaves with this much more than the speed of the aircraft. */
+const ROCKET_KICK = 45;
 
 /** Shots this close (radians) to the correct lead are pulled onto it. */
 export const AIM_ASSIST = {
@@ -41,7 +50,60 @@ export class WeaponSystem {
   update(aircraft: Aircraft, input: ControlInput, aimAssist: number, dt: number): void {
     aircraft.cool(dt);
     if (input.fire) this.fireGun(aircraft, aimAssist);
-    if (input.bomb) this.releaseBomb(aircraft);
+    if (aircraft.spec.maxRockets > 0) {
+      this.seek(aircraft, dt);
+      if (input.bomb) this.fireRocket(aircraft);
+    } else if (input.bomb) this.releaseBomb(aircraft);
+    if (input.smoke && aircraft.laySmoke()) this.emit({ type: 'smokeLaid', by: aircraft.id, position: aircraft.position });
+  }
+
+  /** Finds and follows the target closest to the nose. */
+  private seek(aircraft: Aircraft, dt: number): void {
+    if (aircraft.loadout.rockets < 1) {
+      aircraft.lock = null;
+      return;
+    }
+    const nose = forwardOf(aircraft.flight.attitude);
+    const offNose = (id: string, at: Vec3): number | null => {
+      const patience = aircraft.lock?.targetId === id ? SEEKER_PATIENCE : 1;
+      const to = subtract(at, aircraft.position);
+      const angle = Math.acos(Math.min(1, dot(normalize(to), nose)));
+      const inReach = angle < SEEKER_CONE * patience && length(to) < SEEKER_RANGE * patience;
+      return inReach && this.world.hasClearView(aircraft.position, at) ? angle : null;
+    };
+    const seen = new Map<string, number>();
+    for (const target of this.world.aircraft) {
+      if (!target.alive || target.hidden || target.faction === aircraft.faction) continue;
+      const angle = offNose(target.id, target.position);
+      if (angle !== null) seen.set(target.id, angle);
+    }
+    // Aircraft come first. In battles the only buildings belong to the base that everybody shares.
+    if (seen.size === 0 && aircraft.faction === GUARD) {
+      for (const target of this.world.structures) {
+        if (!target.standing || target.faction === GUARD) continue;
+        const angle = offNose(target.id, target.middle);
+        if (angle !== null) seen.set(target.id, angle);
+      }
+    }
+    const { lock } = aircraft;
+    if (lock && seen.has(lock.targetId)) {
+      aircraft.lock = { ...lock, progress: Math.min(1, lock.progress + dt / LOCK_SECONDS) };
+      return;
+    }
+    const [nearest] = [...seen].sort(([, a], [, b]) => a - b);
+    aircraft.lock = nearest ? { targetId: nearest[0], progress: 0 } : null;
+  }
+
+  /** Without a lock the rocket flies straight ahead. */
+  private fireRocket(aircraft: Aircraft): void {
+    const number = aircraft.takeRocket();
+    if (number === null) return;
+    const { attitude, speed } = aircraft.flight;
+    const side = number % 2 === 0 ? 1 : -1;
+    const origin = add(aircraft.position, rotateByAttitude(attitude, vec3(side * (number > 1 ? 4.6 : 3), -0.5, -1)));
+    const at = aircraft.lock && aircraft.lock.progress >= 1 ? aircraft.lock.targetId : null;
+    this.projectiles.addRocket(aircraft.id, aircraft.faction, origin, scale(forwardOf(attitude), speed + ROCKET_KICK), at);
+    this.emit({ type: 'rocketFired', by: aircraft.id, at, origin });
   }
 
   private fireGun(aircraft: Aircraft, aimAssist: number): void {
@@ -73,7 +135,7 @@ export class WeaponSystem {
     let best: Vec3 | null = null;
     let bestCosine = Math.cos(cone);
     for (const target of this.world.aircraft) {
-      if (!target.alive || target.faction === aircraft.faction) continue;
+      if (!target.alive || target.hidden || target.faction === aircraft.faction) continue;
       if (length(subtract(target.position, origin)) > ASSIST_RANGE) continue;
       const lead = interceptPoint(origin, shotSpeed, target.position, target.velocity);
       if (!lead) continue;

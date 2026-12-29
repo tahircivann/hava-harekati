@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { DamageResolver } from '../src/domain/combat/DamageResolver';
 import { ProjectileSystem } from '../src/domain/combat/ProjectileSystem';
 import { AIM_ASSIST, WeaponSystem } from '../src/domain/combat/WeaponSystem';
-import { NEUTRAL_INPUT } from '../src/domain/flight/ControlInput';
+import { NEUTRAL_INPUT, type ControlInput } from '../src/domain/flight/ControlInput';
 import { interceptPoint, predictBombImpact } from '../src/domain/shared/ballistics';
 import type { GameEvent } from '../src/domain/shared/events';
 import { GUARD, RAIDERS } from '../src/domain/shared/Faction';
@@ -159,6 +159,88 @@ describe('bombs', () => {
     expect(horizontalDistance(impactPoint!, predicted)).toBeLessThan(6);
     expect(tank.standing).toBe(false);
     collision.dispose();
+  });
+});
+
+describe('rockets and smoke', () => {
+  /** An F-16 behind a Kestrel. `course` steers the target, `smokeAt` is when it hides. */
+  const chase = (course: (seconds: number) => Partial<ControlInput>, smokeAt = Infinity, hold = 1.3) => {
+    const { projectiles, collision, weapons, damage, add, events } = setUp();
+    const jet = add('jet', GUARD, vec3(0, 900, 0), 0, 'f16');
+    const target = add('foe', RAIDERS, vec3(0, 900, -600));
+    let fired = false;
+    for (let t = 0; t < 9; t += 1 / 60) {
+      jet.fly({ ...NEUTRAL_INPUT, throttle: 1 }, 1 / 60);
+      target.fly({ ...NEUTRAL_INPUT, throttle: 1, ...(fired ? course(t) : {}) }, 1 / 60);
+      for (const a of [jet, target]) collision.placeAircraft(a.id, a.spec.hull, a.position, a.flight.attitude);
+      collision.refresh();
+      weapons.update(target, { ...NEUTRAL_INPUT, smoke: t > smokeAt }, AIM_ASSIST.none, 1 / 60);
+      const bomb: boolean = !fired && t > hold;
+      fired ||= bomb;
+      weapons.update(jet, { ...NEUTRAL_INPUT, bomb }, AIM_ASSIST.none, 1 / 60);
+      for (const impact of projectiles.step(1 / 60)) damage.resolveImpact(impact);
+    }
+    const shot = events.find((event) => event.type === 'rocketFired');
+    return { jet, target, at: shot?.at, damage: target.spec.maxHealth - target.loadout.health };
+  };
+
+  it('follow a locked target, also when it turns away', () => {
+    const { jet, at, damage } = chase(() => ({ steerX: 0.5 }));
+    expect(at).toBe('foe');
+    expect(damage).toBe(60);
+    expect(jet.loadout.rockets).toBe(3);
+  });
+
+  it('fly straight without a lock', () => {
+    const { at, damage } = chase(() => ({ steerX: 1 }), Infinity, 0.3);
+    expect(at).toBeNull();
+    expect(damage).toBe(0);
+  });
+
+  it('lose a target that hides in smoke', () => {
+    const { target, at, damage } = chase(() => ({ steerX: 0.5 }), 1.8);
+    expect(at).toBe('foe');
+    expect(damage).toBe(0);
+    expect(target.loadout.smoke).toBeLessThan(target.spec.maxSmoke);
+  });
+
+  it('cannot lock what is already hidden', () => {
+    expect(chase(() => ({}), 0).at).toBeNull();
+  });
+
+  it('do not lock through a hill', () => {
+    const { world, weapons, add } = setUp();
+    const { x, z } = terrain.map.sites.radar!;
+    const y = terrain.heightAt(x, z);
+    const jet = add('jet', GUARD, vec3(x, 1, z + 600), 0, 'f16');
+    add('foe', RAIDERS, vec3(x, 1, z - 400));
+    expect(y).toBeGreaterThan(20);
+    expect(world.hasClearView(vec3(x, y + 200, z + 600), vec3(x, y + 200, z - 400))).toBe(true);
+    for (let i = 0; i < 120; i++) weapons.update(jet, NEUTRAL_INPUT, AIM_ASSIST.none, 1 / 60);
+    expect(jet.lock).toBeNull();
+  });
+
+  it('are replaced and smoke refilled at the base', () => {
+    const jet = makeAircraft('jet', GUARD, vec3(0, 500, 0), 0, 'f16');
+    expect(jet.takeRocket()).toBe(3);
+    expect(jet.takeRocket()).toBeNull();
+    expect(jet.laySmoke()).toBe(true);
+    expect(jet.laySmoke()).toBe(false);
+    expect(jet.fullyServiced).toBe(false);
+    jet.service(1);
+    expect(jet.loadout).toMatchObject({ rockets: 4, smoke: 2 });
+  });
+
+  it('destroy a fuel tank with two hits', () => {
+    const { world, projectiles, collision, weapons, damage, add } = setUp();
+    const tank = world.addStructure({ id: 'tank', kind: 'fuelTank', faction: RAIDERS, group: 'fuel', position: vec3(0, 600, -900), yaw: 0 });
+    collision.placeStructure(tank.id, tank.spec.hull, tank.position, 0);
+    const jet = add('jet', GUARD, vec3(0, 600, 0), 0, 'f16');
+    for (let i = 0; i < 60 * 8 && tank.standing; i++) {
+      weapons.update(jet, { ...NEUTRAL_INPUT, bomb: i > 80 }, AIM_ASSIST.none, 1 / 60);
+      for (const impact of projectiles.step(1 / 60)) damage.resolveImpact(impact);
+    }
+    expect(tank.standing).toBe(false);
   });
 });
 

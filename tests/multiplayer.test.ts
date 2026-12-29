@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { TICK } from '../src/application/GameSimulation';
+import { TICK, type GameSimulation } from '../src/application/GameSimulation';
 import { GuestRoom } from '../src/application/GuestRoom';
 import { GuestSession } from '../src/application/GuestSession';
 import { HostRoom, MAX_PILOTS } from '../src/application/HostRoom';
@@ -10,7 +10,7 @@ import type { PlayerModel } from '../src/domain/aircraft/AircraftSpec';
 import { NEUTRAL_INPUT, type ControlInput } from '../src/domain/flight/ControlInput';
 import { CAMPAIGN, campaignIndex, DOGFIGHT, findMission, TEAM_BATTLE } from '../src/domain/mission/missions';
 import type { GameEvent } from '../src/domain/shared/events';
-import { distance } from '../src/domain/shared/math';
+import { addScaled, distance, forwardOf, scale } from '../src/domain/shared/math';
 import { createRandom } from '../src/domain/shared/random';
 import { loadRapier, RapierCollisionWorld } from '../src/infrastructure/physics/RapierCollisionWorld';
 import { terrainOf } from './helpers';
@@ -113,6 +113,7 @@ describe('protocol', () => {
       boost: true,
       fire: false,
       bomb: true,
+      smoke: true,
     };
     expect(unpackInput(packInput(input))).toEqual(input);
     const aim = unpackInput(packInput({ ...input, aim: { yaw: -2.1234, pitch: 0.5678 } })).aim!;
@@ -259,7 +260,7 @@ describe('rooms', () => {
 });
 
 describe('flying together over a slow connection', () => {
-  const fly = (seconds: number, pilot: (t: number) => ControlInput, definition = CAMPAIGN[0]!) => {
+  const fly = (seconds: number, pilot: (t: number) => ControlInput, definition = CAMPAIGN[0]!, watch: (t: number, host: HostSession, guest: GuestSession) => void = () => {}) => {
     // 80 ms each way with up to 40 ms jitter.
     const internet = new FakeInternet(0.08, 0.04);
     const room = openHostRoom(internet);
@@ -277,6 +278,7 @@ describe('flying together over a slow connection', () => {
       const guest = joined.session;
       if (!guest) continue;
       guest.advance(TICK, pilot(t));
+      watch(t, host, guest);
       guestEvents.push(...guest.drainEvents());
       const own = guest.frame().own?.aircraft;
       if (own && previous && t > 1.5) largestJump = Math.max(largestJump, distance(previous, own.position));
@@ -334,6 +336,32 @@ describe('flying together over a slow connection', () => {
     expect(aircraft.filter((a) => a.faction === 'gold')).toHaveLength(2);
     expect(aircraft.filter((a) => a.faction === 'blue')).toHaveLength(2);
     expect(mission.teams).toEqual([{ team: 'gold', points: 0 }, { team: 'blue', points: 0 }]);
+  });
+
+  it('warns a guest of a rocket, and their smoke shakes it off', () => {
+    const attack = (smoke: boolean) => {
+      let fired = false;
+      let warned = false;
+      const { guest, guestEvents } = fly(
+        9,
+        (t) => ({ ...NEUTRAL_INPUT, smoke: smoke && t > 3.6 }),
+        TEAM_BATTLE,
+        (t, host, guest) => {
+          const { simulation } = host as unknown as { simulation: GameSimulation };
+          const target = simulation.world.findAircraft('guest')!;
+          if (t > 3 && !fired) {
+            fired = true;
+            const behind = forwardOf(target.flight.attitude);
+            simulation.projectiles.addRocket('host', 'gold', addScaled(target.position, behind, -500), scale(behind, 130), 'guest');
+          }
+          warned ||= guest.frame().own?.threat != null;
+        },
+      );
+      const hit = guestEvents.some((e) => e.type === 'rocketExploded' && e.surface === 'aircraft');
+      return { warned, hit, smokeLeft: guest.frame().own!.smoke };
+    };
+    expect(attack(false)).toMatchObject({ warned: true, hit: true });
+    expect(attack(true)).toMatchObject({ warned: true, hit: false, smokeLeft: 1 });
   });
 
   it('puts friends on different sides in a dogfight', () => {

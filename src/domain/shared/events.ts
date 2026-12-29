@@ -1,6 +1,6 @@
 import type { Vec3 } from './math';
 
-export type ImpactSurface = 'aircraft' | 'structure' | 'ground' | 'water';
+export type ImpactSurface = 'aircraft' | 'structure' | 'ground' | 'water' | 'air';
 
 /** Things that happened in the battle that sound, effects, HUD or remote players care about. */
 export type GameEvent =
@@ -8,6 +8,9 @@ export type GameEvent =
   | { readonly type: 'bulletImpact'; readonly position: Vec3; readonly surface: ImpactSurface }
   | { readonly type: 'bombReleased'; readonly by: string; readonly origin: Vec3; readonly velocity: Vec3 }
   | { readonly type: 'bombExploded'; readonly position: Vec3; readonly onWater: boolean }
+  | { readonly type: 'rocketFired'; readonly by: string; readonly at: string | null; readonly origin: Vec3 }
+  | { readonly type: 'rocketExploded'; readonly position: Vec3; readonly surface: ImpactSurface }
+  | { readonly type: 'smokeLaid'; readonly by: string; readonly position: Vec3 }
   | { readonly type: 'aircraftHit'; readonly id: string; readonly by: string }
   | { readonly type: 'aircraftDestroyed'; readonly id: string; readonly by: string | null; readonly position: Vec3 }
   | { readonly type: 'structureHit'; readonly id: string; readonly by: string }

@@ -5,11 +5,12 @@ import type { TimeOfDay } from '../domain/mission/MissionDefinition';
 import type { MissionStatus } from '../domain/mission/MissionManager';
 import type { Aircraft, Loadout } from '../domain/aircraft/Aircraft';
 import type { GameEvent } from '../domain/shared/events';
+import type { RocketState } from '../domain/combat/ProjectileSystem';
 import type { Faction } from '../domain/shared/Faction';
 import type { Pilot } from './GameSimulation';
 
 /** Raise whenever messages or game rules change, so old and new builds do not meet in one room. */
-export const PROTOCOL_VERSION = 12;
+export const PROTOCOL_VERSION = 13;
 
 export interface AircraftState {
   readonly id: string;
@@ -26,6 +27,7 @@ export interface Snapshot {
   /** Last input of the receiving guest that is part of this state. */
   readonly acknowledged: number;
   readonly aircraft: readonly AircraftState[];
+  readonly rockets: readonly RocketState[];
   readonly structures: readonly (readonly [id: string, health: number])[];
   readonly mission: MissionStatus;
   readonly events: readonly GameEvent[];
@@ -81,7 +83,8 @@ export const packInput = (input: ControlInput): PackedInput => [
     (input.fire ? 2 : 0) |
     (input.bomb ? 4 : 0) |
     (input.airbrake ? 8 : 0) |
-    (input.flaps ? 16 : 0),
+    (input.flaps ? 16 : 0) |
+    (input.smoke ? 32 : 0),
   input.aim && Math.round(input.aim.yaw * AIM_STEPS),
   input.aim && Math.round(input.aim.pitch * AIM_STEPS),
 ];
@@ -99,6 +102,7 @@ export const unpackInput = (packed: PackedInput): ControlInput =>
     bomb: (packed[5] & 4) !== 0,
     airbrake: (packed[5] & 8) !== 0,
     flaps: (packed[5] & 16) !== 0,
+    smoke: (packed[5] & 32) !== 0,
   });
 
 /** Text for the wire. Three decimals are millimetres and milliradians, more would be wasted. */

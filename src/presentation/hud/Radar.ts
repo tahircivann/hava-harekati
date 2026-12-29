@@ -71,7 +71,7 @@ export class Radar {
     for (const other of frame.aircraft) {
       if (other.id === own.id || !other.alive) continue;
       const p = place(other.position);
-      if (p.outside && other.faction !== own.faction) continue;
+      if ((p.outside || other.smoking) && other.faction !== own.faction) continue;
       g.fillStyle = other.faction === own.faction ? liveryOf(other.id, frame.mission.pilots) : '#ff6a4d';
       this.arrow(p.x, p.y, yaw - other.attitude.yaw, 4.5);
     }

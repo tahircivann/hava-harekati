@@ -2,10 +2,10 @@ import type { FlightProfile } from '../flight/FlightController';
 import { vec3, type Vec3 } from '../shared/math';
 
 /** Aircraft that players can choose. */
-export type PlayerModel = 'kestrel' | 'swift' | 'heron';
+export type PlayerModel = 'kestrel' | 'swift' | 'heron' | 'f16';
 export type AircraftModel = PlayerModel | 'shrike' | 'pelican';
 
-export const PLAYER_MODELS: readonly PlayerModel[] = ['kestrel', 'swift', 'heron'];
+export const PLAYER_MODELS: readonly PlayerModel[] = ['kestrel', 'swift', 'heron', 'f16'];
 
 /** Choices come from other machines and from storage. Anything unknown becomes the all-rounder. */
 export const toPlayerModel = (raw: unknown): PlayerModel => PLAYER_MODELS.find((model) => model === raw) ?? 'kestrel';
@@ -26,6 +26,10 @@ export interface AircraftSpec {
   readonly maxHealth: number;
   readonly maxAmmo: number;
   readonly maxBombs: number;
+  /** Homing rockets. An aircraft that carries them has no bombs. */
+  readonly maxRockets: number;
+  /** How often it can hide in smoke. */
+  readonly maxSmoke: number;
   readonly gun: GunSpec;
   readonly flight: FlightProfile;
   /** Half extents of the hit box. Generous on purpose: hits should feel fair. */
@@ -39,6 +43,8 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
     maxHealth: 100,
     maxAmmo: 600,
     maxBombs: 6,
+    maxRockets: 0,
+    maxSmoke: 3,
     gun: {
       damage: 7,
       roundsPerSecond: 14,
@@ -63,6 +69,8 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
     maxHealth: 72,
     maxAmmo: 480,
     maxBombs: 2,
+    maxRockets: 0,
+    maxSmoke: 3,
     gun: {
       damage: 6,
       roundsPerSecond: 17,
@@ -87,6 +95,8 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
     maxHealth: 165,
     maxAmmo: 720,
     maxBombs: 12,
+    maxRockets: 0,
+    maxSmoke: 3,
     gun: {
       damage: 8,
       roundsPerSecond: 13,
@@ -105,12 +115,41 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
     },
     hull: vec3(7.6, 1.9, 5.6),
   },
+  f16: {
+    model: 'f16',
+    name: 'F-16',
+    maxHealth: 72,
+    maxAmmo: 400,
+    maxBombs: 0,
+    maxRockets: 4,
+    maxSmoke: 2,
+    gun: {
+      damage: 5,
+      roundsPerSecond: 18,
+      muzzleSpeed: 500,
+      spread: 0.0045,
+      muzzles: [vec3(-0.75, 0.35, -2.8)],
+    },
+    // Fast, but it needs that speed: in a slow turning fight the propeller aircraft win.
+    flight: {
+      maxSpeed: 122,
+      boostSpeed: 172,
+      acceleration: 10.5,
+      maxLoad: 7.4,
+      cornerSpeed: 90,
+      rollRate: 3.3,
+      response: 4.8,
+    },
+    hull: vec3(4.9, 1.6, 6.4),
+  },
   shrike: {
     model: 'shrike',
     name: 'Shrike',
     maxHealth: 56,
     maxAmmo: 9999,
     maxBombs: 0,
+    maxRockets: 0,
+    maxSmoke: 0,
     gun: {
       damage: 3,
       roundsPerSecond: 8,
@@ -135,6 +174,8 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
     maxHealth: 150,
     maxAmmo: 0,
     maxBombs: 8,
+    maxRockets: 0,
+    maxSmoke: 0,
     gun: { damage: 0, roundsPerSecond: 1, muzzleSpeed: 400, spread: 0, muzzles: [vec3(0, 0, -6)] },
     flight: {
       maxSpeed: 62,

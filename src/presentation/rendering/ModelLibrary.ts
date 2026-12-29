@@ -13,12 +13,13 @@ import { AIRCRAFT_SPECS, type AircraftModel } from '../../domain/aircraft/Aircra
 import { LANDMARK_BOXES, type LandmarkKind } from '../../domain/world/landmarks';
 import type { StructureKind } from '../../domain/world/Structure';
 
-export type ModelName = AircraftModel | StructureKind | LandmarkKind | 'bomb' | 'pine' | 'broadleaf';
+export type ModelName = AircraftModel | StructureKind | LandmarkKind | 'bomb' | 'rocket' | 'pine' | 'broadleaf';
 
 const MODEL_NAMES: readonly ModelName[] = [
   'kestrel',
   'swift',
   'heron',
+  'f16',
   'shrike',
   'pelican',
   'hangar',
@@ -28,6 +29,7 @@ const MODEL_NAMES: readonly ModelName[] = [
   'flakGun',
   'ship',
   'bomb',
+  'rocket',
   'pine',
   'broadleaf',
   'hagiaSophia',

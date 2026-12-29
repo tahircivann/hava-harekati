@@ -25,7 +25,9 @@ export interface ControlInput {
   readonly flaps: boolean;
   readonly boost: boolean;
   readonly fire: boolean;
+  /** Drops a bomb, or fires a rocket from aircraft that carry those. */
   readonly bomb: boolean;
+  readonly smoke: boolean;
 }
 
 export const NEUTRAL_INPUT: ControlInput = {
@@ -40,6 +42,7 @@ export const NEUTRAL_INPUT: ControlInput = {
   boost: false,
   fire: false,
   bomb: false,
+  smoke: false,
 };
 
 const axis = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, -1, 1) : 0);
@@ -63,4 +66,5 @@ export const sanitizeInput = (raw: Partial<Record<keyof ControlInput, unknown>>)
   boost: raw.boost === true,
   fire: raw.fire === true,
   bomb: raw.bomb === true,
+  smoke: raw.smoke === true,
 });

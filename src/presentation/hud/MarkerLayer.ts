@@ -17,6 +17,7 @@ export interface Steering {
   readonly aim: AimPoint | null;
   /** Position of the flap lever. */
   readonly flaps: boolean;
+  readonly usesTouch: boolean;
   /** x right, y up, inside the unit circle. */
   readonly stick: { readonly x: number; readonly y: number };
 }
@@ -74,10 +75,12 @@ export class MarkerLayer {
       .sort((a, b) => a.range - b.range);
     for (const { other, range } of others) {
       if (other.faction === own.aircraft.faction) this.drawFriend(other, frame, view);
-      else this.drawHostile(other, range, view);
+      else if (!other.smoking) this.drawHostile(other, range, view);
     }
     this.drawLead(frame, own, view);
     this.drawBombSight(frame, own, view);
+    this.drawLock(frame, own, view);
+    this.drawRockets(frame, own, view);
     this.drawCrosshair(own, view);
     if (steering.aim) this.drawAim(steering.aim, own, view);
     else this.drawStick(steering.stick);
@@ -140,7 +143,7 @@ export class MarkerLayer {
   /** Where to shoot so that the bullets meet the closest target ahead. */
   private drawLead(frame: Frame, own: OwnFrame, view: ViewProjection): void {
     const nearest = frame.aircraft
-      .filter((a) => a.alive && a.faction !== own.aircraft.faction)
+      .filter((a) => a.alive && !a.smoking && a.faction !== own.aircraft.faction)
       .map((a) => ({ a, range: distance(a.position, own.aircraft.position) }))
       .filter(({ a, range }) => range < GUN_RANGE && view(a.position).inFront)
       .sort((x, y) => x.range - y.range)[0];
@@ -255,6 +258,49 @@ export class MarkerLayer {
       g.stroke();
     }
     g.lineWidth = 1.6;
+  }
+
+  /** A diamond that closes in on the target of the rockets, and turns red when they are ready. */
+  private drawLock(frame: Frame, own: OwnFrame, view: ViewProjection): void {
+    const { lock } = own;
+    if (!lock) return;
+    const target = [...frame.aircraft, ...frame.structures].find(({ id }) => id === lock.targetId);
+    const p = target && view(target.position);
+    if (!p?.inFront) return;
+    const { g } = this;
+    const locked = lock.progress >= 1;
+    const r = 30 + (1 - lock.progress) * 46;
+    g.strokeStyle = locked ? RED : YELLOW;
+    g.lineWidth = locked ? 3 : 1.8;
+    this.diamond(p.x, p.y, r);
+    g.lineWidth = 1.6;
+    if (!locked) return;
+    g.fillStyle = RED;
+    g.fillText('Locked', p.x, p.y - r - 8);
+  }
+
+  /** Rockets that follow the own aircraft. */
+  private drawRockets(frame: Frame, own: OwnFrame, view: ViewProjection): void {
+    const { g } = this;
+    for (const { targetId, position } of frame.projectiles) {
+      const p = targetId === own.aircraft.id ? view(position) : null;
+      if (!p?.inFront) continue;
+      g.strokeStyle = RED;
+      g.lineWidth = 2.4;
+      this.diamond(p.x, p.y, 11);
+      g.lineWidth = 1.6;
+    }
+  }
+
+  private diamond(x: number, y: number, r: number): void {
+    const { g } = this;
+    g.beginPath();
+    g.moveTo(x, y - r);
+    g.lineTo(x + r, y);
+    g.lineTo(x, y + r);
+    g.lineTo(x - r, y);
+    g.closePath();
+    g.stroke();
   }
 
   /** Where the mouse points and the aircraft is heading. The crosshair of the guns follows it. */

@@ -13,7 +13,8 @@ Built with TypeScript, Three.js, Rapier and Vite. All models, sounds, missions a
 | Mouse | Aim: the aircraft flies to the yellow ring |
 | Arrow keys | Stick: left and right turn, up climbs, down dives |
 | Left mouse button or F | Machine gun |
-| Right mouse button or B | Drop bomb |
+| Right mouse button or B | Drop bomb, or fire a rocket from the F-16 |
+| R | Smoke: hides you and shakes off rockets |
 | W / S | Throttle up / down |
 | A / D | Roll by hand |
 | Q / E | Rudder: swing the nose left / right |
@@ -34,15 +35,18 @@ On phones and tablets, steer with the left thumb and use the buttons on the righ
 - **Flaps (G):** lower them for slow, tight turns and raise them to go fast. You can see them move on the wings and in the **Flaps** gauge. Above about 300 km/h the air pushes them back up.
 - **Aiming:** shoot at the yellow circle ahead of a raider, not at the raider.
 - **Bombing:** fly low and straight, and release when the sight on the ground turns yellow.
+- **Rockets (F-16):** keep an enemy near the crosshair until the diamond turns red and says **Locked**, then fire. The rocket follows its target. Without a lock it flies straight ahead. It cannot lock through hills or smoke. In missions it also locks on buildings and ships.
+- **Smoke (R):** for four seconds nobody can aim at you, you vanish from enemy radar, and rockets lose you. Use it when you see **Rocket!**, not before.
 - **Repair and rearm:** fly low over your own runway. You do not need to land.
 
-You can choose between three aircraft:
+You can choose between four aircraft:
 
 | Aircraft | Character |
 | --- | --- |
 | Kestrel | Good at everything, 6 bombs |
 | Swift | Fast and nimble, but fragile, 2 bombs |
 | Heron | Tough and slow to turn, 12 bombs |
+| F-16 | Fast jet with four homing rockets. Light armour, no bombs, and it turns wide |
 
 The graphics adapt to the speed of your device. You can set a fixed level under **Controls and settings**.
 

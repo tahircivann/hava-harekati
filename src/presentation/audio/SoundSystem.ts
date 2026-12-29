@@ -13,6 +13,8 @@ export class SoundSystem {
   private lastTick = 0;
   private flaps = 0;
   private flapsMoving = false;
+  private locked = false;
+  private lastWarning = 0;
 
   constructor(private volume: number) {}
 
@@ -52,6 +54,15 @@ export class SoundSystem {
           break;
         case 'bombExploded':
           this.burst(1.6, 190, 0.6, 1.3 * this.nearness(event.position, listener));
+          break;
+        case 'rocketFired':
+          this.burst(1.1, 900, 0.7, event.by === ownId ? 0.7 : 0.8 * this.nearness(event.origin, listener));
+          break;
+        case 'rocketExploded':
+          this.burst(1.1, 260, 0.6, 1.1 * this.nearness(event.position, listener));
+          break;
+        case 'smokeLaid':
+          this.burst(1.4, 1100, 0.5, event.by === ownId ? 0.35 : 0.3 * this.nearness(event.position, listener));
           break;
         case 'aircraftDestroyed':
           this.burst(1.2, 320, 0.6, 1.1 * this.nearness(event.position, listener));
@@ -96,13 +107,23 @@ export class SoundSystem {
     if (flying && travel && !this.flapsMoving) this.tone(flaps > this.flaps ? 150 : 210, flaps > this.flaps ? 210 : 150, 1.1, 0.035, 'sawtooth');
     this.flapsMoving = travel;
     this.flaps = flaps;
+    const locked = own?.lock?.progress === 1;
+    if (flying && locked && !this.locked) this.tone(1250, 1250, 0.35, 0.07, 'square');
+    this.locked = locked;
+    // The closer the rocket, the faster the warning.
+    const threat = own?.threat ?? null;
+    if (flying && threat !== null && now - this.lastWarning > Math.min(0.45, 0.1 + threat / 2200)) {
+      this.lastWarning = now;
+      this.tone(980, 760, 0.09, 0.1, 'square');
+    }
+    const jet = own?.aircraft.model === 'f16';
     const effort = own ? own.aircraft.speed / 100 + own.throttle * 0.35 + (own.aircraft.boosting ? 0.35 : 0) : 0;
     const { low, high, filter, gain, wind } = this.engine;
     low.frequency.setTargetAtTime(34 + effort * 30, now, 0.12);
     high.frequency.setTargetAtTime(68.7 + effort * 61, now, 0.12);
     filter.frequency.setTargetAtTime(260 + effort * 480, now, 0.12);
-    gain.gain.setTargetAtTime(flying ? 0.15 : 0, now, 0.15);
-    wind.gain.setTargetAtTime(flying ? Math.min(0.11, (own.aircraft.speed / 140) ** 2 * 0.09) : 0, now, 0.2);
+    gain.gain.setTargetAtTime(flying ? (jet ? 0.07 : 0.15) : 0, now, 0.15);
+    wind.gain.setTargetAtTime(flying ? Math.min(0.11, (own.aircraft.speed / 140) ** 2 * 0.09) * (jet ? 2.4 : 1) : 0, now, 0.2);
   }
 
   private startEngine(context: AudioContext, output: AudioNode): NonNullable<SoundSystem['engine']> {

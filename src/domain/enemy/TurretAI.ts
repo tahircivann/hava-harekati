@@ -39,7 +39,7 @@ export class TurretAI {
     if (clock.cycle > BURST || clock.reload > 0) return;
 
     const range = turret.range * (blind ? BLIND_RANGE : 1);
-    const target = this.world.nearestHostile(structure.position, structure.faction, range);
+    const target = this.world.nearestHostile(structure.position, structure.faction, range, true);
     if (!target) return;
     const muzzle = add(structure.position, vec3(0, turret.muzzleHeight, 0));
     const lead = interceptPoint(muzzle, turret.muzzleSpeed, target.position, target.velocity);

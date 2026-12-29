@@ -29,9 +29,11 @@ Contexts report what happened as events (`src/domain/shared/events.ts`). Mission
 ### Words used in the code
 
 - **Guard**: the players' side. **Raiders**: the enemy side.
-- **Kestrel**, **Swift**, **Heron**: the aircraft players can choose (`PLAYER_MODELS`). **Shrike**: the raider fighter. **Pelican**: the raider bomber.
+- **Kestrel**, **Swift**, **Heron**, **F-16**: the aircraft players can choose (`PLAYER_MODELS`). **Shrike**: the raider fighter. **Pelican**: the raider bomber.
 - **Structure**: anything on the ground or at anchor that can be hit or defended.
 - **Group**: a name that mission objectives use for their targets.
+- **Rocket**: homing weapon of the F-16. Its **seeker** needs a **lock** first.
+- **Smoke**: a screen that hides the aircraft that lays it (`Aircraft.hidden`).
 - **Spares**: replacement aircraft, shared by all pilots in a mission.
 - **Service**: repair and rearm while flying low over the base.
 
@@ -80,12 +82,19 @@ Equal opponents may never reach the point limit, so these battles also end after
 
 Missions have a limited number of spare aircraft. Dogfights and team battles do not, so there a crash costs a point (`CRASH_POINTS`), being shot down gives one to the attacker (`KILL_POINTS`), and the next aircraft of a player starts with half its health, on the side of the map farthest from the enemy. AI pilots cannot repair and get a full one. Whoever flies into the ground within ten seconds after a hit counts as shot down by the attacker (`DamageResolver`), so nobody can deny a kill by crashing.
 
+## Rockets and smoke
+
+`WeaponSystem.seek` keeps the `lock` of every aircraft that carries rockets: the hostile nearest to the nose, in reach and with a clear view. `ProjectileSystem.guide` turns the rocket as fast as `ROCKET_TURN` allows, so a hard turn at the right moment escapes it. Buildings can only be locked in missions, because in battles the base belongs to everybody.
+
+An aircraft in smoke is `hidden`: no lock, no aim assist, no marker or radar for enemies, and AI pilots and flak hold their fire. A rocket that loses its target strays off course and never finds it again.
+
 ## Multiplayer
 
 - The host's browser runs the only real simulation and sends its state 20 times per second.
 - Guests send only their control input. They cannot claim hits or positions.
 - A guest's own aircraft reacts immediately: the guest predicts it with the same `FlightController`, then replays the inputs the host has not confirmed yet.
 - All other aircraft are drawn about 0.12 seconds in the past, so their movement stays smooth.
+- Rockets and smoke are not predicted. The host sends every rocket in its snapshots, so everyone sees the same one, and guests only run the seeker for the marker on their screen.
 - Guests hit slightly more easily (`AIM_ASSIST.remote`) to make up for that delay.
 - A worker timer keeps the host running while its tab is in the background.
 
@@ -105,6 +114,7 @@ Raise `PROTOCOL_VERSION` in `src/application/protocol.ts` whenever messages or r
 | --- | --- |
 | Handling, health or weapons of an aircraft | `src/domain/aircraft/AircraftSpec.ts` |
 | Aircraft that players can choose | `PLAYER_MODELS` in the same file, `MODEL_NAMES`, `WING_TIP`, and `CHARACTER` in the menu |
+| Rockets | `ProjectileSystem.ts` (flight), `WeaponSystem.ts` (lock), `DamageResolver.ts` (damage) in `src/domain/combat/` |
 | Buildings, ships and flak | `src/domain/world/Structure.ts` |
 | How an aircraft follows the mouse or the stick | `src/domain/flight/FlightController.ts` |
 | Missions, and the rivals in a dogfight | `src/domain/mission/missions.ts` |

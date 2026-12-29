@@ -28,7 +28,7 @@ import type { MissionDefinition } from '../../domain/mission/MissionDefinition';
 import type { PilotRecord } from '../../domain/mission/PilotRoster';
 import type { GameEvent } from '../../domain/shared/events';
 import { GUARD } from '../../domain/shared/Faction';
-import { add, clamp, rotateByAttitude, scale, vec3, type Attitude, type Vec3 } from '../../domain/shared/math';
+import { add, addScaled, clamp, rotateByAttitude, scale, vec3, type Attitude, type Vec3 } from '../../domain/shared/math';
 import type { Terrain } from '../../domain/world/Terrain';
 import { SERVICE_HEIGHT, SERVICE_RADIUS } from '../../domain/world/WorldManager';
 import { liveryOf } from '../liveries';
@@ -46,14 +46,23 @@ import { FOG_FAR, FOG_NEAR, Sky } from './Sky';
 
 const MAX_TRACERS = 500;
 const TRACER_LENGTH = 11;
+/** Per second. */
+const SMOKE_PUFFS = 42;
+const SHROUD_PUFFS = 26;
+/** Metres between two puffs behind a rocket. */
+const ROCKET_PUFF_GAP = 3;
 const GUARD_TRACER = new Color('#ffe48a');
 const RAIDER_TRACER = new Color('#ff6a3d');
-const WING_TIP: Readonly<Record<AircraftFrame['model'], number>> = { kestrel: 5.3, swift: 4.7, heron: 7.6, shrike: 4.8, pelican: 10.5 };
+const WING_TIP: Readonly<Record<AircraftFrame['model'], number>> = { kestrel: 5.3, swift: 4.7, heron: 7.6, f16: 4.6, shrike: 4.8, pelican: 10.5 };
 
 interface AircraftView {
   readonly object: Object3D;
   readonly propellers: readonly Object3D[];
   readonly rig: SurfaceRig;
+  /** Under the wings, in the order in which they are fired last. */
+  readonly rockets: readonly Object3D[];
+  /** Colour of its smoke screen. */
+  readonly smoke: Color;
 }
 
 interface StructureView {
@@ -86,6 +95,7 @@ export class GameRenderer {
   private readonly battle = new Group();
   private readonly tracers: InstancedMesh;
   private readonly bombs: InstancedMesh;
+  private readonly rockets: InstancedMesh;
   private readonly detail: Texture;
   /** Maps that have been shown so far. Building one takes a moment. */
   private readonly sceneries = new Map<Terrain, Scenery>();
@@ -130,6 +140,8 @@ export class GameRenderer {
     this.tracers.setColorAt(0, GUARD_TRACER);
     this.bombs = new InstancedMesh(models.geometry('bomb'), new MeshStandardMaterial({ vertexColors: true }), 32);
     this.bombs.frustumCulled = false;
+    this.rockets = new InstancedMesh(models.geometry('rocket'), new MeshStandardMaterial({ vertexColors: true }), 32);
+    this.rockets.frustumCulled = false;
     this.landingZone = createLandingZone();
     this.effects.object.renderOrder = 6;
     this.scene.add(
@@ -138,6 +150,7 @@ export class GameRenderer {
       this.battle,
       this.tracers,
       this.bombs,
+      this.rockets,
       this.landingZone,
       this.effects.object,
     );
@@ -196,7 +209,7 @@ export class GameRenderer {
     const own = frame.own && this.aircraft.get(frame.own.aircraft.id);
     if (own) own.object.visible = !hideOwn;
     this.drawStructures(frame, dt);
-    this.drawProjectiles(frame, camera);
+    this.drawProjectiles(frame, dt, camera);
     this.stepWrecks(dt);
     this.landingZone.visible = frame.mission.kind === 'returnToBase' && frame.mission.phase === 'active';
     this.landingZone.material.uniforms.uTime!.value = this.time;
@@ -239,6 +252,10 @@ export class GameRenderer {
         if (event.onWater) effects.splash(event.position, 3.4);
         else effects.dust(event.position, 3);
         break;
+      case 'rocketExploded':
+        effects.explosion(event.position, event.surface === 'air' ? 0.3 : 0.55);
+        if (event.surface === 'water') effects.splash(event.position, 1.6);
+        break;
       case 'aircraftDestroyed':
         effects.explosion(event.position, 0.75);
         this.addWreck(event.id, event.position);
@@ -270,8 +287,9 @@ export class GameRenderer {
       view.object.rotateX(clamp(aircraft.load * 0.016 * (80 / aircraft.speed) ** 2, -0.08, 0.17) - surfaces.flaps * 0.05);
       view.object.rotateY(-surfaces.rudder * 0.09);
       view.rig.move(surfaces);
+      view.rockets.forEach((rocket, i) => (rocket.visible = i < aircraft.rockets));
       for (const propeller of view.propellers) propeller.rotation.z += dt * (26 + aircraft.speed * 0.16);
-      this.trail(aircraft, dt);
+      this.trail(aircraft, view, aircraft.id === frame.own?.aircraft.id, dt);
     }
     for (const [id, view] of this.aircraft) {
       if (present.has(id)) continue;
@@ -284,17 +302,32 @@ export class GameRenderer {
     const object = this.models.create(aircraft.model, liveryOf(aircraft.id, pilots));
     const propellers = object.children.filter((child) => child.name.startsWith('Prop'));
     for (const propeller of propellers) propeller.add(createBlur(propeller));
-    return { object, rig: new SurfaceRig(object), propellers };
+    const rockets = object.children.filter((child) => child.name.startsWith('Rocket')).sort((a, b) => a.name.localeCompare(b.name));
+    const smoke = new Color('#c9cccb').lerp(new Color(liveryOf(aircraft.id, pilots)), 0.72);
+    return { object, rig: new SurfaceRig(object), propellers, rockets, smoke };
   }
 
-  private trail(aircraft: AircraftFrame, dt: number): void {
+  private trail(aircraft: AircraftFrame, view: AircraftView, own: boolean, dt: number): void {
     const at = (x: number, y: number, z: number): Vec3 =>
       add(aircraft.position, rotateByAttitude(aircraft.attitude, vec3(x, y, z)));
     const chance = (perSecond: number): boolean => Math.random() < perSecond * dt;
     if (aircraft.health < 0.6 && chance(aircraft.health < 0.3 ? 45 : 22)) {
       this.effects.smoke(at(0, 0.2, -1), aircraft.health < 0.3);
     }
-    if (aircraft.boosting && chance(70)) this.effects.exhaust(at(Math.random() < 0.5 ? -1 : 1, -0.4, 0.2));
+    if (aircraft.smoking) {
+      // The own screen starts behind the camera, or one would see nothing else.
+      const start = own ? 34 : 4;
+      for (let puffs = dt * SMOKE_PUFFS; Math.random() < puffs; puffs--) {
+        this.effects.screen(at(0, 0, start + Math.random() * aircraft.speed * dt), aircraft.velocity, view.smoke);
+      }
+      if (own) {
+        for (const side of [-1, 1]) this.effects.stream(at(side * WING_TIP[aircraft.model], 0, 0.8 + Math.random() * aircraft.speed * dt), view.smoke);
+      } else if (chance(SHROUD_PUFFS)) this.effects.shroud(at(0, 0, -3), aircraft.velocity, view.smoke);
+    }
+    if (aircraft.model === 'f16') {
+      this.effects.flame(at(0, 0.1, 6.9), aircraft.velocity, aircraft.boosting ? 1.7 : 0.8);
+      if (aircraft.boosting) this.effects.flame(at(0, 0.1, 8), aircraft.velocity, 1.2);
+    } else if (aircraft.boosting && chance(70)) this.effects.exhaust(at(Math.random() < 0.5 ? -1 : 1, -0.4, 0.2));
     const tip = WING_TIP[aircraft.model];
     if (aircraft.load > 4.6) {
       if (chance(60)) this.effects.vapour(at(tip, 0, 0.4));
@@ -337,7 +370,7 @@ export class GameRenderer {
     }
   }
 
-  private drawProjectiles(frame: Frame, camera: PerspectiveCamera): void {
+  private drawProjectiles(frame: Frame, dt: number, camera: PerspectiveCamera): void {
     const matrix = new Matrix4();
     const position = new Vector3();
     const direction = new Vector3();
@@ -348,6 +381,7 @@ export class GameRenderer {
     const raiders = new Set(frame.aircraft.filter((a) => a.faction !== side).map((a) => a.id));
     let tracers = 0;
     let bombs = 0;
+    let rockets = 0;
     for (const { kind, ownerId, position: at, velocity } of frame.projectiles) {
       position.set(at.x, at.y, at.z);
       rotation.setFromUnitVectors(forward, direction.set(velocity.x, velocity.y, velocity.z).normalize());
@@ -355,6 +389,14 @@ export class GameRenderer {
         if (bombs < this.bombs.instanceMatrix.count) {
           this.bombs.setMatrixAt(bombs++, matrix.compose(position, rotation, size.setScalar(1.3)));
         }
+      } else if (kind === 'rocket') {
+        if (rockets < this.rockets.instanceMatrix.count) {
+          this.rockets.setMatrixAt(rockets++, matrix.compose(position, rotation, size.setScalar(1.3)));
+        }
+        const speed = Math.hypot(velocity.x, velocity.y, velocity.z);
+        const behind = (metres: number): Vec3 => addScaled(at, velocity, -metres / speed);
+        this.effects.flame(behind(2.4), velocity, 1.6);
+        for (let gone = Math.random() * ROCKET_PUFF_GAP; gone < speed * dt; gone += ROCKET_PUFF_GAP) this.effects.rocketTrail(behind(3 + gone));
       } else if (tracers < MAX_TRACERS) {
         // Never thinner than about a pixel, or distant tracers flicker.
         const width = Math.max(0.16, camera.position.distanceTo(position) * 0.0011);
@@ -368,6 +410,8 @@ export class GameRenderer {
     if (this.tracers.instanceColor) this.tracers.instanceColor.needsUpdate = true;
     this.bombs.count = bombs;
     this.bombs.instanceMatrix.needsUpdate = true;
+    this.rockets.count = rockets;
+    this.rockets.instanceMatrix.needsUpdate = true;
   }
 
   private addWreck(id: string, position: Vec3): void {

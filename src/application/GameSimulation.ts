@@ -76,6 +76,7 @@ export class GameSimulation {
       this.pending.push(event);
       this.mission.observe(event);
       if (event.type === 'aircraftHit') this.ai.noticeHit(event.id);
+      else if (event.type === 'rocketFired' && event.at !== null) this.ai.noticeRocket(event.at);
     };
     this.world = new WorldManager(terrain);
     this.projectiles = new ProjectileSystem(collision, this.world);

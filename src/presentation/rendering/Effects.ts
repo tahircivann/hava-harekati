@@ -171,6 +171,41 @@ export class Effects {
     this.emit(at, 1, { life: 0.55, size: 0.45, growth: 0.8, opacity: 0.4, from: WHITE, to: WHITE });
   }
 
+  /** One puff of a smoke screen in the pilot's colour. */
+  screen(at: Vec3, velocity: Vec3, livery: Color): void {
+    this.emit(at, 1, {
+      life: 5,
+      size: 17,
+      growth: 7,
+      velocity: { x: velocity.x * 0.12, y: velocity.y * 0.12, z: velocity.z * 0.12 },
+      scatter: 5,
+      drag: 1.2,
+      opacity: 1,
+      from: livery,
+      to: livery,
+    });
+  }
+
+  /** Smoke that moves along with the aircraft and covers it. */
+  shroud(at: Vec3, velocity: Vec3, livery: Color): void {
+    this.emit(at, 1, { life: 0.9, size: 26, growth: 8, velocity, scatter: 9, opacity: 1, from: livery, to: livery });
+  }
+
+  /** What the pilot sees of the own screen: thin streams from the wing tips. */
+  stream(at: Vec3, livery: Color): void {
+    this.emit(at, 1, { life: 0.8, size: 1.6, growth: 5, scatter: 0.8, opacity: 0.8, from: livery, to: livery });
+  }
+
+  /** Trail of a rocket. */
+  rocketTrail(at: Vec3): void {
+    this.emit(at, 1, { life: 1.8, size: 1.7, growth: 2, scatter: 0.8, opacity: 0.75, from: WHITE, to: PALE_SMOKE });
+  }
+
+  /** Flame of a rocket or jet, which moves along with it. */
+  flame(at: Vec3, velocity: Vec3, size: number): void {
+    this.emit(at, 1, { life: 0.07, size, growth: -4, glow: 1, opacity: 0.9, velocity, from: FLASH, to: FIRE });
+  }
+
   exhaust(at: Vec3): void {
     this.emit(at, 1, { life: 0.16, size: 1.1, growth: 2, glow: 1, opacity: 0.8, from: FLASH, to: FIRE });
   }
