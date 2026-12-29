@@ -10,6 +10,7 @@ export class SoundSystem {
   private master: GainNode | null = null;
   private noise: AudioBuffer | null = null;
   private engine: { low: OscillatorNode; high: OscillatorNode; filter: BiquadFilterNode; gain: GainNode; wind: GainNode } | null = null;
+  private jet: { roar: BiquadFilterNode; thrust: GainNode; whistle: OscillatorNode; turbine: GainNode } | null = null;
   private lastTick = 0;
   private flaps = 0;
   private flapsMoving = false;
@@ -34,6 +35,7 @@ export class SoundSystem {
     const samples = this.noise.getChannelData(0);
     for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
     this.engine = this.startEngine(context, this.master);
+    this.jet = this.startJet(context, this.master);
   }
 
   setVolume(volume: number): void {
@@ -97,7 +99,7 @@ export class SoundSystem {
 
   /** Engine note and wind of the own aircraft. */
   hum(frame: Frame, muted: boolean): void {
-    if (!this.context || !this.engine) return;
+    if (!this.context || !this.engine || !this.jet) return;
     const now = this.context.currentTime;
     const own = frame.own;
     const flying = !muted && own?.aircraft.alive;
@@ -122,8 +124,36 @@ export class SoundSystem {
     low.frequency.setTargetAtTime(34 + effort * 30, now, 0.12);
     high.frequency.setTargetAtTime(68.7 + effort * 61, now, 0.12);
     filter.frequency.setTargetAtTime(260 + effort * 480, now, 0.12);
-    gain.gain.setTargetAtTime(flying ? (jet ? 0.07 : 0.15) : 0, now, 0.15);
-    wind.gain.setTargetAtTime(flying ? Math.min(0.11, (own.aircraft.speed / 140) ** 2 * 0.09) * (jet ? 2.4 : 1) : 0, now, 0.2);
+    gain.gain.setTargetAtTime(flying && !jet ? 0.15 : 0, now, 0.15);
+    wind.gain.setTargetAtTime(flying ? Math.min(0.11, (own.aircraft.speed / 140) ** 2 * 0.09) : 0, now, 0.2);
+    const { roar, thrust, whistle, turbine } = this.jet;
+    const power = own?.throttle ?? 0;
+    const afterburner = own?.aircraft.boosting ? 1 : 0;
+    roar.frequency.setTargetAtTime(260 + power * 420 + afterburner * 500, now, 0.25);
+    thrust.gain.setTargetAtTime(flying && jet ? 0.28 + power * 0.22 + afterburner * 0.22 : 0, now, 0.2);
+    whistle.frequency.setTargetAtTime(1500 + power * 900 + afterburner * 250, now, 0.5);
+    turbine.gain.setTargetAtTime(flying && jet ? 0.009 : 0, now, 0.2);
+  }
+
+  /** No beat of a propeller: a broad roar, and the thin whistle of the turbine above it. */
+  private startJet(context: AudioContext, output: AudioNode): NonNullable<SoundSystem['jet']> {
+    const air = context.createBufferSource();
+    air.buffer = this.noise;
+    air.loop = true;
+    const roar = context.createBiquadFilter();
+    roar.type = 'lowpass';
+    roar.Q.value = 0.4;
+    const thrust = context.createGain();
+    thrust.gain.value = 0;
+    air.connect(roar).connect(thrust).connect(output);
+    air.start();
+    const whistle = context.createOscillator();
+    whistle.type = 'sine';
+    const turbine = context.createGain();
+    turbine.gain.value = 0;
+    whistle.connect(turbine).connect(output);
+    whistle.start();
+    return { roar, thrust, whistle, turbine };
   }
 
   private startEngine(context: AudioContext, output: AudioNode): NonNullable<SoundSystem['engine']> {
