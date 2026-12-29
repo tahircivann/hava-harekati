@@ -25,7 +25,7 @@ export interface ControlInput {
   readonly flaps: boolean;
   readonly boost: boolean;
   readonly fire: boolean;
-  /** Drops a bomb, or fires a rocket from aircraft that carry those. */
+  /** Fires a rocket, or drops a bomb from aircraft that carry those. */
   readonly bomb: boolean;
   readonly smoke: boolean;
 }

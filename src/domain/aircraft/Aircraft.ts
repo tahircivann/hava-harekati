@@ -5,7 +5,6 @@ import { clamp, forwardOf, scale, type Vec3 } from '../shared/math';
 import { AIRCRAFT_SPECS, type AircraftModel, type AircraftSpec } from './AircraftSpec';
 
 const BOMB_INTERVAL = 0.45;
-const ROCKET_INTERVAL = 1;
 export const SMOKE_SECONDS = 4;
 
 export interface AircraftIdentity {
@@ -137,9 +136,10 @@ export class Aircraft {
 
   /** Uses one rocket and returns its number, counted from 0, or null when none can be fired. */
   takeRocket(): number | null {
-    if (!this.alive || this.rocketCooldown > 0 || this.rocketsLeft < 1) return null;
+    const { rocket } = this.spec;
+    if (!this.alive || !rocket || this.rocketCooldown > 0 || this.rocketsLeft < 1) return null;
     this.rocketsLeft -= 1;
-    this.rocketCooldown = ROCKET_INTERVAL;
+    this.rocketCooldown = rocket.interval;
     return Math.floor(this.rocketsLeft);
   }
 

@@ -24,6 +24,7 @@ import {
   type Texture,
 } from 'three';
 import type { AircraftFrame, Frame, StructureFrame } from '../../application/Frame';
+import { AIRCRAFT_SPECS } from '../../domain/aircraft/AircraftSpec';
 import type { MissionDefinition } from '../../domain/mission/MissionDefinition';
 import type { PilotRecord } from '../../domain/mission/PilotRoster';
 import type { GameEvent } from '../../domain/shared/events';
@@ -59,7 +60,7 @@ interface AircraftView {
   readonly object: Object3D;
   readonly propellers: readonly Object3D[];
   readonly rig: SurfaceRig;
-  /** Under the wings, in the order in which they are fired last. */
+  /** Under the wings, one or more in a part. They disappear from the last part to the first. */
   readonly rockets: readonly Object3D[];
   /** Colour of its smoke screen. */
   readonly smoke: Color;
@@ -140,7 +141,7 @@ export class GameRenderer {
     this.tracers.setColorAt(0, GUARD_TRACER);
     this.bombs = new InstancedMesh(models.geometry('bomb'), new MeshStandardMaterial({ vertexColors: true }), 32);
     this.bombs.frustumCulled = false;
-    this.rockets = new InstancedMesh(models.geometry('rocket'), new MeshStandardMaterial({ vertexColors: true }), 32);
+    this.rockets = new InstancedMesh(models.geometry('rocket'), new MeshStandardMaterial({ vertexColors: true }), 64);
     this.rockets.frustumCulled = false;
     this.landingZone = createLandingZone();
     this.effects.object.renderOrder = 6;
@@ -287,7 +288,7 @@ export class GameRenderer {
       view.object.rotateX(clamp(aircraft.load * 0.016 * (80 / aircraft.speed) ** 2, -0.08, 0.17) - surfaces.flaps * 0.05);
       view.object.rotateY(-surfaces.rudder * 0.09);
       view.rig.move(surfaces);
-      view.rockets.forEach((rocket, i) => (rocket.visible = i < aircraft.rockets));
+      view.rockets.forEach((rocket, i) => (rocket.visible = i < Math.ceil((aircraft.rockets / AIRCRAFT_SPECS[aircraft.model].maxRockets) * view.rockets.length)));
       for (const propeller of view.propellers) propeller.rotation.z += dt * (26 + aircraft.speed * 0.16);
       this.trail(aircraft, view, aircraft.id === frame.own?.aircraft.id, dt);
     }
@@ -382,7 +383,7 @@ export class GameRenderer {
     let tracers = 0;
     let bombs = 0;
     let rockets = 0;
-    for (const { kind, ownerId, position: at, velocity } of frame.projectiles) {
+    for (const { kind, ownerId, homing, position: at, velocity } of frame.projectiles) {
       position.set(at.x, at.y, at.z);
       rotation.setFromUnitVectors(forward, direction.set(velocity.x, velocity.y, velocity.z).normalize());
       if (kind === 'bomb') {
@@ -391,7 +392,7 @@ export class GameRenderer {
         }
       } else if (kind === 'rocket') {
         if (rockets < this.rockets.instanceMatrix.count) {
-          this.rockets.setMatrixAt(rockets++, matrix.compose(position, rotation, size.setScalar(1.3)));
+          this.rockets.setMatrixAt(rockets++, matrix.compose(position, rotation, size.setScalar(homing ? 1.3 : 0.9)));
         }
         const speed = Math.hypot(velocity.x, velocity.y, velocity.z);
         const behind = (metres: number): Vec3 => addScaled(at, velocity, -metres / speed);

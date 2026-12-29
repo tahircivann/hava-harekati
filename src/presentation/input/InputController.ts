@@ -151,7 +151,7 @@ export class InputController {
       flaps: this.flaps,
       boost: this.touch.isHeld('boost') || this.keys.has('Space') || this.keys.has('ShiftLeft'),
       fire: this.touch.isHeld('fire') || this.fire || this.keys.has('KeyF'),
-      bomb: this.touch.isHeld('bomb') || this.bomb || this.keys.has('KeyB'),
+      bomb: this.touch.isHeld('rocket') || this.bomb || this.keys.has('KeyB'),
       smoke: this.touch.isHeld('smoke') || this.keys.has('KeyR'),
     };
   }

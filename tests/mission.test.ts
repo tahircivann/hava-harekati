@@ -4,12 +4,13 @@ import type { Aircraft } from '../src/domain/aircraft/Aircraft';
 import { NEUTRAL_INPUT, type ControlInput } from '../src/domain/flight/ControlInput';
 import type { MissionDefinition } from '../src/domain/mission/MissionDefinition';
 import { ALL_MISSIONS, CAMPAIGN, DOGFIGHT, missionsOn, nextMission, TEAM_BATTLE } from '../src/domain/mission/missions';
-import { interceptPoint, predictBombImpact } from '../src/domain/shared/ballistics';
+import { interceptPoint } from '../src/domain/shared/ballistics';
 import type { GameEvent } from '../src/domain/shared/events';
 import {
   addScaled,
   clamp,
   distance,
+  forwardOf,
   headingOf,
   horizontalDistance,
   subtract,
@@ -48,17 +49,23 @@ const autopilot = (simulation: GameSimulation, id: string): ControlInput => {
 
   const structure = [...simulation.world.structures].find((s) => s.standing && s.position === goal);
   const foe = simulation.world.nearestHostile(self.position, self.faction, structure ? 500 : 6000);
-  const lowOnAmmo = self.loadout.ammo < 60 || self.loadout.health < 35 || (structure && self.loadout.bombs < 1);
+  const lowOnAmmo = self.loadout.ammo < 60 || self.loadout.health < 35 || (structure && self.loadout.rockets < 1);
   if (label.startsWith('Return') || lowOnAmmo) {
     const near = horizontalDistance(self.position, runway) < 900;
     input = steerTo(self, vec3(runway.x, runway.y + (near ? 70 : 220), runway.z));
   } else if (structure) {
-    const impact = predictBombImpact(self.position, self.velocity, (x, z) => terrain.heightAt(x, z));
-    const range = horizontalDistance(self.position, structure.position);
-    const tooClose = range < 420 && horizontalDistance(impact, structure.position) > range;
-    const over = vec3(structure.position.x, structure.position.y + 170, structure.position.z);
-    const aim = tooClose ? addScaled(self.position, self.velocity, 5) : over;
-    input = { ...steerTo(self, aim), bomb: horizontalDistance(impact, structure.position) < 18 };
+    const { position, velocity } = self;
+    const at = structure.middle;
+    const range = horizontalDistance(position, at);
+    const pastIt = range < 1000 && Math.abs(wrapAngle(headingOf(subtract(at, position)).yaw - self.flight.attitude.yaw)) > 1;
+    if (range < 330 || pastIt) {
+      input = steerTo(self, { ...addScaled(position, velocity, 6), y: at.y + 300 });
+    } else {
+      const dive = range < 1000 && simulation.world.hasClearView(position, at);
+      input = steerTo(self, dive ? at : vec3(at.x, at.y + 260, at.z));
+      const impact = simulation.world.rocketImpact(position, forwardOf(self.flight.attitude), self.faction);
+      input = { ...input, bomb: impact?.target === structure && range < 800 };
+    }
   } else if (foe) {
     const shotSpeed = self.spec.gun.muzzleSpeed + self.flight.speed;
     const lead = interceptPoint(self.position, shotSpeed, foe.position, foe.velocity)?.point ?? foe.position;

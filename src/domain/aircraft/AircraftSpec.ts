@@ -20,14 +20,29 @@ export interface GunSpec {
   readonly muzzles: readonly Vec3[];
 }
 
+export interface RocketSpec {
+  /** Follows a locked target. Otherwise it flies to where the nose points. */
+  readonly homing: boolean;
+  /** Seconds between two rockets. */
+  readonly interval: number;
+  readonly damage: number;
+  readonly structureDamage: number;
+}
+
+/** Two of them bring down everything but a Heron. */
+export const HOMING_ROCKET: RocketSpec = { homing: true, interval: 1, damage: 60, structureDamage: 130 };
+/** Meant for targets on the ground, fired in quick succession. */
+export const PLAIN_ROCKET: RocketSpec = { homing: false, interval: 0.28, damage: 45, structureDamage: 130 };
+
 export interface AircraftSpec {
   readonly model: AircraftModel;
   readonly name: string;
   readonly maxHealth: number;
   readonly maxAmmo: number;
   readonly maxBombs: number;
-  /** Homing rockets. An aircraft that carries them has no bombs. */
+  /** An aircraft with rockets has no bombs. */
   readonly maxRockets: number;
+  readonly rocket: RocketSpec | null;
   /** How often it can hide in smoke. */
   readonly maxSmoke: number;
   readonly gun: GunSpec;
@@ -42,8 +57,9 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
     name: 'Kestrel',
     maxHealth: 100,
     maxAmmo: 600,
-    maxBombs: 6,
-    maxRockets: 0,
+    maxBombs: 0,
+    maxRockets: 8,
+    rocket: PLAIN_ROCKET,
     maxSmoke: 3,
     gun: {
       damage: 7,
@@ -68,8 +84,9 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
     name: 'Swift',
     maxHealth: 72,
     maxAmmo: 480,
-    maxBombs: 2,
-    maxRockets: 0,
+    maxBombs: 0,
+    maxRockets: 4,
+    rocket: PLAIN_ROCKET,
     maxSmoke: 3,
     gun: {
       damage: 6,
@@ -94,8 +111,9 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
     name: 'Heron',
     maxHealth: 165,
     maxAmmo: 720,
-    maxBombs: 12,
-    maxRockets: 0,
+    maxBombs: 0,
+    maxRockets: 16,
+    rocket: PLAIN_ROCKET,
     maxSmoke: 3,
     gun: {
       damage: 8,
@@ -122,6 +140,7 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
     maxAmmo: 400,
     maxBombs: 0,
     maxRockets: 4,
+    rocket: HOMING_ROCKET,
     maxSmoke: 2,
     gun: {
       damage: 5,
@@ -149,6 +168,7 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
     maxAmmo: 9999,
     maxBombs: 0,
     maxRockets: 0,
+    rocket: null,
     maxSmoke: 0,
     gun: {
       damage: 3,
@@ -175,6 +195,7 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
     maxAmmo: 0,
     maxBombs: 8,
     maxRockets: 0,
+    rocket: null,
     maxSmoke: 0,
     gun: { damage: 0, roundsPerSecond: 1, muzzleSpeed: 400, spread: 0, muzzles: [vec3(0, 0, -6)] },
     flight: {

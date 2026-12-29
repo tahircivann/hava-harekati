@@ -84,7 +84,7 @@ export const CAMPAIGN: readonly MissionDefinition[] = [
     id: 'dry-tanks',
     title: 'Dry Tanks',
     briefing:
-      'The raiders keep their fuel in four depots around Gannet Island. Bomb all of them. The flak is worst when you come in high and slow.',
+      'The raiders keep their fuel in four depots around Gannet Island. Destroy all of them with your rockets. The flak is worst when you come in high and slow.',
     map: 'bay',
     timeOfDay: 'noon',
     mode: 'coop',
@@ -102,7 +102,7 @@ export const CAMPAIGN: readonly MissionDefinition[] = [
       },
     ],
     objectives: [
-      { kind: 'destroy', label: 'Bomb the fuel depots on Gannet Island', group: 'fuel' },
+      { kind: 'destroy', label: 'Destroy the fuel depots on Gannet Island', group: 'fuel' },
       {
         kind: 'eliminate',
         label: 'Shake off the pursuit',

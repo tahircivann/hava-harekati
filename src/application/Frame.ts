@@ -3,9 +3,8 @@ import type { AircraftModel } from '../domain/aircraft/AircraftSpec';
 import type { ProjectileSystem } from '../domain/combat/ProjectileSystem';
 import { liftLimit, RUDDER_TURN, flapRoom } from '../domain/flight/FlightController';
 import type { MissionStatus } from '../domain/mission/MissionManager';
-import { predictBombImpact } from '../domain/shared/ballistics';
-import type { Faction } from '../domain/shared/Faction';
-import { clamp, distance, type Attitude, type Vec3 } from '../domain/shared/math';
+import { GUARD, type Faction } from '../domain/shared/Faction';
+import { clamp, distance, forwardOf, type Attitude, type Vec3 } from '../domain/shared/math';
 import { isOutsideAirspace } from '../domain/world/airspace';
 import type { StructureKind } from '../domain/world/Structure';
 import type { WorldManager } from '../domain/world/WorldManager';
@@ -73,6 +72,7 @@ export interface ProjectileFrame {
   readonly kind: 'bullet' | 'bomb' | 'rocket';
   readonly ownerId: string;
   readonly targetId?: string | null;
+  readonly homing?: boolean;
   readonly position: Vec3;
   readonly velocity: Vec3;
 }
@@ -89,8 +89,6 @@ export interface OwnFrame {
   readonly braking: boolean;
   readonly ammo: number;
   readonly maxAmmo: number;
-  readonly bombs: number;
-  readonly maxBombs: number;
   readonly rockets: number;
   readonly maxRockets: number;
   readonly smoke: number;
@@ -100,8 +98,10 @@ export interface OwnFrame {
   /** Distance of the nearest rocket that follows this aircraft. */
   readonly threat: number | null;
   readonly shotSpeed: number;
-  /** Where a bomb released now would land. Null without bombs. */
-  readonly bombImpact: Vec3 | null;
+  /** Its rockets follow a target. */
+  readonly homing: boolean;
+  /** Where a plain rocket fired now would hit, in missions with targets on the ground. */
+  readonly rocketImpact: { readonly point: Vec3; readonly onTarget: boolean } | null;
   /** So slow that the wings hardly carry any more. */
   readonly stalling: boolean;
   readonly outsideAirspace: boolean;
@@ -162,7 +162,6 @@ const surfacesOf = ({ flight, spec }: Aircraft): ControlSurfaces => ({
 
 const describeOwn = (world: WorldManager, projectiles: ProjectileSystem, aircraft: Aircraft, frame: AircraftFrame): OwnFrame => {
   const { loadout, flight, spec } = aircraft;
-  const bombs = Math.floor(loadout.bombs);
   const threats = projectiles.active.filter(({ targetId }) => targetId === aircraft.id).map(({ position }) => distance(position, frame.position));
   return {
     aircraft: frame,
@@ -174,8 +173,6 @@ const describeOwn = (world: WorldManager, projectiles: ProjectileSystem, aircraf
     braking: flight.braking,
     ammo: loadout.ammo,
     maxAmmo: spec.maxAmmo,
-    bombs,
-    maxBombs: spec.maxBombs,
     rockets: frame.rockets,
     maxRockets: spec.maxRockets,
     smoke: Math.floor(loadout.smoke),
@@ -183,12 +180,18 @@ const describeOwn = (world: WorldManager, projectiles: ProjectileSystem, aircraf
     lock: aircraft.lock,
     threat: threats.length > 0 ? Math.min(...threats) : null,
     shotSpeed: spec.gun.muzzleSpeed + flight.speed,
-    bombImpact:
-      bombs > 0
-        ? predictBombImpact(frame.position, aircraft.velocity, (x, z) => world.terrain.heightAt(x, z))
-        : null,
+    homing: spec.rocket?.homing ?? false,
+    rocketImpact: describeImpact(world, aircraft, frame),
     stalling: liftLimit(spec.flight, flight) < STALL_WARNING,
     outsideAirspace: isOutsideAirspace(flight),
     overBase: world.isOverBase(frame.position),
   };
+};
+
+const describeImpact = (world: WorldManager, { spec, faction }: Aircraft, frame: AircraftFrame): OwnFrame['rocketImpact'] => {
+  // In battles the only buildings belong to the base that everybody shares.
+  if (faction !== GUARD || !spec.rocket || spec.rocket.homing || frame.rockets < 1) return null;
+  if (![...world.structures].some((s) => s.standing && s.faction !== GUARD)) return null;
+  const impact = world.rocketImpact(frame.position, forwardOf(frame.attitude), faction);
+  return impact && { point: impact.point, onTarget: impact.target !== null };
 };

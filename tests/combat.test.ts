@@ -6,7 +6,7 @@ import { NEUTRAL_INPUT, type ControlInput } from '../src/domain/flight/ControlIn
 import { interceptPoint, predictBombImpact } from '../src/domain/shared/ballistics';
 import type { GameEvent } from '../src/domain/shared/events';
 import { GUARD, RAIDERS } from '../src/domain/shared/Faction';
-import { distance, horizontalDistance, vec3 } from '../src/domain/shared/math';
+import { distance, forwardOf, horizontalDistance, vec3 } from '../src/domain/shared/math';
 import { createRandom } from '../src/domain/shared/random';
 import { WorldManager } from '../src/domain/world/WorldManager';
 import { loadRapier, RapierCollisionWorld } from '../src/infrastructure/physics/RapierCollisionWorld';
@@ -56,8 +56,8 @@ describe('Aircraft', () => {
   });
 
   it('gets bombs back one at a time while serviced', () => {
-    const aircraft = makeAircraft('a', GUARD, vec3(0, 500, 0));
-    for (let i = 0; i < 6; i++) {
+    const aircraft = makeAircraft('a', GUARD, vec3(0, 500, 0), 0, 'pelican');
+    for (let i = 0; i < 8; i++) {
       expect(aircraft.takeBomb()).toBe(true);
       aircraft.cool(1);
     }
@@ -138,7 +138,7 @@ describe('machine gun', () => {
 describe('bombs', () => {
   it('land where the sight predicts and destroy what is there', () => {
     const { world, collision, projectiles, weapons, damage, add } = setUp();
-    const bomber = add('me', GUARD, vec3(3000, 250, 3400));
+    const bomber = add('me', GUARD, vec3(3000, 250, 3400), 0, 'pelican');
     const predicted = predictBombImpact(bomber.position, bomber.velocity, (x, z) => terrain.heightAt(x, z));
     const tank = world.addStructure({
       id: 'tank',
@@ -159,6 +159,46 @@ describe('bombs', () => {
     expect(horizontalDistance(impactPoint!, predicted)).toBeLessThan(6);
     expect(tank.standing).toBe(false);
     collision.dispose();
+  });
+});
+
+describe('plain rockets', () => {
+  /** A Kestrel that dives at the ground, with a fuel tank `aside` metres from where it aims. */
+  const attack = (aside: number) => {
+    const { world, collision, projectiles, weapons, damage, events, add } = setUp();
+    const pilot = add('me', GUARD, vec3(3000, 250, 3400));
+    pilot.synchronize({ ...pilot.flight, attitude: { yaw: 0, pitch: -0.4, bank: 0 } }, pilot.loadout);
+    const nose = forwardOf(pilot.flight.attitude);
+    const { x, y, z } = world.rocketImpact(pilot.position, nose, GUARD)!.point;
+    const tank = world.addStructure({ id: 'tank', kind: 'fuelTank', faction: RAIDERS, group: 'fuel', position: vec3(x + aside, y, z), yaw: 0 });
+    collision.placeStructure(tank.id, tank.spec.hull, tank.position, 0);
+    collision.refresh();
+    const seen = world.rocketImpact(pilot.position, nose, GUARD)!.target === tank;
+    for (let i = 0; i < 60 * 6; i++) {
+      weapons.update(pilot, { ...NEUTRAL_INPUT, bomb: i < 20 }, AIM_ASSIST.none, 1 / 60);
+      for (const impact of projectiles.step(1 / 60)) damage.resolveImpact(impact);
+    }
+    return { pilot, tank, events, seen };
+  };
+
+  it('fly to the crosshair and destroy a fuel tank', () => {
+    const { pilot, tank, events, seen } = attack(0);
+    expect(seen).toBe(true);
+    expect(tank.standing).toBe(false);
+    expect(pilot.loadout.rockets).toBe(6);
+    expect(pilot.lock).toBeNull();
+    expect(events.filter((e) => e.type === 'rocketFired').every((e) => e.at === null)).toBe(true);
+  });
+
+  it('miss what the crosshair is not on', () => {
+    const { tank, seen } = attack(60);
+    expect(seen).toBe(false);
+    expect(tank.health).toBe(tank.spec.maxHealth);
+  });
+
+  it('have no sight in the open sky', () => {
+    const { world } = setUp();
+    expect(world.rocketImpact(vec3(0, 500, 0), vec3(0, 0.2, -1), GUARD)).toBeNull();
   });
 });
 
@@ -231,7 +271,7 @@ describe('rockets and smoke', () => {
     expect(jet.loadout).toMatchObject({ rockets: 4, smoke: 2 });
   });
 
-  it('destroy a fuel tank with two hits', () => {
+  it('destroy a fuel tank', () => {
     const { world, projectiles, collision, weapons, damage, add } = setUp();
     const tank = world.addStructure({ id: 'tank', kind: 'fuelTank', faction: RAIDERS, group: 'fuel', position: vec3(0, 600, -900), yaw: 0 });
     collision.placeStructure(tank.id, tank.spec.hull, tank.position, 0);

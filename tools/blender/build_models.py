@@ -521,10 +521,11 @@ def swift():
     p.fittings((0, -2.1, 0.62, 0.5), (-3.5, 0.75, -0.12), (4.72, -0.2, 0.14))
     p.finish()
     propeller("Prop", 4.15, radius=1.55, blades=4, hub=0.3)
+    wing_rockets([[(x, 0.25, z)] for x, z in ((2.4, -0.43), (2.85, -0.36))])
 
 
 def heron():
-    """Heavy attack aircraft: two engines, long nose with guns, room for many bombs."""
+    """Heavy attack aircraft: two engines, long nose with guns, racks for many rockets."""
     p = Part("Body")
     p.painted = True
     p.loft(
@@ -564,6 +565,7 @@ def heron():
     p.finish()
     propeller("PropLeft", 3.5, x=-2.7, radius=1.6, hub=0.26)
     propeller("PropRight", 3.5, x=2.7, radius=1.6, hub=0.26)
+    wing_rockets([[(x, 0.5, z), (x, 0.5, z - 0.25)] for x, z in ((4.75, -0.12), (5.1, -0.07), (5.45, -0.02), (5.8, 0.03))])
 
 
 def kestrel():
@@ -614,6 +616,7 @@ def kestrel():
     p.fittings((0, -1.75, 0.68, 0.6), (-3.95, 1.05, -0.08), (5.3, 0.05, -0.02))
     p.finish()
     propeller("Prop", 3.5, radius=1.65, hub=0.27)
+    wing_rockets([[(x, 0.35, z)] for x, z in ((1.9, -0.6), (2.35, -0.55), (2.8, -0.5), (3.25, -0.45))])
 
 
 def shrike():
@@ -701,6 +704,21 @@ def homing_rocket(p, x, y, z, k=1.0):
         turn = Matrix.Rotation(a * math.pi / 2 + math.pi / 4, 3, "Y")
         for along, size in ((-1.25, 0.42), (0.55, 0.26)):
             p.box(Vector((x, y + along * k, z)) + turn @ Vector((0, 0, 0.24 * k)), (0.025 * k, size * k, 0.3 * k), "Steel", turn, taper=0.7)
+
+
+def wing_rockets(parts):
+    """Plain rockets on both wings. Every entry of `parts` is a list of places (x, y, z) and disappears as one."""
+    for i, places in enumerate(parts):
+        r = Part(f"Rocket{i + 1}", places[0])
+        for x0, y, z in places:
+            for x in (-x0, x0):
+                r.tube([(y - 0.75, 0.05), (y - 0.72, 0.075), (y + 0.4, 0.075), (y + 0.5, 0.095), (y + 0.7, 0.075), (y + 0.86, 0.003)], "Metal", x, z, 10, ["Dark", "Metal", "Amber", "Dark", "Dark"])
+                r.cylinder((x, y - 0.74, z), (x, y - 0.73, z), 0.07, 0.07, "Dark", 10)
+                r.box((x, y, z + 0.14), (0.04, 0.5, 0.16), "Dark")
+                for a in range(4):
+                    turn = Matrix.Rotation(a * math.pi / 2 + math.pi / 4, 3, "Y")
+                    r.box(Vector((x, y - 0.6, z)) + turn @ Vector((0, 0, 0.13)), (0.02, 0.22, 0.14), "Steel", turn, taper=0.7)
+        r.finish()
 
 
 def f16():

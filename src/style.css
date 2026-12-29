@@ -753,39 +753,26 @@ button.primary:disabled {
   gap: 6px;
   font-size: 16px;
 }
-.bombs {
+.pips {
   display: grid;
-  grid-template-columns: repeat(3, 13px);
-  gap: 6px;
-}
-.bombs i {
-  width: 13px;
-  height: 24px;
-  border-radius: 7px 7px 3px 3px;
-  background: var(--ivory);
-}
-.bombs.many {
-  grid-template-columns: repeat(6, 9px);
+  grid-template-columns: repeat(var(--columns), 9px);
   gap: 5px;
 }
-.bombs.many i {
+.pips i {
   width: 9px;
-  height: 20px;
-}
-.bombs.rockets {
-  grid-template-columns: repeat(4, 9px);
-}
-.bombs.rockets i {
-  width: 9px;
-  height: 32px;
-  border-radius: 9px 9px 0 0 / 14px 14px 0 0;
-  background: var(--red);
-}
-.bombs.smoke i {
   height: 13px;
   border-radius: 50%;
+  background: var(--ivory);
 }
-.bombs.bombs .spent {
+.pips.rockets i {
+  height: 20px;
+  border-radius: 9px 9px 0 0 / 12px 12px 0 0;
+}
+.pips.homing i {
+  height: 32px;
+  background: var(--red);
+}
+.pips.pips .spent {
   background: rgb(246 238 218 / 0.2);
 }
 
@@ -852,7 +839,7 @@ button.primary:disabled {
   font-size: 20px;
   box-shadow: inset 0 0 0 4px var(--yellow);
 }
-.touch-button.bomb {
+.touch-button.rocket {
   right: calc(130px + env(safe-area-inset-right));
   bottom: 18px;
   width: 72px;

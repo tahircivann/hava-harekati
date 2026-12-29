@@ -58,7 +58,8 @@ export class SoundSystem {
           this.burst(1.6, 190, 0.6, 1.3 * this.nearness(event.position, listener));
           break;
         case 'rocketFired':
-          this.burst(1.1, 900, 0.7, event.by === ownId ? 0.7 : 0.8 * this.nearness(event.origin, listener));
+          // Plain rockets leave in quick succession, so each one is shorter and softer.
+          this.burst(event.at === null ? 0.55 : 1.1, 900, 0.7, (event.at === null ? 0.6 : 1) * (event.by === ownId ? 0.7 : 0.8 * this.nearness(event.origin, listener)));
           break;
         case 'rocketExploded':
           this.burst(1.1, 260, 0.6, 1.1 * this.nearness(event.position, listener));

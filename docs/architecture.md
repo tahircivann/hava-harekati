@@ -32,7 +32,8 @@ Contexts report what happened as events (`src/domain/shared/events.ts`). Mission
 - **Kestrel**, **Swift**, **Heron**, **F-16**: the aircraft players can choose (`PLAYER_MODELS`). **Shrike**: the raider fighter. **Pelican**: the raider bomber.
 - **Structure**: anything on the ground or at anchor that can be hit or defended.
 - **Group**: a name that mission objectives use for their targets.
-- **Rocket**: homing weapon of the F-16. Its **seeker** needs a **lock** first.
+- **Rocket**: `PLAIN_ROCKET` flies straight ahead (Kestrel, Swift, Heron). `HOMING_ROCKET` follows a target (F-16), and its **seeker** needs a **lock** first.
+- **Bomb**: only the Pelican still carries them.
 - **Smoke**: a screen that hides the aircraft that lays it (`Aircraft.hidden`).
 - **Spares**: replacement aircraft, shared by all pilots in a mission.
 - **Service**: repair and rearm while flying low over the base.
@@ -84,7 +85,7 @@ Missions have a limited number of spare aircraft. Dogfights and team battles do 
 
 ## Rockets and smoke
 
-`WeaponSystem.seek` keeps the `lock` of every aircraft that carries rockets: the hostile nearest to the nose, in reach and with a clear view. `ProjectileSystem.guide` turns the rocket as fast as `ROCKET_TURN` allows, so a hard turn at the right moment escapes it. Buildings can only be locked in missions, because in battles the base belongs to everybody.
+`WeaponSystem.seek` keeps the `lock` of every aircraft with homing rockets: the hostile nearest to the nose, in reach and with a clear view. `ProjectileSystem.guide` turns the rocket as fast as `ROCKET_TURN` allows, so a hard turn at the right moment escapes it. Buildings can only be locked in missions, because in battles the base belongs to everybody.
 
 An aircraft in smoke is `hidden`: no lock, no aim assist, no marker or radar for enemies, and AI pilots and flak hold their fire. A rocket that loses its target strays off course and never finds it again.
 

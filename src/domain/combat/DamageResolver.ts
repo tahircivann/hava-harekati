@@ -3,17 +3,12 @@ import type { EmitEvent } from '../shared/events';
 import type { Faction } from '../shared/Faction';
 import { distance, type Vec3 } from '../shared/math';
 import type { Structure } from '../world/Structure';
-import type { WorldManager } from '../world/WorldManager';
+import { ROCKET_SPLASH, type WorldManager } from '../world/WorldManager';
 import type { Hit } from './CollisionWorld';
 import type { Impact } from './ProjectileSystem';
 
 const BOMB_DAMAGE = 170;
 const BLAST_RADIUS = 48;
-/** Two rockets bring down everything but a Heron. */
-const ROCKET_DAMAGE = 60;
-const ROCKET_DAMAGE_TO_STRUCTURES = 130;
-/** A rocket that hits the ground this close to a building still damages it. */
-const ROCKET_SPLASH = 12;
 const COLLISION_DAMAGE = 70;
 /** Whoever flies into the ground this soon after a hit was shot down. Otherwise a crash would rob the attacker. */
 const BLAME_SECONDS = 10;
@@ -37,7 +32,7 @@ export class DamageResolver {
   resolveImpact({ projectile, hit }: Impact): void {
     const { faction } = projectile;
     if (projectile.kind === 'rocket') {
-      this.burst(hit, projectile.ownerId, faction);
+      this.burst({ projectile, hit });
       return;
     }
     if (projectile.kind === 'bomb') {
@@ -64,20 +59,21 @@ export class DamageResolver {
     }
   }
 
-  private burst({ point, surface, id }: Hit, by: string, faction: Faction): void {
+  private burst({ projectile, hit: { point, surface, id } }: Impact): void {
+    const { ownerId: by, faction, damage, structureDamage = 0 } = projectile;
     this.emit({ type: 'rocketExploded', position: point, surface });
     const aircraft = id === null ? undefined : this.world.findAircraft(id);
-    if (aircraft) this.damageAircraft(aircraft, ROCKET_DAMAGE, by, faction);
+    if (aircraft) this.damageAircraft(aircraft, damage, by, faction);
     if (aircraft || surface === 'air') return;
     for (const structure of this.world.structures) {
-      if (gapTo(structure, point) < ROCKET_SPLASH) this.damageStructure(structure, ROCKET_DAMAGE_TO_STRUCTURES, by, faction);
+      if (structure.gapTo(point) < ROCKET_SPLASH) this.damageStructure(structure, structureDamage, by, faction);
     }
   }
 
   private explode(position: Vec3, onWater: boolean, by: string, faction: Faction): void {
     this.emit({ type: 'bombExploded', position, onWater });
     for (const structure of this.world.structures) {
-      this.damageStructure(structure, blastDamage(gapTo(structure, position)), by, faction);
+      this.damageStructure(structure, blastDamage(structure.gapTo(position)), by, faction);
     }
     for (const aircraft of this.world.aircraft) {
       this.damageAircraft(aircraft, blastDamage(distance(position, aircraft.position)), by, faction);
@@ -104,8 +100,5 @@ export class DamageResolver {
     this.emit({ type: 'aircraftDestroyed', id: aircraft.id, by, position: aircraft.position });
   }
 }
-
-const gapTo = ({ spec, position }: Structure, from: Vec3): number =>
-  Math.max(0, distance(from, position) - Math.max(spec.hull.x, spec.hull.z));
 
 const blastDamage = (gap: number): number => BOMB_DAMAGE * Math.max(0, 1 - gap / BLAST_RADIUS);

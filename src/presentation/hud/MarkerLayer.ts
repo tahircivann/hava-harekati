@@ -1,7 +1,7 @@
 import type { AircraftFrame, Frame, OwnFrame } from '../../application/Frame';
 import type { AimPoint } from '../../domain/flight/ControlInput';
 import { interceptPoint } from '../../domain/shared/ballistics';
-import { addScaled, distance, forwardOf, horizontalDistance, type Vec3 } from '../../domain/shared/math';
+import { addScaled, distance, forwardOf, type Vec3 } from '../../domain/shared/math';
 import { h } from '../dom';
 import { liveryOf } from '../liveries';
 
@@ -78,7 +78,7 @@ export class MarkerLayer {
       else if (!other.smoking) this.drawHostile(other, range, view);
     }
     this.drawLead(frame, own, view);
-    this.drawBombSight(frame, own, view);
+    this.drawRocketSight(own, view);
     this.drawLock(frame, own, view);
     this.drawRockets(frame, own, view);
     this.drawCrosshair(own, view);
@@ -166,14 +166,12 @@ export class MarkerLayer {
     this.dot(p.x, p.y, 2);
   }
 
-  private drawBombSight(frame: Frame, own: OwnFrame, view: ViewProjection): void {
-    const targets = frame.structures.filter((s) => s.health > 0 && s.faction !== own.aircraft.faction);
-    if (!own.bombImpact || targets.length === 0) return;
+  private drawRocketSight(own: OwnFrame, view: ViewProjection): void {
+    if (!own.rocketImpact) return;
     const { g } = this;
-    const impact = own.bombImpact;
+    const { point: impact, onTarget } = own.rocketImpact;
     const p = view(impact);
     if (!p.inFront) return;
-    const onTarget = targets.some((s) => horizontalDistance(s.position, impact) < 34);
     g.strokeStyle = onTarget ? YELLOW : IVORY;
     g.globalAlpha = onTarget ? 1 : 0.7;
     g.lineWidth = onTarget ? 2.6 : 1.4;
@@ -187,7 +185,7 @@ export class MarkerLayer {
     g.stroke();
     if (onTarget) {
       g.fillStyle = YELLOW;
-      g.fillText('Drop', p.x, p.y + r + 16);
+      g.fillText('Fire rockets', p.x, p.y + r + 30);
     }
     g.lineWidth = 1.6;
     g.globalAlpha = 1;

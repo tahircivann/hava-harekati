@@ -1,4 +1,5 @@
 import type { Aircraft } from '../aircraft/Aircraft';
+import type { RocketSpec } from '../aircraft/AircraftSpec';
 import type { ControlInput } from '../flight/ControlInput';
 import { GUARD } from '../shared/Faction';
 import { interceptPoint } from '../shared/ballistics';
@@ -50,10 +51,12 @@ export class WeaponSystem {
   update(aircraft: Aircraft, input: ControlInput, aimAssist: number, dt: number): void {
     aircraft.cool(dt);
     if (input.fire) this.fireGun(aircraft, aimAssist);
-    if (aircraft.spec.maxRockets > 0) {
-      this.seek(aircraft, dt);
-      if (input.bomb) this.fireRocket(aircraft);
-    } else if (input.bomb) this.releaseBomb(aircraft);
+    const { rocket } = aircraft.spec;
+    if (rocket?.homing) this.seek(aircraft, dt);
+    if (input.bomb) {
+      if (rocket) this.fireRocket(aircraft, rocket);
+      else this.releaseBomb(aircraft);
+    }
     if (input.smoke && aircraft.laySmoke()) this.emit({ type: 'smokeLaid', by: aircraft.id, position: aircraft.position });
   }
 
@@ -95,14 +98,14 @@ export class WeaponSystem {
   }
 
   /** Without a lock the rocket flies straight ahead. */
-  private fireRocket(aircraft: Aircraft): void {
+  private fireRocket(aircraft: Aircraft, rocket: RocketSpec): void {
     const number = aircraft.takeRocket();
     if (number === null) return;
     const { attitude, speed } = aircraft.flight;
     const side = number % 2 === 0 ? 1 : -1;
-    const origin = add(aircraft.position, rotateByAttitude(attitude, vec3(side * (number > 1 ? 4.6 : 3), -0.5, -1)));
+    const origin = add(aircraft.position, rotateByAttitude(attitude, vec3(side * aircraft.spec.hull.x * 0.6, -0.6, -1)));
     const at = aircraft.lock && aircraft.lock.progress >= 1 ? aircraft.lock.targetId : null;
-    this.projectiles.addRocket(aircraft.id, aircraft.faction, origin, scale(forwardOf(attitude), speed + ROCKET_KICK), at);
+    this.projectiles.addRocket(aircraft.id, aircraft.faction, origin, scale(forwardOf(attitude), speed + ROCKET_KICK), rocket, at);
     this.emit({ type: 'rocketFired', by: aircraft.id, at, origin });
   }
 

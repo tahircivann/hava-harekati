@@ -7,6 +7,10 @@ import type { Terrain } from './Terrain';
 
 const SAFE_PLACES = 8;
 const SIGHT_STEP = 25;
+/** A rocket that hits the ground this close (m) to a building still damages it. */
+export const ROCKET_SPLASH = 12;
+/** Rockets burn out not far beyond this. */
+const ROCKET_REACH = 1400;
 export const SERVICE_RADIUS = 380;
 export const SERVICE_HEIGHT = 130;
 
@@ -69,6 +73,18 @@ export class WorldManager {
       }
     }
     return nearest;
+  }
+
+  /** Where a rocket fired straight ahead would hit the ground, and the hostile structure it would damage there. */
+  rocketImpact(from: Vec3, direction: Vec3, faction: Faction): { readonly point: Vec3; readonly target: Structure | null } | null {
+    const targets = [...this.structures].filter((s) => s.standing && s.faction !== faction);
+    for (let along = 0; along < ROCKET_REACH; along += 10) {
+      const point = addScaled(from, direction, along);
+      const grounded = point.y <= this.terrain.surfaceAt(point.x, point.z);
+      const target = targets.find((s) => (grounded ? s.gapTo(point) < ROCKET_SPLASH : s.contains(point)));
+      if (target || grounded) return { point, target: target ?? null };
+    }
+    return null;
   }
 
   /** No hill between two places. The last metres do not count, because buildings stand on the ground. */

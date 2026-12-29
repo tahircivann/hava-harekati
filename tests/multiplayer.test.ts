@@ -6,7 +6,7 @@ import { HostRoom, MAX_PILOTS } from '../src/application/HostRoom';
 import { HostSession } from '../src/application/HostSession';
 import type { GuestNetwork, HostNetwork } from '../src/application/network';
 import { decodeGuestMessage, encode, packInput, PROTOCOL_VERSION, unpackInput } from '../src/application/protocol';
-import type { PlayerModel } from '../src/domain/aircraft/AircraftSpec';
+import { HOMING_ROCKET, type PlayerModel } from '../src/domain/aircraft/AircraftSpec';
 import { NEUTRAL_INPUT, type ControlInput } from '../src/domain/flight/ControlInput';
 import { CAMPAIGN, campaignIndex, DOGFIGHT, findMission, TEAM_BATTLE } from '../src/domain/mission/missions';
 import type { GameEvent } from '../src/domain/shared/events';
@@ -326,7 +326,7 @@ describe('flying together over a slow connection', () => {
     const ownShots = guestEvents.filter((e) => e.type === 'gunFired' && e.by === 'guest').length;
     expect(ownShots).toBeLessThan(seconds * 14 + 2);
     expect(guest.frame().own!.ammo).toBeLessThan(540);
-    expect(guestEvents.some((e) => e.type === 'bombExploded')).toBe(true);
+    expect(guestEvents.some((e) => e.type === 'rocketExploded')).toBe(true);
   });
 
   it('shows a guest the teams and their score', () => {
@@ -352,7 +352,7 @@ describe('flying together over a slow connection', () => {
           if (t > 3 && !fired) {
             fired = true;
             const behind = forwardOf(target.flight.attitude);
-            simulation.projectiles.addRocket('host', 'gold', addScaled(target.position, behind, -500), scale(behind, 130), 'guest');
+            simulation.projectiles.addRocket('host', 'gold', addScaled(target.position, behind, -500), scale(behind, 130), HOMING_ROCKET, 'guest');
           }
           warned ||= guest.frame().own?.threat != null;
         },

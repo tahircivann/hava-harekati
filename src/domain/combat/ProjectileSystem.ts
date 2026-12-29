@@ -1,5 +1,6 @@
 import { BOMB_GRAVITY, interceptPoint } from '../shared/ballistics';
 import { addScaled, distance, dot, length, lerpVec, normalize, scale, subtract, vec3, type Vec3 } from '../shared/math';
+import type { RocketSpec } from '../aircraft/AircraftSpec';
 import type { Faction } from '../shared/Faction';
 import type { WorldManager } from '../world/WorldManager';
 import type { CollisionWorld, Hit } from './CollisionWorld';
@@ -28,13 +29,19 @@ export interface Projectile {
   position: Vec3;
   velocity: Vec3;
   timeLeft: number;
+  /** Rockets: damage to buildings and ships. */
+  readonly structureDamage?: number;
+  readonly homing?: boolean;
   /** Rockets: what it flies to. Null once it has lost it. */
   targetId?: string | null;
   strays?: boolean;
 }
 
 /** A rocket as the host describes it. */
-export type RocketState = Pick<Projectile, 'id' | 'ownerId' | 'faction' | 'position' | 'velocity'> & { readonly targetId: string | null };
+export type RocketState = Pick<Projectile, 'id' | 'ownerId' | 'faction' | 'position' | 'velocity'> & {
+  readonly targetId: string | null;
+  readonly homing: boolean;
+};
 
 export interface Impact {
   readonly projectile: Projectile;
@@ -67,14 +74,15 @@ export class ProjectileSystem {
     this.add({ kind: 'bomb', ownerId, faction, position, velocity, damage: 0, timeLeft: BOMB_LIFETIME });
   }
 
-  addRocket(ownerId: string, faction: Faction, position: Vec3, velocity: Vec3, targetId: string | null): void {
-    this.add({ kind: 'rocket', ownerId, faction, position, velocity, damage: 0, timeLeft: ROCKET_LIFETIME, targetId });
+  addRocket(ownerId: string, faction: Faction, position: Vec3, velocity: Vec3, spec: RocketSpec, targetId: string | null = null): void {
+    const { homing, damage, structureDamage } = spec;
+    this.add({ kind: 'rocket', ownerId, faction, position, velocity, homing, damage, structureDamage, timeLeft: ROCKET_LIFETIME, targetId });
   }
 
   get rockets(): RocketState[] {
     return this.projectiles
       .filter(({ kind }) => kind === 'rocket')
-      .map(({ id, ownerId, faction, position, velocity, targetId = null }) => ({ id, ownerId, faction, position, velocity, targetId }));
+      .map(({ id, ownerId, faction, position, velocity, targetId = null, homing = false }) => ({ id, ownerId, faction, position, velocity, targetId, homing }));
   }
 
   /** Used by network replicas: rockets are where the host says and are not simulated here. */

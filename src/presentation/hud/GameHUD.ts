@@ -93,9 +93,8 @@ export class GameHUD {
   private readonly altitude = h('b');
   private readonly flaps = new FlapGauge();
   private readonly load = h('b');
-  private readonly weapon = h('span', {}, 'Bombs');
-  private readonly bombs = h('div', { className: 'bombs' });
-  private readonly smoke = h('div', { className: 'bombs smoke' });
+  private readonly rockets = h('div', { className: 'pips rockets' });
+  private readonly smoke = h('div', { className: 'pips' });
   private readonly hull = h('i');
   private readonly spares = h('span', { className: 'spares' });
   private readonly step = h('span');
@@ -141,7 +140,7 @@ export class GameHUD {
         ),
       ),
       h('div', { className: 'panel middle' }, h('span', {}, 'Hull'), h('div', { className: 'bar hull' }, this.hull), this.spares),
-      h('div', { className: 'panel right' }, h('div', { className: 'load' }, this.weapon, this.bombs, h('span', {}, 'Smoke'), this.smoke), this.ammo.root),
+      h('div', { className: 'panel right' }, h('div', { className: 'load' }, h('span', {}, 'Rockets'), this.rockets, h('span', {}, 'Smoke'), this.smoke), this.ammo.root),
     );
   }
 
@@ -224,10 +223,8 @@ export class GameHUD {
     this.boost.style.width = `${Math.round(own.boostCharge * 100)}%`;
     this.hull.style.width = `${Math.round(aircraft.health * 100)}%`;
     this.hull.parentElement?.classList.toggle('alarm', aircraft.health < 0.35);
-    const rockets = own.maxRockets > 0;
-    setText(this.weapon, rockets ? 'Rockets' : 'Bombs');
-    this.bombs.classList.toggle('rockets', rockets);
-    showPips(this.bombs, rockets ? own.rockets : own.bombs, rockets ? own.maxRockets : own.maxBombs);
+    this.rockets.classList.toggle('homing', own.homing);
+    showPips(this.rockets, own.rockets, own.maxRockets);
     showPips(this.smoke, own.smoke, own.maxSmoke);
   }
 
@@ -278,7 +275,7 @@ export class GameHUD {
     }
     if (own.outsideAirspace) return 'Turning back to the battle';
     if (own.stalling) return 'Too slow: lower the nose';
-    const needsService = own.ammo < own.maxAmmo * 0.95 || own.bombs < own.maxBombs || own.rockets < own.maxRockets || own.smoke < own.maxSmoke || own.aircraft.health < 1;
+    const needsService = own.ammo < own.maxAmmo * 0.95 || own.rockets < own.maxRockets || own.smoke < own.maxSmoke || own.aircraft.health < 1;
     if (own.overBase && needsService) return 'Repairing and rearming';
     if (own.ammo === 0) return 'Out of ammunition. Rearm low over the runway.';
     return '';
@@ -303,10 +300,10 @@ const lossesOf = (id: string, { mission }: Frame): number => mission.pilots.find
 
 const withArticle = (name: string): string => (name === 'Raider' ? 'a raider' : name);
 
-/** One mark for each bomb, rocket or smoke screen, faded when used. */
+/** One mark for each rocket or smoke screen, faded when used. */
 const showPips = (box: HTMLElement, left: number, most: number): void => {
   if (box.childElementCount !== most) {
-    box.classList.toggle('many', most > 6);
+    box.style.setProperty('--columns', String(most > 8 ? 8 : Math.min(4, most)));
     box.replaceChildren(...Array.from({ length: most }, () => h('i')));
   }
   [...box.children].forEach((pip, i) => pip.classList.toggle('spent', i >= left));

@@ -1,5 +1,5 @@
 import type { Faction } from '../shared/Faction';
-import { vec3, type Vec3 } from '../shared/math';
+import { distance, vec3, type Vec3 } from '../shared/math';
 
 export type StructureKind = 'hangar' | 'tower' | 'fuelTank' | 'radar' | 'flakGun' | 'ship';
 
@@ -74,6 +74,15 @@ export class Structure {
   /** Half way up, where rockets aim. */
   get middle(): Vec3 {
     return { ...this.position, y: this.position.y + this.spec.hull.y };
+  }
+  /** Metres from its walls, roughly. */
+  gapTo(point: Vec3): number {
+    return Math.max(0, distance(point, this.position) - Math.max(this.spec.hull.x, this.spec.hull.z));
+  }
+  contains({ x, y, z }: Vec3): boolean {
+    const { position, spec } = this;
+    const wide = Math.max(spec.hull.x, spec.hull.z);
+    return Math.hypot(x - position.x, z - position.z) < wide && y > position.y && y < position.y + spec.hull.y * 2;
   }
   get standing(): boolean {
     return this.healthLeft > 0;

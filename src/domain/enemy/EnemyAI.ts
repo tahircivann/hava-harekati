@@ -158,7 +158,7 @@ export class EnemyAI {
   private useSpecials(self: Aircraft, mind: PilotMind, input: ControlInput): ControlInput {
     const smoke = mind.smokeAt !== null && mind.time >= mind.smokeAt;
     if (smoke) mind.smokeAt = null;
-    if (self.spec.maxRockets === 0) return smoke ? { ...input, smoke } : input;
+    if (!self.spec.rocket?.homing) return smoke ? { ...input, smoke } : input;
     const rocket = mind.time >= mind.nextRocketAt && self.lock !== null && self.lock.progress >= 1;
     if (rocket) mind.nextRocketAt = mind.time + SKILLS[mind.orders.skill].rocketPause;
     return { ...input, smoke, bomb: rocket };
