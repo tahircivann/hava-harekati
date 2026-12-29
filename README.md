@@ -46,14 +46,14 @@ You can choose between three aircraft:
 
 The graphics adapt to the speed of your device. You can set a fixed level under **Controls and settings**.
 
-There are four missions on the island bay, played in order, and two on each city map. Every map also has a **Dogfight**: the first pilot with 10 points wins. Alone you fight three computer pilots; friends who join take their places. In a **Team battle**, Gold flies against Blue and the first team with 15 points wins; computer pilots fill the teams. In both, a kill scores 2 points and losing your aircraft costs 1. A new aircraft starts with half its health: repair it low over the runway.
+There are four missions on the island bay, played in order, and two on each city map. Every map also has a **Dogfight**: the first pilot with 10 points wins, or the best after 8 minutes. Alone you fight three computer pilots; friends who join take their places. In a **Team battle**, Gold flies against Blue and the first team with 10 points wins, or the better one after 8 minutes; computer pilots fill the teams. In both, a kill scores 1 point and losing your aircraft costs 1. A new aircraft starts with half its health: repair it low over the runway.
 
 ## Play with friends
 
 1. Choose **Fly with friends**, enter your name, then **Open a room**.
 2. Send your friends the invite link or the five-character code.
 3. Everyone chooses an aircraft in the lobby.
-4. Pick a map (Island bay, Istanbul or Warsaw), then a mission (you fly together), **Dogfight** (first to 10 points) or **Team battle** (first team to 15 points). For a team battle the host decides who flies for Gold or Blue and how many computer pilots each team gets, with up to four aircraft in a team. You can also choose the time of day: dawn, day, sunset or night.
+4. Pick a map (Island bay, Istanbul or Warsaw), then a mission (you fly together), **Dogfight** (first to 10 points) or **Team battle** (first team to 10 points). For a team battle the host decides who flies for Gold or Blue and how many computer pilots each team gets, with up to four aircraft in a team. You can also choose the time of day: dawn, day, sunset or night.
 5. Choose **Take off together**.
 
 The game runs in the host's browser, so the room closes when the host leaves. The host may switch to another tab, but should not let the computer sleep.

@@ -185,6 +185,17 @@ describe('losing an aircraft', () => {
     }
   });
 
+  it('counts one up for a kill and one down for a loss, one after the other', () => {
+    const simulation = createSimulation(DOGFIGHT, 2);
+    simulation.step(new Map());
+    const events = [['p2', 'p1'], ['p1', null], ['p2', 'p1'], ['p1', 'p2']] as const;
+    const points = events.map(([id, by]) => {
+      simulation.mission.observe({ type: 'aircraftDestroyed', id, by, position: vec3(0, 0, 0) });
+      return simulation.mission.status().pilots.map((p) => p.points);
+    });
+    expect(points).toEqual([[1, -1], [0, -1], [1, -2], [0, -1]]);
+  });
+
   it('costs a spare aircraft in missions, and the next one is as good as new', () => {
     const simulation = createSimulation(CAMPAIGN[0]!);
     expect(crash(simulation)).toBe(1);
@@ -309,7 +320,7 @@ describe('team battle', () => {
     expect(sidesOf(simulation)).toEqual([3, 3]);
     simulation.removePilot('p2');
     expect(sidesOf(simulation)).toEqual([2, 2]);
-    expect(scoresOf(simulation)).toEqual([-1, 2]);
+    expect(scoresOf(simulation)).toEqual([-1, 1]);
     simulation.removePilot('p3');
     simulation.removePilot('p4');
     expect(sidesOf(simulation)).toEqual([2, 2]);
@@ -336,22 +347,42 @@ describe('team battle', () => {
     expect(sidesOf(full)).toEqual([4, 4]);
   });
 
-  it('ends at the point limit of the team, with one winner', () => {
+  it('ends at the point limit of the team, and later points do not count', () => {
     const simulation = createSimulation(TEAM_BATTLE);
     join(simulation, 'p2', 'blue');
-    join(simulation, 'p3', 'gold');
     simulation.step(new Map());
-    for (let i = 0; i < 13; i++) {
-      kill(simulation, i % 2 ? 'p1' : 'p3', 'p2');
-      kill(simulation, 'p2', 'p1');
-    }
+    for (let i = 0; i < 9; i++) kill(simulation, 'p2', 'p1');
     simulation.step(new Map());
     expect(simulation.mission.status().phase).toBe('active');
     kill(simulation, 'p2', 'p1');
     kill(simulation, 'p1', 'p2');
     simulation.step(new Map());
     expect(simulation.mission.status().phase).toBe('completed');
-    expect(scoresOf(simulation)).toEqual([12, 15]);
+    expect(scoresOf(simulation)).toEqual([-10, 10]);
+  });
+
+  it('ends after the time with the better team, or with the next point after a tie', () => {
+    const start = (seconds: number) => {
+      const objectives = [{ kind: 'duel', label: '', points: 10, seconds }] as const;
+      const simulation = createSimulation({ ...TEAM_BATTLE, objectives });
+      join(simulation, 'p2', 'blue');
+      simulation.step(new Map());
+      return simulation;
+    };
+    const ahead = start(1);
+    kill(ahead, 'p1', 'p2');
+    expect(ahead.mission.status().note).toBe('0:01 left');
+    ahead.mission.step(0.5);
+    expect(ahead.mission.status().phase).toBe('active');
+    ahead.mission.step(0.5);
+    expect(ahead.mission.status().phase).toBe('completed');
+
+    const tied = start(1);
+    tied.mission.step(5);
+    expect(tied.mission.status()).toMatchObject({ phase: 'active', note: 'Time is up: the next point decides' });
+    kill(tied, 'p2', 'p1');
+    tied.mission.step(TICK);
+    expect(tied.mission.status().phase).toBe('completed');
   });
 });
 

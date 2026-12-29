@@ -35,7 +35,7 @@ export interface MissionStatus {
 }
 
 /** In a dogfight or team battle, for the pilot and the team. */
-export const KILL_POINTS = 2;
+export const KILL_POINTS = 1;
 export const LOSS_POINTS = -1;
 /** After the first pilot is home, the others get this long to follow. */
 const LANDING_GRACE = 20;
@@ -181,7 +181,19 @@ export class MissionManager {
       return this.graceLeft <= 0 || flying.every((p) => this.home.has(p.id));
     }
     const { done, total } = this.progressOf(objective);
-    return done >= total;
+    if (done >= total) return true;
+    return objective.kind === 'duel' && this.elapsed >= objective.seconds && this.leaders === 1;
+  }
+
+  private get scores(): number[] {
+    return this.teamPoints.size > 0 ? [...this.teamPoints.values()] : this.roster.pilots.map((p) => p.points);
+  }
+
+  /** How many share the best score. */
+  private get leaders(): number {
+    const { scores } = this;
+    const best = Math.max(...scores);
+    return scores.filter((points) => points === best).length;
   }
 
   private isLost(objective: Objective): boolean {
@@ -206,14 +218,14 @@ export class MissionManager {
       case 'returnToBase':
         return { done: this.home.size, total: Math.max(1, this.roster.size) };
       case 'duel': {
-        const scores = this.teamPoints.size > 0 ? [...this.teamPoints.values()] : this.roster.pilots.map((p) => p.points);
-        const best = Math.max(0, ...scores);
+        const best = Math.max(0, ...this.scores);
         return { done: best, total: objective.points };
       }
     }
   }
 
   private noteFor(objective: Objective): string {
+    if (objective.kind === 'duel') return timeLeft(objective.seconds - this.elapsed);
     if (objective.kind !== 'defend') return '';
     const standing = this.world.structuresIn(objective.protect).filter((s) => s.standing).length;
     const all = this.world.structuresIn(objective.protect).length;
@@ -292,3 +304,9 @@ export class MissionManager {
   }
 }
 
+const timeLeft = (seconds: number): string => {
+  if (!Number.isFinite(seconds)) return '';
+  if (seconds <= 0) return 'Time is up: the next point decides';
+  const whole = Math.ceil(seconds);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')} left`;
+};

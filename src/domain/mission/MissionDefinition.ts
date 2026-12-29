@@ -62,7 +62,8 @@ export type Objective =
       readonly waves: readonly Wave[];
     }
   | { readonly kind: 'returnToBase'; readonly label: string }
-  | { readonly kind: 'duel'; readonly label: string; readonly points: number };
+  /** Ends at this many points, or after this time with the best score. */
+  | { readonly kind: 'duel'; readonly label: string; readonly points: number; readonly seconds: number };
 
 export interface MissionDefinition {
   readonly id: string;

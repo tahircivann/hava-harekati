@@ -340,21 +340,21 @@ const CITY_MISSIONS: readonly MissionDefinition[] = [
   },
 ];
 
-const DOGFIGHT_POINTS = 10;
-const TEAM_POINTS = 15;
-const SCORING = 'A kill scores 2 points, and losing your aircraft costs 1. New aircraft start with half their health, so repair and rearm low over the runway.';
+const POINTS_TO_WIN = 10;
+const BATTLE_MINUTES = 8;
+const SCORING = 'A kill scores 1 point, and losing your aircraft costs 1. New aircraft start with half their health, so repair and rearm low over the runway.';
 
 const createDogfight = (map: MapId, id: string, place: string): MissionDefinition => ({
   id,
   title: 'Dogfight',
-  briefing: `Everyone for themselves over ${place}. The first pilot with ${DOGFIGHT_POINTS} points wins. ${SCORING} Alone you fight three computer pilots.`,
+  briefing: `Everyone for themselves over ${place}. The first pilot with ${POINTS_TO_WIN} points wins, or the best after ${BATTLE_MINUTES} minutes. ${SCORING} Alone you fight three computer pilots.`,
   map,
   timeOfDay: 'dusk',
   mode: 'versus',
   spares: null,
   raiderSites: [],
   garrison: [],
-  objectives: [{ kind: 'duel', label: `First to ${DOGFIGHT_POINTS} points wins`, points: DOGFIGHT_POINTS }],
+  objectives: [{ kind: 'duel', label: `First to ${POINTS_TO_WIN} points wins`, points: POINTS_TO_WIN, seconds: BATTLE_MINUTES * 60 }],
   rivals: [
     { callsign: 'Poyraz', model: 'kestrel', skill: 'regular' },
     { callsign: 'Lodos', model: 'swift', skill: 'rookie' },
@@ -373,14 +373,14 @@ const DOGFIGHTS: readonly MissionDefinition[] = [
 const createTeamBattle = (map: MapId, id: string, place: string): MissionDefinition => ({
   id,
   title: 'Team battle',
-  briefing: `Gold against Blue over ${place}. The first team with ${TEAM_POINTS} points wins, and you cannot hurt your own team. ${SCORING} Computer pilots fill the teams.`,
+  briefing: `Gold against Blue over ${place}. The first team with ${POINTS_TO_WIN} points wins, or the better one after ${BATTLE_MINUTES} minutes. You cannot hurt your own team. ${SCORING} Computer pilots fill the teams.`,
   map,
   timeOfDay: 'noon',
   mode: 'teams',
   spares: null,
   raiderSites: [],
   garrison: [],
-  objectives: [{ kind: 'duel', label: `First team to ${TEAM_POINTS} points wins`, points: TEAM_POINTS }],
+  objectives: [{ kind: 'duel', label: `First team to ${POINTS_TO_WIN} points wins`, points: POINTS_TO_WIN, seconds: BATTLE_MINUTES * 60 }],
   rivals: [
     { callsign: 'Poyraz', model: 'kestrel', skill: 'regular' },
     { callsign: 'Lodos', model: 'swift', skill: 'regular' },
@@ -437,7 +437,7 @@ export const createDemo = (model: PlayerModel, map: MapId): MissionDefinition =>
       { group: 'guard', model, count: 3, extraPerPilot: 0, skill: 'regular', start: vec3(x - 850, y - 60, z + 750), route, faction: GUARD },
       escort('raiders', 3, vec3(x + 550, y - 30, z - 350), 'regular', route),
     ],
-    objectives: [{ kind: 'duel', label: '', points: Number.MAX_SAFE_INTEGER }],
+    objectives: [{ kind: 'duel', label: '', points: Number.MAX_SAFE_INTEGER, seconds: Infinity }],
   };
 };
 
