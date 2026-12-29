@@ -78,7 +78,7 @@ With `mode: 'teams'` the faction of a pilot is their team, `gold` or `blue`. Eve
 
 Equal opponents may never reach the point limit, so these battles also end after `seconds`. With a tie, the next point decides.
 
-Missions have a limited number of spare aircraft. Dogfights and team battles do not, so there a loss costs as much as a kill scores (`LOSS_POINTS`, `KILL_POINTS`) and the next aircraft of a player starts with half its health, on the side of the map farthest from the enemy. AI pilots cannot repair and get a full one. Whoever flies into the ground within ten seconds after a hit counts as shot down by the attacker (`DamageResolver`), so nobody can deny a kill by crashing.
+Missions have a limited number of spare aircraft. Dogfights and team battles do not, so there a crash costs a point (`CRASH_POINTS`), being shot down gives one to the attacker (`KILL_POINTS`), and the next aircraft of a player starts with half its health, on the side of the map farthest from the enemy. AI pilots cannot repair and get a full one. Whoever flies into the ground within ten seconds after a hit counts as shot down by the attacker (`DamageResolver`), so nobody can deny a kill by crashing.
 
 ## Multiplayer
 

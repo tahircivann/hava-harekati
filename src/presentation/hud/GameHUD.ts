@@ -4,7 +4,7 @@ import type { GameEvent } from '../../domain/shared/events';
 import { clamp } from '../../domain/shared/math';
 import type { Runway, WorldMap } from '../../domain/world/maps/WorldMap';
 import { h, setText } from '../dom';
-import { KILL_POINTS, LOSS_POINTS } from '../../domain/mission/MissionManager';
+import { CRASH_POINTS, KILL_POINTS } from '../../domain/mission/MissionManager';
 import type { PilotRecord } from '../../domain/mission/PilotRoster';
 import { liveryOf, TEAM_COLOURS, TEAM_NAMES } from '../liveries';
 import { MarkerLayer, type Steering, type ViewProjection } from './MarkerLayer';
@@ -155,7 +155,7 @@ export class GameHUD {
       frame.mission.pilots.find((p) => p.id === id)?.callsign ?? (frame.structures.some((s) => s.id === id) ? 'Flak' : 'Raider');
     const battle = frame.mission.kind === 'duel';
     const won = battle ? ` +${KILL_POINTS}` : '';
-    const lost = battle ? ` −${-LOSS_POINTS}` : '';
+    const lost = battle ? ` −${-CRASH_POINTS}` : '';
     for (const event of events) {
       switch (event.type) {
         case 'aircraftHit':
@@ -167,7 +167,7 @@ export class GameHUD {
           break;
         case 'aircraftDestroyed': {
           if (event.by === ownId) this.markers.confirmHit(true);
-          if (event.id === ownId) this.report(`${event.by === null ? 'You crashed' : `${nameOf(event.by)} shot you down`}${lost}`, true);
+          if (event.id === ownId) this.report(event.by === null ? `You crashed${lost}` : `${nameOf(event.by)} shot you down`, true);
           else if (event.by === ownId) this.report(`You shot down ${withArticle(nameOf(event.id))}${won}`, true);
           else this.report(event.by === null ? `${nameOf(event.id)} crashed` : `${nameOf(event.by)} shot down ${withArticle(nameOf(event.id))}`, false);
           break;

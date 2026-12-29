@@ -21,6 +21,7 @@ export class GuestRoom {
   onClosed: (reason: string) => void = () => {};
   private pilotId = '';
   private session: GuestSession | null = null;
+  private isReady = false;
   private closed = false;
 
   constructor(
@@ -39,6 +40,16 @@ export class GuestRoom {
   /** Another aircraft, from the next mission on. */
   chooseAircraft(model: PlayerModel): void {
     this.network.send(encode({ type: 'choose', model }));
+  }
+
+  get ready(): boolean {
+    return this.isReady;
+  }
+
+  /** Tells the host whether the next mission may start. */
+  setReady(ready: boolean): void {
+    this.isReady = ready;
+    this.network.send(encode({ type: 'ready', ready }));
   }
 
   leave(): void {
@@ -62,6 +73,7 @@ export class GuestRoom {
         const mission = findMission(message.missionId);
         if (!mission) return this.finish('The host started a mission this version does not know.');
         this.endSession();
+        this.isReady = false;
         const definition = { ...mission, timeOfDay: message.timeOfDay };
         this.session = this.startSession(definition, this.pilotId, (sequence, inputs) =>
           this.network.send(encode({ type: 'input', sequence, inputs })),

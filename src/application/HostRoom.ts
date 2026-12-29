@@ -32,7 +32,7 @@ export class HostRoom {
     host: Pilot,
     private readonly startSession: StartHostSession,
   ) {
-    this.host = { ...host, team: host.team ?? 'gold' };
+    this.host = { ...host, team: host.team ?? 'gold', ready: true };
     network.onMessage = (guestId, text) => this.receive(guestId, text);
     network.onDisconnect = (guestId) => this.dismiss(guestId);
   }
@@ -44,6 +44,10 @@ export class HostRoom {
     return [this.host, ...this.guests.values()];
   }
 
+  /** Names of the friends who have not pressed the button yet. */
+  get waitingFor(): readonly string[] {
+    return this.pilots.filter((pilot) => !pilot.ready).map((pilot) => pilot.callsign);
+  }
   /** Computer pilots in team battles. */
   get bots(): BotPlan {
     return this.botPlan;
@@ -56,6 +60,9 @@ export class HostRoom {
     this.session = this.startSession(definition, this.host, (guestId, snapshot) => this.send(guestId, snapshot));
     for (const guest of this.guests.values()) this.session.addGuest(guest);
     this.broadcast(announcementOf(definition));
+    // Everybody is asked again before the next one.
+    for (const id of this.guests.keys()) this.update(id, { ready: false });
+    this.announceRoster();
     return this.session;
   }
 
@@ -94,6 +101,10 @@ export class HostRoom {
     const message = decodeGuestMessage(text);
     if (message?.type === 'hello') this.admit(guestId, message);
     else if (message?.type === 'choose') this.reequip(guestId, message.model);
+    else if (message?.type === 'ready') {
+      this.update(guestId, { ready: message.ready });
+      this.announceRoster();
+    }
     else if (message?.type === 'input') this.session?.receiveInput(guestId, message);
   }
 
@@ -116,7 +127,7 @@ export class HostRoom {
       this.send(guestId, { type: 'refused', reason: `This room is full (${MAX_PILOTS} pilots).` });
       return;
     }
-    const pilot: Pilot = { id: guestId, callsign: this.uniqueCallsign(callsign), model, team: this.smallerTeam() };
+    const pilot: Pilot = { id: guestId, callsign: this.uniqueCallsign(callsign), model, team: this.smallerTeam(), ready: false };
     this.guests.set(guestId, pilot);
     this.send(guestId, { type: 'welcome', pilotId: guestId });
     this.announceRoster();
@@ -132,7 +143,7 @@ export class HostRoom {
     this.announceRoster();
   }
 
-  private update(guestId: string, change: Partial<Pick<Pilot, 'model' | 'team'>>): void {
+  private update(guestId: string, change: Partial<Pick<Pilot, 'model' | 'team' | 'ready'>>): void {
     const pilot = this.guests.get(guestId);
     if (pilot) this.guests.set(guestId, { ...pilot, ...change });
   }
@@ -150,7 +161,7 @@ export class HostRoom {
   }
 
   private announceRoster(): void {
-    const pilots = this.pilots.map(({ id, callsign, model, team }) => ({ id, callsign, model, team }));
+    const pilots = this.pilots.map(({ id, callsign, model, team, ready }) => ({ id, callsign, model, team, ready }));
     this.broadcast({ type: 'roster', pilots });
     this.onRosterChanged(pilots);
   }

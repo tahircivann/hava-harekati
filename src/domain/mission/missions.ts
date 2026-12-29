@@ -342,7 +342,7 @@ const CITY_MISSIONS: readonly MissionDefinition[] = [
 
 const POINTS_TO_WIN = 10;
 const BATTLE_MINUTES = 8;
-const SCORING = 'A kill scores 1 point, and losing your aircraft costs 1. New aircraft start with half their health, so repair and rearm low over the runway.';
+const SCORING = 'A kill scores 1 point, and crashing on your own costs 1. New aircraft start with half their health, so repair and rearm low over the runway.';
 
 const createDogfight = (map: MapId, id: string, place: string): MissionDefinition => ({
   id,

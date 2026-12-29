@@ -51,6 +51,8 @@ export class App implements MenuActions {
   private flying = false;
   private paused = false;
   private muted = false;
+  /** Shows the result again when a friend gets ready meanwhile. Null while it is not on the screen. */
+  private redrawDebrief: (() => void) | null = null;
   private demoAge = 0;
   /** Counts attempts to connect, so an answer that arrives after "Cancel" is ignored. */
   private attempt = 0;
@@ -155,6 +157,7 @@ export class App implements MenuActions {
         );
         room.onRosterChanged = () => {
           if (!this.flying) this.showLobby();
+          else this.redrawDebrief?.();
         };
         this.company = { role: 'host', room };
         if (this.settings.sky !== 'mission') this.skyChanged();
@@ -178,16 +181,17 @@ export class App implements MenuActions {
             new GuestSession(definition, ...this.placeOf(definition), pilotId, send),
         );
         this.company = { role: 'guest', room };
-        const lobby = { code, inviteLink: '', bots: 'equal', isHost: false } as const;
+        const lobby = { code, inviteLink: '', bots: 'equal', waitingFor: [], isHost: false } as const;
         let pilots: Parameters<GuestRoom['onRosterChanged']>[0] = [];
         room.onRosterChanged = (current) => {
           pilots = current;
-          if (!this.flying) this.menu.showLobby({ ...lobby, pilots });
+          if (!this.flying) this.menu.showLobby({ ...lobby, ready: room.ready, pilots });
+          else this.redrawDebrief?.();
         };
         room.onMissionStarted = (session) => this.fly(session);
         room.onReturnToLobby = () => {
           this.land();
-          this.menu.showLobby({ ...lobby, pilots });
+          this.menu.showLobby({ ...lobby, ready: room.ready, pilots });
         };
         room.onClosed = (reason) => {
           this.company = SOLO;
@@ -233,6 +237,10 @@ export class App implements MenuActions {
     if (this.company.role !== 'solo') this.company.room.chooseAircraft(this.settings.aircraft);
   }
 
+  setReady(ready: boolean): void {
+    if (this.company.role === 'guest') this.company.room.setReady(ready);
+  }
+
   assignTeam(pilotId: string, team: Team): void {
     if (this.company.role === 'host') this.company.room.assignTeam(pilotId, team);
   }
@@ -264,6 +272,7 @@ export class App implements MenuActions {
   // Flying
 
   private fly(session: GameSession): void {
+    this.redrawDebrief = null;
     this.replaceSession(session);
     this.flying = true;
     this.paused = false;
@@ -282,6 +291,7 @@ export class App implements MenuActions {
 
   /** Back to the demo behind the menu. */
   private land(): void {
+    this.redrawDebrief = null;
     this.flying = false;
     this.paused = false;
     this.input.release();
@@ -317,7 +327,14 @@ export class App implements MenuActions {
   }
 
   private context(): FlightContext {
-    return { mission: this.session.definition, role: this.company.role, pilotId: this.session.pilotId };
+    const { company } = this;
+    return {
+      mission: this.session.definition,
+      role: company.role,
+      pilotId: this.session.pilotId,
+      waitingFor: company.role === 'host' ? company.room.waitingFor : [],
+      ready: company.role === 'guest' && company.room.ready,
+    };
   }
 
   private watchForEnd(events: ReturnType<GameSession['drainEvents']>): void {
@@ -329,7 +346,9 @@ export class App implements MenuActions {
       if (this.session !== session || !this.flying) return;
       this.paused = true;
       this.input.release();
-      this.menu.showDebrief(this.context(), session.frame().mission);
+      const { mission } = session.frame();
+      this.redrawDebrief = () => this.menu.showDebrief(this.context(), mission);
+      this.redrawDebrief();
     }, DEBRIEF_DELAY);
   }
 
@@ -360,11 +379,11 @@ export class App implements MenuActions {
 
   private showLobby(): void {
     if (this.company.role !== 'host') return;
-    const { code, pilots, bots } = this.company.room;
+    const { code, pilots, bots, waitingFor } = this.company.room;
     const link = new URL(location.href);
     link.search = `?join=${code}`;
     link.hash = '';
-    this.menu.showLobby({ code, inviteLink: link.href, pilots, bots, isHost: true });
+    this.menu.showLobby({ code, inviteLink: link.href, pilots, bots, waitingFor, ready: true, isHost: true });
   }
 
   private readonly project = (point: Vec3): ScreenPoint => {

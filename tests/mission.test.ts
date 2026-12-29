@@ -177,7 +177,7 @@ describe('losing an aircraft', () => {
     return loadout.health / spec.maxHealth;
   };
 
-  it('costs a point and half the health of the next aircraft in battles between players', () => {
+  it('by crashing costs a point and half the health of the next aircraft in battles between players', () => {
     for (const definition of [DOGFIGHT, TEAM_BATTLE]) {
       const simulation = createSimulation(definition);
       expect(crash(simulation)).toBeCloseTo(0.5, 1);
@@ -185,7 +185,7 @@ describe('losing an aircraft', () => {
     }
   });
 
-  it('counts one up for a kill and one down for a loss, one after the other', () => {
+  it('counts one up for a kill and one down for a crash, and being shot down costs nothing', () => {
     const simulation = createSimulation(DOGFIGHT, 2);
     simulation.step(new Map());
     const events = [['p2', 'p1'], ['p1', null], ['p2', 'p1'], ['p1', 'p2']] as const;
@@ -193,7 +193,7 @@ describe('losing an aircraft', () => {
       simulation.mission.observe({ type: 'aircraftDestroyed', id, by, position: vec3(0, 0, 0) });
       return simulation.mission.status().pilots.map((p) => p.points);
     });
-    expect(points).toEqual([[1, -1], [0, -1], [1, -2], [0, -1]]);
+    expect(points).toEqual([[1, 0], [0, 0], [1, 0], [1, 1]]);
   });
 
   it('costs a spare aircraft in missions, and the next one is as good as new', () => {
@@ -320,7 +320,7 @@ describe('team battle', () => {
     expect(sidesOf(simulation)).toEqual([3, 3]);
     simulation.removePilot('p2');
     expect(sidesOf(simulation)).toEqual([2, 2]);
-    expect(scoresOf(simulation)).toEqual([-1, 1]);
+    expect(scoresOf(simulation)).toEqual([0, 1]);
     simulation.removePilot('p3');
     simulation.removePilot('p4');
     expect(sidesOf(simulation)).toEqual([2, 2]);
@@ -358,7 +358,7 @@ describe('team battle', () => {
     kill(simulation, 'p1', 'p2');
     simulation.step(new Map());
     expect(simulation.mission.status().phase).toBe('completed');
-    expect(scoresOf(simulation)).toEqual([-10, 10]);
+    expect(scoresOf(simulation)).toEqual([0, 10]);
   });
 
   it('ends after the time with the better team, or with the next point after a tie', () => {

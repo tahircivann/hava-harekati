@@ -24,6 +24,7 @@ export interface MenuActions {
   restart(): void;
   leave(): void;
   aircraftChanged(): void;
+  setReady(ready: boolean): void;
   assignTeam(pilotId: string, team: Team): void;
   planBots(plan: BotPlan): void;
   skyChanged(): void;
@@ -36,6 +37,10 @@ export interface LobbyView {
   readonly inviteLink: string;
   readonly pilots: readonly Pilot[];
   readonly bots: BotPlan;
+  /** Names of friends who are not ready. Only the host gets them. */
+  readonly waitingFor: readonly string[];
+  /** This player has pressed the button. */
+  readonly ready: boolean;
   readonly isHost: boolean;
 }
 
@@ -43,6 +48,8 @@ export interface FlightContext {
   readonly mission: MissionDefinition;
   readonly role: 'solo' | 'host' | 'guest';
   readonly pilotId: string;
+  readonly waitingFor: readonly string[];
+  readonly ready: boolean;
 }
 
 const KEYS: readonly (readonly [string, string])[] = [
@@ -192,7 +199,8 @@ export class Menu {
       ...lobby.pilots.map((pilot, i) => {
         const pilots = lobby.pilots.map((p) => ({ id: p.id, team: null }));
         const details = [AIRCRAFT_SPECS[pilot.model].name, pilot.team ? `${TEAM_NAMES[pilot.team]} team` : '', i === 0 ? 'host' : ''];
-        return h('li', { style: `--livery:${liveryOf(pilot.id, pilots)}` }, pilot.callsign, h('small', {}, details.filter(Boolean).join(', ')));
+        const state = i === 0 ? null : h('b', { className: pilot.ready ? 'ready' : '' }, pilot.ready ? 'Ready' : 'Not ready');
+        return h('li', { style: `--livery:${liveryOf(pilot.id, pilots)}` }, pilot.callsign, h('small', {}, details.filter(Boolean).join(', ')), state);
       }),
     );
     if (!lobby.isHost) {
@@ -200,7 +208,7 @@ export class Menu {
         h('h2', {}, 'On the airfield'),
         roster,
         this.aircraftPicker(),
-        h('p', { className: 'wait' }, 'Waiting for the host to start a mission.'),
+        ...this.readyButton(lobby.ready),
         button('Leave', () => this.actions.leave()),
       );
       return;
@@ -231,9 +239,23 @@ export class Menu {
       briefing,
       teams,
       this.skyPicker(),
-      button('Take off together', () => this.actions.startInRoom(this.lobbyChoice), 'primary'),
+      ...this.takeOffButtons(lobby.waitingFor),
       button('Close the room', () => this.actions.leave()),
     );
+  }
+
+  private readyButton(ready: boolean): HTMLElement[] {
+    const toggle = button(ready ? 'Not ready after all' : 'Ready', () => this.actions.setReady(!ready), ready ? '' : 'primary');
+    toggle.id = 'ready';
+    return [toggle, h('p', { className: ready ? 'wait' : '' }, ready ? 'You are ready. Waiting for the host to start.' : 'Press Ready when the host may start.')];
+  }
+
+  private takeOffButtons(waitingFor: readonly string[]): HTMLElement[] {
+    const start = (): void => this.actions.startInRoom(this.lobbyChoice);
+    if (waitingFor.length === 0) return [button('Take off together', start, 'primary')];
+    const wait = button(`Waiting for ${waitingFor.join(', ')}`, start, 'primary');
+    wait.disabled = true;
+    return [wait, button('Take off without waiting', start)];
   }
 
   /** The host decides who flies on which side, and with how many computer pilots. */
@@ -340,13 +362,15 @@ export class Menu {
   private debriefButtons(context: FlightContext, won: boolean, next: MissionDefinition | undefined): (HTMLElement | null)[] {
     if (context.role === 'guest') {
       return [
-        h('p', { className: 'wait' }, 'The host chooses what happens next.'),
+        ...this.readyButton(context.ready),
         button('Leave the room', () => this.actions.leave()),
       ];
     }
     const goOn = context.role === 'solo' ? this.actions.flySolo : this.actions.startInRoom;
     const canGoOn = won && next !== undefined && context.mission.mode === 'coop';
+    const { waitingFor } = context;
     return [
+      waitingFor.length > 0 ? h('p', {}, `Not ready yet: ${waitingFor.join(', ')}`) : null,
       canGoOn ? button(`Next: ${next.title}`, () => goOn(next), 'primary') : null,
       won && !next && context.mission.mode === 'coop' ? h('p', {}, 'The sky is clear. That was the last mission on this map, so try another one.') : null,
       button('Fly again', () => goOn(context.mission), canGoOn ? '' : 'primary'),

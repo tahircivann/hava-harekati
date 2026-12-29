@@ -201,6 +201,26 @@ describe('rooms', () => {
     expect(fly()).toEqual(['blue', 'gold', 'gold', 'blue', 'blue', 'blue']);
   });
 
+  it('knows who is ready, and asks again after every start', () => {
+    const internet = new FakeInternet(0.02, 0);
+    const room = openHostRoom(internet);
+    const [a, b] = ['a', 'b'].map((id) => joinAs(internet, id));
+    const settle = () => [1, 1].forEach((seconds) => internet.pass(seconds));
+    settle();
+    expect(room.waitingFor).toEqual(['a', 'b']);
+    a!.room.setReady(true);
+    b!.room.setReady(true);
+    settle();
+    expect(room.waitingFor).toEqual([]);
+    b!.room.setReady(false);
+    settle();
+    expect(room.waitingFor).toEqual(['b']);
+    room.start(TEAM_BATTLE);
+    settle();
+    expect(room.waitingFor).toEqual(['a', 'b']);
+    expect(a!.room.ready).toBe(false);
+  });
+
   it('takes everyone to the same city', () => {
     const internet = new FakeInternet(0.02, 0);
     const room = openHostRoom(internet);

@@ -298,7 +298,18 @@ input[type='range'] {
   background: #0a232c;
   font-weight: 600;
 }
+.roster b {
+  min-width: 5em;
+  text-align: right;
+  font-size: 15px;
+  opacity: 0.6;
+}
+.roster b.ready {
+  color: var(--yellow);
+  opacity: 1;
+}
 .roster small {
+  margin-left: auto;
   font-size: 15px;
   font-weight: 400;
 }
@@ -451,9 +462,12 @@ select {
   text-align: center;
   clip-path: none;
 }
-.crews button:disabled {
+button:disabled {
   opacity: 0.35;
   cursor: default;
+}
+button.primary:disabled {
+  opacity: 0.65;
 }
 .chips {
   display: flex;

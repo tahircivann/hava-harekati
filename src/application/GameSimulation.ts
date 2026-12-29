@@ -38,6 +38,8 @@ export interface Pilot {
   readonly model: PlayerModel;
   /** Side in team battles, gold if left out. */
   readonly team?: Team | undefined;
+  /** Pressed the button in the lobby. The host decides about the start and always counts as ready. */
+  readonly ready?: boolean | undefined;
   /** Flies from another machine. */
   readonly remote?: boolean;
 }

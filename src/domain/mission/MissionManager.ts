@@ -36,7 +36,7 @@ export interface MissionStatus {
 
 /** In a dogfight or team battle, for the pilot and the team. */
 export const KILL_POINTS = 1;
-export const LOSS_POINTS = -1;
+export const CRASH_POINTS = -1;
 /** After the first pilot is home, the others get this long to follow. */
 const LANDING_GRACE = 20;
 /** The next wave comes early when the sky is already clear. */
@@ -92,8 +92,9 @@ export class MissionManager {
     const objective = this.current;
     // The first one at the limit has won, even if somebody else gets there in the same moment.
     if (objective?.kind !== 'duel' || this.isAchieved(objective)) return;
-    this.addPoints(victim, LOSS_POINTS);
-    if (killer !== null) this.addPoints(killer, KILL_POINTS);
+    // Whoever is shot down has already given a point to the enemy. Only crashing costs one of their own.
+    if (killer === null) this.addPoints(victim, CRASH_POINTS);
+    else this.addPoints(killer, KILL_POINTS);
   }
 
   private addPoints(id: string, points: number): void {
