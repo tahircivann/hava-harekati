@@ -111,6 +111,7 @@ An aircraft in smoke is `hidden`: no lock, no aim assist, no marker or radar for
 - Rockets and smoke are not predicted. The host sends every rocket in its snapshots, so everyone sees the same one, and guests only run the seeker for the marker on their screen.
 - Guests hit slightly more easily (`AIM_ASSIST.remote`) to make up for that delay.
 - A worker timer keeps the host running while its tab is in the background.
+- `peerNetwork.ts` remembers the host's room code and tries several times before it gives up. `HostNetwork.refresh` renews the connection to the broker (after a battle, a change of network or a long time away), because a dead one looks alive to the browser. `App.enterRoom` lets friends wait for the host, before a room opens and after it was lost.
 - The `start` message carries the host's `BattleRules` (minutes and points). Both sides build the same mission with `withRules`.
 - `GameSimulation.changeAircraft` notes a wish and fulfils it at the next launch or over the base, with a new `Aircraft` under the same id and the same share of damage. Guests and the renderer replace theirs as soon as the model in the snapshot differs.
 - Voices go directly between friends (`VoiceLine` in `network.ts`, `PeerVoice` behind it), not through the host. Whoever has a microphone calls everybody else. The track is only enabled while the button is held. Who is talking is a message of its own, `talking`. `presentation/Radio.ts` owns the key and the panel.

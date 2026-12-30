@@ -38,13 +38,15 @@ class FakeInternet {
   private queue: { due: number; deliver: () => void }[] = [];
   private readonly random = createRandom(9);
   private readonly guests = new Map<string, GuestNetwork>();
+  refreshed = 0;
   readonly host: HostNetwork = {
     roomCode: 'TEST2',
     voice: new FakeVoice(),
     onMessage: () => {},
     onDisconnect: () => {},
     send: (id, text) => this.post(() => this.guests.get(id)?.onMessage(text)),
-    close: () => {},
+    refresh: () => (this.refreshed += 1),
+    close: () => this.guests.forEach((guest) => this.post(() => guest.onDisconnect())),
   };
 
   constructor(
@@ -86,7 +88,7 @@ const openHostRoom = (internet: FakeInternet): HostRoom => {
 };
 
 const joinAs = (internet: FakeInternet, id: string, callsign = id, model: PlayerModel = 'kestrel') => {
-  const joined = { session: null as GuestSession | null, roster: [] as string[], closed: '', teams: [] as (string | undefined)[] };
+  const joined = { session: null as GuestSession | null, roster: [] as string[], closed: '', lost: false, teams: [] as (string | undefined)[] };
   const room = new GuestRoom(
     internet.connect(id),
     { callsign, model },
@@ -99,7 +101,7 @@ const joinAs = (internet: FakeInternet, id: string, callsign = id, model: Player
     joined.teams = pilots.map((p) => p.team);
   };
   room.onReturnToLobby = () => (joined.session = null);
-  room.onClosed = (reason) => (joined.closed = reason);
+  room.onClosed = (reason, lost) => Object.assign(joined, { closed: reason, lost });
   return { room, joined };
 };
 
@@ -288,6 +290,21 @@ describe('rooms', () => {
     room.returnToLobby();
     internet.pass(1);
     expect(early.joined.session).toBeNull();
+    // Friends must find the room after a long battle.
+    expect(internet.refreshed).toBe(1);
+  });
+
+  it('tells friends whether a closed room may come back', () => {
+    const internet = new FakeInternet(0.02, 0);
+    const room = openHostRoom(internet);
+    const friends = Array.from({ length: MAX_PILOTS }, (_, i) => joinAs(internet, `friend-${i}`));
+    internet.pass(1);
+    internet.pass(1);
+    expect(friends.at(-1)!.joined).toMatchObject({ closed: expect.stringContaining('full'), lost: false });
+    expect(friends[0]!.joined.closed).toBe('');
+    room.close();
+    internet.pass(1);
+    expect(friends[0]!.joined).toMatchObject({ closed: expect.stringContaining('lost'), lost: true });
   });
 });
 

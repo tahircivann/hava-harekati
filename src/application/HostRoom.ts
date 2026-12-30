@@ -110,6 +110,8 @@ export class HostRoom {
     this.session?.dispose();
     this.session = null;
     this.broadcast({ type: 'lobby' });
+    // The battle may have been long, and now is the time when friends come and go.
+    this.network.refresh();
   }
 
   close(): void {

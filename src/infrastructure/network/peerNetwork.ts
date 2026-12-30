@@ -1,5 +1,5 @@
 import { Peer, type DataConnection, type PeerOptions } from 'peerjs';
-import { HOST_ID, normalizeCode, type GuestNetwork, type HostNetwork, type Matchmaking } from '../../application/network';
+import { ConnectionError, HOST_ID, normalizeCode, type GuestNetwork, type HostNetwork, type Matchmaking } from '../../application/network';
 import { PeerVoice } from './peerVoice';
 
 const ID_PREFIX = 'hava-harekati-';
@@ -7,6 +7,13 @@ const ID_PREFIX = 'hava-harekati-';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 5;
 const CONNECT_TIMEOUT = 15_000;
+/** Where a browser remembers the room it opens, and how often it tries before it takes another one. */
+const ROOM_KEY = 'hava-harekati-room';
+const OPEN_TRIES = 4;
+const OPEN_TIMEOUT = 8000;
+const OPEN_AGAIN = 1500;
+/** A page that was away for so long, in milliseconds, may have lost the broker without noticing. */
+const LONG_AWAY = 20_000;
 
 /**
  * Browsers find each other through a PeerJS broker and then talk directly over WebRTC. By default
@@ -26,14 +33,32 @@ const randomCode = (): string =>
     (byte) => CODE_ALPHABET[byte % CODE_ALPHABET.length],
   ).join('');
 
-const describeError = (type: string): string => {
+const rememberedCode = (): string | null => {
+  try {
+    const code = normalizeCode(localStorage.getItem(ROOM_KEY) ?? '');
+    return code.length === CODE_LENGTH ? code : null;
+  } catch {
+    return null;
+  }
+};
+
+const remember = (code: string): void => {
+  try {
+    localStorage.setItem(ROOM_KEY, code);
+  } catch {
+    // Private windows may refuse storage. The next room gets a new code then.
+  }
+};
+
+/** With the technical name at the end, for reports. */
+const errorOf = (type: string): ConnectionError => {
   switch (type) {
     case 'peer-unavailable':
-      return 'No room with this code. Check the code, and that the host still has the game open.';
+      return new ConnectionError('There is no open room with this code. Check the code, and that the host has opened the room.');
     case 'browser-incompatible':
-      return 'This browser does not support WebRTC, which playing with friends needs.';
+      return new ConnectionError('This browser does not support WebRTC, which playing with friends needs.', true);
     default:
-      return 'The connection service cannot be reached. Check your internet connection and try again.';
+      return new ConnectionError(`The connection service cannot be reached. Check your internet connection. (${type})`);
   }
 };
 
@@ -41,10 +66,19 @@ const stayReachable = (peer: Peer): void => {
   setTimeout(() => !peer.destroyed && peer.disconnected && peer.reconnect(), 2000);
 };
 
+/**
+ * After a change of network or a sleep the browser may believe for minutes in a connection to the
+ * broker that is long gone, and nobody finds the room. A new one is quick.
+ */
+const renew = (peer: Peer): void => {
+  if (peer.destroyed || peer.disconnected) return;
+  peer.disconnect();
+  peer.reconnect();
+};
+
 const openRoom = (): Promise<HostNetwork> =>
   new Promise((resolve, reject) => {
-    const attempt = (triesLeft: number): void => {
-      const roomCode = randomCode();
+    const attempt = (roomCode: string, triesLeft: number): void => {
       const peer = new Peer(ID_PREFIX + roomCode, brokerOptions());
       const connections = new Map<string, DataConnection>();
       const network: HostNetwork = {
@@ -56,8 +90,25 @@ const openRoom = (): Promise<HostNetwork> =>
           const connection = connections.get(guestId);
           if (connection?.open) connection.send(text);
         },
+        refresh: () => {
+          // Not while somebody is just coming in.
+          if ([...connections.values()].every(({ open }) => open)) renew(peer);
+        },
         close: () => peer.destroy(),
       };
+      const online = (): void => network.refresh();
+      let awaySince = 0;
+      // Sending the link to friends on a phone means leaving the page for a while.
+      const seen = (): void => {
+        if (document.hidden) awaySince = Date.now();
+        else if (Date.now() - awaySince > LONG_AWAY) network.refresh();
+      };
+      window.addEventListener('online', online);
+      document.addEventListener('visibilitychange', seen);
+      peer.on('close', () => {
+        window.removeEventListener('online', online);
+        document.removeEventListener('visibilitychange', seen);
+      });
 
       peer.on('connection', (connection) => {
         const id = connection.peer;
@@ -78,43 +129,47 @@ const openRoom = (): Promise<HostNetwork> =>
       });
 
       let opened = false;
-      const timeout = setTimeout(() => {
+      let failed = false;
+      const fail = (type: string): void => {
+        if (opened || failed) return;
+        failed = true;
+        clearTimeout(timeout);
         peer.destroy();
-        reject(new Error(describeError('timeout')));
-      }, CONNECT_TIMEOUT);
+        const error = errorOf(type);
+        if (triesLeft === 0 || error.final) reject(error);
+        // A code that stays taken belongs to somebody else.
+        else setTimeout(() => attempt(type === 'unavailable-id' && triesLeft < OPEN_TRIES - 1 ? randomCode() : roomCode, triesLeft - 1), OPEN_AGAIN);
+      };
+      const timeout = setTimeout(() => fail('timeout'), OPEN_TIMEOUT);
       peer.on('open', () => {
+        if (opened) return;
         opened = true;
         clearTimeout(timeout);
+        remember(roomCode);
         resolve(network);
       });
       // Losing the broker does not affect friends who are already connected. Reconnect so more can join.
       peer.on('disconnected', () => opened && stayReachable(peer));
-      peer.on('error', (error) => {
-        if (opened) return;
-        clearTimeout(timeout);
-        peer.destroy();
-        if (error.type === 'unavailable-id' && triesLeft > 0) attempt(triesLeft - 1);
-        else reject(new Error(describeError(error.type)));
-      });
+      peer.on('error', (error) => fail(error.type));
     };
-    attempt(3);
+    attempt(rememberedCode() ?? randomCode(), OPEN_TRIES - 1);
   });
 
 const joinRoom = (roomCode: string): Promise<GuestNetwork> =>
   new Promise((resolve, reject) => {
     const peer = new Peer(brokerOptions());
     let connected = false;
-    const fail = (reason: string): void => {
+    const fail = (reason: ConnectionError): void => {
       if (connected) return;
       clearTimeout(timeout);
       peer.destroy();
-      reject(new Error(reason));
+      reject(reason);
     };
     const timeout = setTimeout(
-      () => fail('The host did not answer. A strict firewall or mobile network can block direct connections.'),
+      () => fail(peer.open ? new ConnectionError('The host did not answer. A strict firewall or mobile network can block direct connections. If it stays like this, let somebody else open the room.') : errorOf('timeout')),
       CONNECT_TIMEOUT,
     );
-    peer.on('error', (error) => fail(describeError(error.type)));
+    peer.on('error', (error) => fail(errorOf(error.type)));
     // Friends call each other through the broker, so it is needed after joining as well.
     peer.on('disconnected', () => connected && stayReachable(peer));
     peer.on('open', () => {

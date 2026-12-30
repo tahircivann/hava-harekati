@@ -5,7 +5,7 @@ import { GuestRoom } from '../application/GuestRoom';
 import { GuestSession } from '../application/GuestSession';
 import { HostRoom } from '../application/HostRoom';
 import { HostSession } from '../application/HostSession';
-import { HOST_ID, normalizeCode, type Matchmaking } from '../application/network';
+import { HOST_ID, normalizeCode, type ConnectionError, type Matchmaking } from '../application/network';
 import type { Pilot } from '../application/GameSimulation';
 import { NO_NAME } from '../application/protocol';
 import type { CollisionWorld } from '../domain/combat/CollisionWorld';
@@ -37,6 +37,9 @@ type Company =
 
 const SOLO: Company = { role: 'solo' };
 const DEBRIEF_DELAY = 2800;
+/** How long friends wait for a room, and the pause between two tries, in milliseconds. */
+const JOIN_PATIENCE = 180_000;
+const JOIN_AGAIN = 4000;
 const DEMO_SECONDS = 100;
 
 /** Connects menu, sessions and everything that presents them. */
@@ -199,9 +202,13 @@ export class App implements MenuActions {
   }
 
   joinRoom(rawCode: string): void {
-    const code = normalizeCode(rawCode);
+    this.enterRoom(normalizeCode(rawCode), '');
+  }
+
+  /** Goes on trying for a while, so friends may come before the host, and find back after a break. `problem` is why there is no connection yet. */
+  private enterRoom(code: string, problem: string, giveUpAt = performance.now() + JOIN_PATIENCE): void {
     const attempt = ++this.attempt;
-    this.menu.showConnecting('Joining your friend');
+    this.menu.showConnecting(problem ? 'Waiting for the host' : 'Joining your friend', problem);
     this.matchmaking.joinRoom(code).then(
       (network) => {
         if (attempt !== this.attempt) return network.close();
@@ -226,14 +233,20 @@ export class App implements MenuActions {
           this.land();
           this.menu.showLobby({ ...lobby, ready: room.ready, pilots });
         };
-        room.onClosed = (reason) => {
+        room.onClosed = (reason, lost) => {
           this.company = SOLO;
           this.radio.join(null);
           this.land();
-          this.menu.showFriends('', reason);
+          if (lost) this.enterRoom(code, reason);
+          else this.menu.showFriends(code, reason);
         };
       },
-      (error: Error) => attempt === this.attempt && this.menu.showFriends(code, error.message),
+      (error: ConnectionError) => {
+        if (attempt !== this.attempt) return;
+        if (error.final || performance.now() > giveUpAt) return this.menu.showFriends(code, error.message);
+        this.menu.showConnecting('Waiting for the host', error.message);
+        setTimeout(() => attempt === this.attempt && this.enterRoom(code, error.message, giveUpAt), JOIN_AGAIN);
+      },
     );
   }
 

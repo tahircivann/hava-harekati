@@ -18,8 +18,8 @@ export class GuestRoom {
   onTalking: (pilotIds: readonly string[]) => void = () => {};
   onMissionStarted: (session: GuestSession) => void = () => {};
   onReturnToLobby: () => void = () => {};
-  /** The connection is over. `reason` can be shown to the player as it is. */
-  onClosed: (reason: string) => void = () => {};
+  /** The connection is over. `reason` can be shown to the player as it is. If it was `lost`, the room may come back. */
+  onClosed: (reason: string, lost: boolean) => void = () => {};
   private pilotId = '';
   private session: GuestSession | null = null;
   private isReady = false;
@@ -36,7 +36,7 @@ export class GuestRoom {
       const message = decodeHostMessage(text);
       if (message) this.receive(message);
     };
-    network.onDisconnect = () => this.finish('The connection to the host was lost.');
+    network.onDisconnect = () => this.finish('The connection to the host was lost.', true);
     network.send(encode({ type: 'hello', version: PROTOCOL_VERSION, callsign, model }));
   }
 
@@ -126,9 +126,9 @@ export class GuestRoom {
     this.session = null;
   }
 
-  private finish(reason: string): void {
+  private finish(reason: string, lost = false): void {
     if (this.closed) return;
     this.leave();
-    this.onClosed(reason);
+    this.onClosed(reason, lost);
   }
 }

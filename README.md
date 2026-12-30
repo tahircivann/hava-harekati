@@ -79,6 +79,8 @@ There are four missions on the island bay, played in order, and two on each city
 
 **Another aircraft during the battle:** Menu, then **Change aircraft**. You get it at once low over the runway, otherwise after your next loss.
 
+**Another game afterwards:** the host chooses **Back to the lobby**, and everybody stays in the room. If the host has left, they only open a room again: their browser keeps its room code, so the old link still works, and friends who are waiting come back by themselves within three minutes.
+
 The game runs in the host's browser, so the room closes when the host leaves. The host may switch to another tab, but should not let the computer sleep.
 
 No server of your own is needed. Browsers find each other through the free public [PeerJS](https://peerjs.com) broker and then connect to each other. This has two consequences:

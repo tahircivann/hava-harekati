@@ -204,8 +204,14 @@ export class Menu {
     );
   }
 
-  showConnecting(text: string): void {
-    this.show(h('h2', {}, text), h('p', { className: 'wait' }, 'This takes a few seconds.'), button('Cancel', () => this.actions.leave()));
+  /** `problem` is what went wrong before this try. */
+  showConnecting(text: string, problem = ''): void {
+    this.show(
+      h('h2', {}, text),
+      problem ? h('p', { className: 'problem', role: 'alert' }, problem) : null,
+      h('p', { className: 'wait' }, problem ? 'Trying again by itself. You can leave this open.' : 'This takes a few seconds.'),
+      button('Cancel', () => this.actions.leave()),
+    );
   }
 
   showLobby(lobby: LobbyView): void {

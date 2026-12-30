@@ -21,6 +21,8 @@ export interface HostNetwork {
   onMessage: (guestId: string, text: string) => void;
   onDisconnect: (guestId: string) => void;
   send(guestId: string, text: string): void;
+  /** Makes sure that friends can find the room. Those who are in do not notice. */
+  refresh(): void;
   close(): void;
 }
 
@@ -33,9 +35,20 @@ export interface GuestNetwork {
   close(): void;
 }
 
-/** Brings players into one room. */
+/** Why there is no connection, in words for the player. */
+export class ConnectionError extends Error {
+  constructor(
+    message: string,
+    /** Trying again cannot help. */
+    readonly final = false,
+  ) {
+    super(message);
+  }
+}
+
+/** Brings players into one room. Both reject with a `ConnectionError`. */
 export interface Matchmaking {
-  /** Opens a room that friends can join. */
+  /** Opens a room that friends can join. The same host gets the same code again if possible, so that old links go on working. */
   openRoom(): Promise<HostNetwork>;
   /** Connects to a friend's room. */
   joinRoom(roomCode: string): Promise<GuestNetwork>;
