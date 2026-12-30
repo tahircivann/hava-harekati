@@ -9,6 +9,7 @@ const FLASH = new Color('#fff0b8');
 const FIRE = new Color('#ff8a2a');
 const EMBER = new Color('#d8401c');
 const SMOKE = new Color('#4a4644');
+const SOOT = new Color('#77736e');
 const PALE_SMOKE = new Color('#a39c94');
 const DUST = new Color('#b99f74');
 const SPRAY = new Color('#eef7f6');
@@ -41,7 +42,13 @@ export class Effects {
   private readonly sprites = new Sprites(CAPACITY, 9);
   private readonly particles: Particle[] = [];
   private readonly colour = new Color();
+  /** Next one to give way when all are in use. */
   private oldest = 0;
+
+  /** Gunfire then does without, or it would push out the smoke of burning things. */
+  private get crowded(): boolean {
+    return this.particles.length > CAPACITY * 0.8;
+  }
 
   get object(): Object3D {
     return this.sprites.mesh;
@@ -62,7 +69,9 @@ export class Effects {
 
   update(dt: number): void {
     let count = 0;
-    for (const p of this.particles) {
+    const { particles } = this;
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i]!;
       p.age += dt;
       if (p.age >= p.life) continue;
       const slow = Math.exp(-p.drag * dt);
@@ -76,8 +85,12 @@ export class Effects {
       this.colour.copy(p.from).lerp(p.to, Math.min(1, t * 1.8));
       const fade = t < 0.08 ? t / 0.08 : (1 - t) ** 1.3;
       const size = p.size + p.growth * p.age;
+      // Burnt out ones drop out here, the rest stays in order of age.
+      particles[count] = p;
       this.sprites.set(count++, p.x, p.y, p.z, size, this.colour, p.opacity * fade, p.glow * (1 - t), p.rotation + p.spin * p.age);
     }
+    particles.length = count;
+    this.oldest = 0;
     this.sprites.commit(count);
   }
 
@@ -127,13 +140,30 @@ export class Effects {
     });
   }
 
-  sparks(at: Vec3): void {
-    this.emit(at, 1, { life: 0.12, size: 5, growth: 10, glow: 1, from: FLASH, to: FIRE });
-    this.emit(at, 5, { life: 0.4, size: 0.8, growth: -0.8, glow: 1, scatter: 34, drag: 1, gravity: 20, from: FLASH, to: FIRE });
+  /** Around the column that a bullet throws up from the sea. */
+  spray(at: Vec3): void {
+    if (this.crowded) return;
+    this.emit(at, 1, { life: 0.8, size: 0.7, growth: 3.2, opacity: 0.5, from: SPRAY, to: WHITE });
+    this.emit(at, 2, { life: 0.8, size: 0.5, growth: 1.5, velocity: { x: 0, y: 9, z: 0 }, scatter: 2.4, drag: 0.6, gravity: 22, opacity: 0.6, from: SPRAY, to: WHITE });
   }
 
-  muzzleFlash(at: Vec3, velocity: Vec3): void {
-    this.emit(at, 1, { life: 0.05, size: 1.7, growth: 4, glow: 1, velocity, from: FLASH, to: FIRE });
+  /** Dust around the spurt of earth that a bullet throws up. */
+  earth(at: Vec3): void {
+    if (this.crowded) return;
+    this.emit(at, 1, { life: 1.1, size: 0.9, growth: 2.6, velocity: { x: 0, y: 1.5, z: 0 }, scatter: 1, opacity: 0.45, from: DUST, to: DUST });
+    this.emit(at, 2, { life: 0.9, size: 0.6, growth: 2.2, velocity: { x: 0, y: 9, z: 0 }, scatter: 2.5, drag: 1.6, gravity: 8, opacity: 0.5, from: DUST, to: DUST });
+  }
+
+  /** Paint and splinters that a bullet knocks off. */
+  chips(at: Vec3, velocity: Vec3): void {
+    if (this.crowded) return;
+    this.emit(at, 2, { life: 0.5, size: 0.4, growth: 2.2, velocity, scatter: 5, drag: 2.5, opacity: 0.36, from: SOOT, to: PALE_SMOKE });
+  }
+
+  /** Thin smoke that stays behind where a gun was fired. */
+  gunSmoke(at: Vec3, velocity: Vec3): void {
+    if (this.crowded) return;
+    this.emit(at, 1, { life: 0.45, size: 0.35, growth: 2, velocity, scatter: 0.8, drag: 3, opacity: 0.24, from: PALE_SMOKE, to: PALE_SMOKE });
   }
 
   /** Trail of a damaged aircraft or a falling wreck. */
