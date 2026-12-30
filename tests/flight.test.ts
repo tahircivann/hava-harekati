@@ -144,6 +144,20 @@ describe('FlightController', () => {
     expect(fly(10.1, {}, held).boostCharge).toBe(1);
   });
 
+  it('boosts longer in a jet', () => {
+    const secondsOf = (model: PlayerModel): number => {
+      const controller = new FlightController(AIRCRAFT_SPECS[model].flight);
+      let state = start;
+      let seconds = 0;
+      do state = controller.step(state, { ...NEUTRAL_INPUT, boost: true }, 1 / 60);
+      while (state.boosting && (seconds += 1 / 60) < 30);
+      return seconds;
+    };
+    expect(secondsOf('kestrel')).toBeCloseTo(5, 0);
+    expect(secondsOf('f16')).toBeCloseTo(9, 0);
+    expect(secondsOf('kaan')).toBeCloseTo(9, 0);
+  });
+
   it('rolls right round while held and levels itself when released', () => {
     const banked = fly(0.7, { roll: 1 });
     expect(banked.attitude.bank).toBeLessThan(-1);

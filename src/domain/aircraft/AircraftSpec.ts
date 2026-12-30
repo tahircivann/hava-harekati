@@ -31,8 +31,8 @@ export interface RocketSpec {
 
 /** Two of them bring down everything but a Heron. */
 export const HOMING_ROCKET: RocketSpec = { homing: true, interval: 1, damage: 60, structureDamage: 130 };
-/** Meant for targets on the ground, fired in quick succession. */
-export const PLAIN_ROCKET: RocketSpec = { homing: false, interval: 0.28, damage: 45, structureDamage: 130 };
+/** Fired in quick succession. Hard to hit an aircraft with, so one is enough for the light ones and two for the others. */
+export const PLAIN_ROCKET: RocketSpec = { homing: false, interval: 0.28, damage: 90, structureDamage: 200 };
 
 export interface AircraftSpec {
   readonly model: AircraftModel;
@@ -52,6 +52,10 @@ export interface AircraftSpec {
   /** Half extents of the hit box. Generous on purpose: hits should feel fair. */
   readonly hull: Vec3;
 }
+
+/** Seconds of boost with a full charge. An afterburner lasts longer than a propeller engine at its limit. */
+const PROPELLER_BOOST = 5;
+const JET_BOOST = 9;
 
 export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
   kestrel: {
@@ -73,6 +77,7 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
     flight: {
       maxSpeed: 98,
       boostSpeed: 140,
+      boostSeconds: PROPELLER_BOOST,
       acceleration: 8,
       maxLoad: 7,
       cornerSpeed: 74,
@@ -100,6 +105,7 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
     flight: {
       maxSpeed: 110,
       boostSpeed: 156,
+      boostSeconds: PROPELLER_BOOST,
       acceleration: 9.5,
       maxLoad: 7.6,
       cornerSpeed: 75,
@@ -127,6 +133,7 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
     flight: {
       maxSpeed: 88,
       boostSpeed: 120,
+      boostSeconds: PROPELLER_BOOST,
       acceleration: 6.8,
       maxLoad: 5.4,
       cornerSpeed: 68,
@@ -155,6 +162,7 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
     flight: {
       maxSpeed: 122,
       boostSpeed: 172,
+      boostSeconds: JET_BOOST,
       acceleration: 10.5,
       maxLoad: 7.4,
       cornerSpeed: 90,
@@ -184,6 +192,7 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
     flight: {
       maxSpeed: 101,
       boostSpeed: 143,
+      boostSeconds: PROPELLER_BOOST,
       acceleration: 8.4,
       maxLoad: 8,
       cornerSpeed: 70,
@@ -213,6 +222,7 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
     flight: {
       maxSpeed: 125,
       boostSpeed: 178,
+      boostSeconds: JET_BOOST,
       acceleration: 11,
       maxLoad: 7.3,
       cornerSpeed: 91,
@@ -240,6 +250,7 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
     flight: {
       maxSpeed: 90,
       boostSpeed: 116,
+      boostSeconds: PROPELLER_BOOST,
       acceleration: 7,
       maxLoad: 5,
       cornerSpeed: 70,
@@ -261,6 +272,7 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
     flight: {
       maxSpeed: 62,
       boostSpeed: 68,
+      boostSeconds: PROPELLER_BOOST,
       acceleration: 4,
       maxLoad: 2.6,
       cornerSpeed: 50,

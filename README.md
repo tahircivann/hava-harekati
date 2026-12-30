@@ -11,14 +11,14 @@ Built with TypeScript, Three.js, Rapier and Vite. All models, sounds, missions a
 | Control | Action |
 | --- | --- |
 | Mouse | Aim: the aircraft flies to the yellow ring |
-| A / D | Turn left / right |
+| A / D | Roll left / right. Hold to spin right round |
 | Arrow keys | Stick: left and right turn, up climbs, down dives |
 | Left mouse button or F | Machine gun |
 | Right mouse button or B | Rocket: flies to the white crosshair, or to a locked target from the F-16 and the KAAN |
 | R | Smoke: hides you and shakes off rockets |
 | W / S | Throttle up / down |
 | Q / E | Rudder: swing the nose left / right |
-| Shift | Boost. When you fly alone, also Space |
+| Shift | Boost: 5 seconds with a propeller, 9 in a jet. When you fly alone, also Space |
 | Space | With friends: hold to talk |
 | X | Airbrake |
 | G | Flaps down / up: tighter turns at low speed, but more drag |
@@ -38,7 +38,7 @@ On phones and tablets, steer with the left thumb and use the buttons on the righ
 - **Rudder (Q / E):** swings the nose sideways with the wings nearly level, and the yellow ring goes along. Good for small aiming corrections. It costs some speed.
 - **Flaps (G):** lower them for slow, tight turns and raise them to go fast. You can see them move on the wings and in the **Flaps** gauge. Above about 300 km/h the air pushes them back up.
 - **Aiming:** shoot at the yellow circle ahead of a raider, not at the raider.
-- **Plain rockets (Kestrel, Swift, Heron, Spitfire):** they fly straight to where the nose points. Dive at a target on the ground, and fire when the ring around the crosshair turns yellow. Hold the button for a salvo.
+- **Plain rockets (Kestrel, Swift, Heron, Spitfire):** they fly straight to where the nose points. Dive at a target on the ground, and fire when the ring around the crosshair turns yellow. Hold the button for a salvo. They are hard to hit an aircraft with, but one brings down a light one and two any other.
 - **Homing rockets (F-16 and KAAN):** keep an enemy near the crosshair until the diamond turns red and says **Locked**, then fire. The rocket follows its target. Without a lock it flies straight ahead. It cannot lock through hills or smoke. In missions it also locks on buildings and ships.
 - **Smoke (R):** for four seconds nobody can aim at you, you vanish from enemy radar, and rockets lose you. Use it when you see **Rocket!**, not before.
 - **Hiding (Kaçkar mountains):** in battles you cannot see or lock enemies behind a mountain, and neither can they. The radar shows where you last saw them. If you have seen nobody for a while, it shows everybody again.
@@ -48,7 +48,7 @@ On phones and tablets, steer with the left thumb and use the buttons on the righ
 
 Pause and choose **Not turning, or stuttering?**. The page shows a short report about the last minute of flight: frames per second, delay to the host, how you steered and how far the aircraft turned. Copy it and send it to whoever looks after the game. Nothing is sent by itself.
 
-Press **I** to see the frames per second while you fly. If you aim with the mouse and want A and D to roll the aircraft, switch that on under **Controls and settings**.
+Press **I** to see the frames per second while you fly. If you want A and D to turn the aircraft like the arrow keys instead of rolling it, switch that on under **Controls and settings**.
 
 You can choose between six aircraft:
 
@@ -75,7 +75,7 @@ There are four missions on the island bay, played in order, and two on each city
 4. Pick a map (Island bay, Istanbul, Warsaw or the Kaçkar mountains, which only have battles), then a mission (you fly together), **Dogfight** (first to 10 points), **Team battle** (first team to 10 points) or **Kartal Turnuvası** (5 kills with every aircraft). For a team battle the host decides who flies for Gold or Blue and how many computer pilots each team gets. You can also choose the time of day: dawn, day, sunset or night.
 5. Your friends press **Ready**. When everyone is ready, choose **Take off together**. You can also start without waiting.
 
-**Voice chat:** choose **Turn on voice chat** in the room or in the flight menu and allow the microphone. Friends hear you only while you hold Space (on a phone: tap **Talk** to start and again to stop). Listening needs no microphone.
+**Voice chat:** press Space in the room, or choose **Turn on voice chat** there or in the flight menu, and allow the microphone. Friends hear you only while you hold Space (on a phone: tap **Talk** to start and again to stop). Listening needs no microphone.
 
 **Another aircraft during the battle:** Menu, then **Change aircraft**. You get it at once low over the runway, otherwise after your next loss.
 

@@ -30,8 +30,8 @@ const ARROW_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] as const;
 const FLIGHT_KEYS: ReadonlySet<string> = new Set([...ARROW_KEYS, 'KeyA', 'KeyD', 'KeyW', 'KeyS']);
 
 /**
- * The mouse moves an aim point through the world and the aircraft flies there. Arrow keys, A and D, and touch
- * move a control stick instead. While flying the pointer is locked if the browser allows it; the
+ * The mouse moves an aim point through the world and the aircraft flies there. Arrow keys and touch
+ * move a control stick instead, and A and D roll. While flying the pointer is locked if the browser allows it; the
  * mouse works without the lock as well.
  */
 export class InputController {
@@ -215,7 +215,7 @@ export class InputController {
       steerY: shape(this.settings.invertY ? -y : y),
       // There is no room for a throttle on a phone: full power unless the brake is held.
       throttle: this.usesTouch ? (braking ? -1 : 1) : this.axis('KeyS', 'KeyW'),
-      roll: this.settings.keysRoll ? this.axis('KeyA', 'KeyD') : 0,
+      roll: this.settings.keysTurn ? 0 : this.axis('KeyA', 'KeyD'),
       rudder: clamp(this.axis('KeyQ', 'KeyE') + Number(this.touch.isHeld('rudder-right')) - Number(this.touch.isHeld('rudder-left')), -1, 1),
       airbrake: braking || this.keys.has('KeyX'),
       flaps: this.flaps,
@@ -259,14 +259,14 @@ export class InputController {
     return { x: side(clientX, window.innerWidth), y: -side(clientY, window.innerHeight) };
   }
 
-  /** Sideways and lengthways, from the arrow keys and from A and D. */
+  /** Sideways and lengthways, from the arrow keys, and from A and D for those who want that. */
   private get keyStick(): { x: number; y: number } {
-    const turn = this.settings.keysRoll ? 0 : this.axis('KeyA', 'KeyD');
+    const turn = this.settings.keysTurn ? this.axis('KeyA', 'KeyD') : 0;
     return { x: clamp(this.axis('ArrowLeft', 'ArrowRight') + turn, -1, 1), y: this.axis('ArrowDown', 'ArrowUp') };
   }
 
   private get steeringKeyDown(): boolean {
-    return ARROW_KEYS.some((key) => this.keys.has(key)) || (!this.settings.keysRoll && (this.keys.has('KeyA') || this.keys.has('KeyD')));
+    return ARROW_KEYS.some((key) => this.keys.has(key)) || (this.settings.keysTurn && (this.keys.has('KeyA') || this.keys.has('KeyD')));
   }
 
   private steerWithArrows(dt: number): void {

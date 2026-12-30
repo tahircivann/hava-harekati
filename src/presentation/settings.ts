@@ -21,8 +21,8 @@ export interface Settings {
   /** 0.4 .. 2 */
   sensitivity: number;
   invertY: boolean;
-  /** A and D roll the aircraft around its nose instead of turning it. For pilots who aim with the mouse. */
-  keysRoll: boolean;
+  /** A and D turn the aircraft like the arrow keys instead of rolling it around its nose. */
+  keysTurn: boolean;
   /** Shows frames per second and the delay to the host. */
   showSpeed: boolean;
   /** 0 .. 1 */
@@ -46,7 +46,7 @@ export const DEFAULTS: Settings = {
   map: 'bay',
   sensitivity: 1,
   invertY: false,
-  keysRoll: false,
+  keysTurn: false,
   showSpeed: false,
   volume: 0.7,
   progress: 0,

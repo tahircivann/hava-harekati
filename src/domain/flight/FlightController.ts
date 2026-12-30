@@ -25,6 +25,8 @@ export interface FlightProfile {
   /** Level flight at full throttle, and with boost. */
   readonly maxSpeed: number;
   readonly boostSpeed: number;
+  /** How long a full charge lasts. */
+  readonly boostSeconds: number;
   /** Push of the engine at full throttle, m/s². */
   readonly acceleration: number;
   /** Hardest pull the airframe takes, in g. */
@@ -70,7 +72,6 @@ const SLOWEST = 22;
 const THROTTLE_RATE = 0.7;
 /** The engine never stops pulling altogether. */
 const IDLE = 0.12;
-const BOOST_SECONDS = 5;
 const BOOST_RECHARGE_SECONDS = 10;
 /** Charge needed to light the boost again after it has run out. */
 const BOOST_RELIGHT = 0.25;
@@ -149,7 +150,7 @@ export class FlightController {
     const p = this.profile;
     const throttle = clamp(state.throttle + input.throttle * THROTTLE_RATE * dt, 0, 1);
     const boosting = input.boost && state.boostCharge > (state.boosting ? 0 : BOOST_RELIGHT);
-    const boostCharge = clamp(state.boostCharge + (boosting ? -dt / BOOST_SECONDS : dt / BOOST_RECHARGE_SECONDS), 0, 1);
+    const boostCharge = clamp(state.boostCharge + (boosting ? -dt / this.profile.boostSeconds : dt / BOOST_RECHARGE_SECONDS), 0, 1);
     const flaps = approach(state.flaps, input.flaps ? flapRoom(p, state.speed) : 0, dt / FLAP_SECONDS);
     const braking = input.airbrake && !boosting;
 

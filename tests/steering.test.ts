@@ -60,7 +60,28 @@ afterEach(() => {
 });
 
 describe('steering', () => {
-  it('turns with A and D like with the arrow keys', () => {
+  it('spins right round and back with A and D, without leaving the way it flies', () => {
+    for (const [code, way] of [['KeyD', -1], ['KeyA', 1]] as const) {
+      const input = start();
+      fire('keydown', { code });
+      const controller = new FlightController(AIRCRAFT_SPECS.kestrel.flight);
+      let state = FlightController.launch(vec3(0, 900, 0), 0, 95);
+      let spun = 0;
+      for (let t = 0; t < 3; t += DT) {
+        input.follow({ attitude: state.attitude, swing: 0 }, false, DT);
+        clock += DT * 1000;
+        const { bank } = state.attitude;
+        state = controller.step(state, input.sample(), DT);
+        spun += wrapAngle(state.attitude.bank - bank);
+      }
+      expect(spun * way).toBeGreaterThan(Math.PI * 2);
+      expect(Math.abs(state.attitude.yaw)).toBeLessThan(0.35);
+      fire('keyup', { code });
+    }
+  });
+
+  it('turns with the arrow keys, and with A and D for those who want that', () => {
+    settings.keysTurn = true;
     const input = start();
     fire('keydown', { code: 'KeyD' });
     expect(fly(input, 4).turned).toBeGreaterThan(50);
@@ -69,18 +90,11 @@ describe('steering', () => {
     expect(fly(input, 4).turned).toBeLessThan(-50);
   });
 
-  it('rolls with A and D for those who want that', () => {
-    settings.keysRoll = true;
-    const input = start();
-    fire('keydown', { code: 'KeyD' });
-    expect(input.sample()).toMatchObject({ roll: 1, steerX: 0 });
-  });
-
   it('gives the mouse the stick back after the keys, but not for a nudge', () => {
     const input = start();
-    fire('keydown', { code: 'KeyD' });
+    fire('keydown', { code: 'ArrowRight' });
     fly(input, 0.1);
-    fire('keyup', { code: 'KeyD' });
+    fire('keyup', { code: 'ArrowRight' });
     mouse(3, 500);
     expect(input.steering).toBe('keys');
     // Fast mice report many small steps.
@@ -114,7 +128,7 @@ describe('steering', () => {
     fire('pointermove', { pointerType: 'mouse', movementX: 40, movementY: 0 });
     expect(input.usesTouch).toBe(false);
     touch();
-    fire('keydown', { code: 'KeyD' });
+    fire('keydown', { code: 'ArrowRight' });
     expect(fly(input, 4).turned).toBeGreaterThan(50);
   });
 });

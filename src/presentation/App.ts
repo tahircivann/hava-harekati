@@ -311,7 +311,7 @@ export class App implements MenuActions {
       detail: `${settings.quality}, level ${renderer.levelName}`,
       steering: input.steering,
       mouse: `sensitivity ${settings.sensitivity}, inverted ${settings.invertY}, lock refused ${input.lockRefusals}x`,
-      'A and D': settings.keysRoll ? 'roll' : 'turn',
+      'A and D': settings.keysTurn ? 'turn' : 'roll',
     });
   }
 

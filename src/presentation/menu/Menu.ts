@@ -58,7 +58,7 @@ export interface FlightContext {
 
 const KEYS: readonly (readonly [string, string])[] = [
   ['Mouse', 'Aim: the aircraft flies to the yellow ring'],
-  ['A / D', 'Turn left or right'],
+  ['A / D', 'Roll left or right: hold to spin right round'],
   ['Arrows', 'Stick: turn, climb, dive, loop'],
   ['Left button or F', 'Machine gun'],
   ['Right button or B', 'Rocket: flies to the white crosshair, or to a locked target from the F-16 and the KAAN'],
@@ -477,7 +477,7 @@ export class Menu {
       slider('sensitivity', 'Mouse sensitivity', 0.4, 2, settings.sensitivity, (v) => (settings.sensitivity = v)),
       slider('volume', 'Volume', 0, 1, settings.volume, (v) => (settings.volume = v)),
       check(touch ? 'Pulling the stick down raises the nose' : 'Mouse down raises the nose', settings.invertY, (on) => (settings.invertY = on)),
-      touch ? null : check('A and D roll the aircraft instead of turning it', settings.keysRoll, (on) => (settings.keysRoll = on)),
+      touch ? null : check('A and D turn the aircraft instead of rolling it', settings.keysTurn, (on) => (settings.keysTurn = on)),
       check('Show frames per second (FPS) while flying', settings.showSpeed, (on) => (settings.showSpeed = on)),
       button('Report a problem', () => this.showReport(() => this.showSettings(back))),
       this.back(back),

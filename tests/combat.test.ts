@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { PlayerModel } from '../src/domain/aircraft/AircraftSpec';
+import { AIRCRAFT_SPECS, PLAIN_ROCKET, PLAYER_MODELS, type PlayerModel } from '../src/domain/aircraft/AircraftSpec';
 import { DamageResolver } from '../src/domain/combat/DamageResolver';
 import { ProjectileSystem } from '../src/domain/combat/ProjectileSystem';
 import { AIM_ASSIST, WeaponSystem } from '../src/domain/combat/WeaponSystem';
@@ -189,6 +189,13 @@ describe('plain rockets', () => {
     expect(pilot.loadout.rockets).toBe(6);
     expect(pilot.lock).toBeNull();
     expect(events.filter((e) => e.type === 'rocketFired').every((e) => e.at === null)).toBe(true);
+  });
+
+  it('bring down a light aircraft with one hit and any other with two', () => {
+    for (const model of PLAYER_MODELS) {
+      const hits = Math.ceil(AIRCRAFT_SPECS[model].maxHealth / PLAIN_ROCKET.damage);
+      expect(hits).toBe(model === 'kestrel' || model === 'heron' ? 2 : 1);
+    }
   });
 
   it('miss what the crosshair is not on', () => {

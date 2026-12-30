@@ -22,6 +22,8 @@ interface Cockpit {
 }
 
 const TALK_KEY = 'Space';
+/** If the microphone opens within this many milliseconds, nobody was asked, and the key is surely still held. */
+const AT_ONCE = 700;
 
 const isTyping = (target: EventTarget | null): boolean =>
   (target instanceof HTMLInputElement && target.type === 'text') || target instanceof HTMLTextAreaElement;
@@ -42,11 +44,16 @@ export class Radio {
     // Before everybody else, because the key also presses buttons and fires the boost.
     window.addEventListener('keydown', (e) => this.press(e), true);
     window.addEventListener('keyup', (e) => {
-      if (e.code !== TALK_KEY || !this.talking) return;
+      if (e.code !== TALK_KEY || !this.room || isTyping(e.target)) return;
+      // Some browsers press the button with the focus only now.
       e.preventDefault();
+      this.wanted = 0;
       this.talk(false);
     }, true);
-    window.addEventListener('blur', () => this.talk(false));
+    window.addEventListener('blur', () => {
+      this.wanted = 0;
+      this.talk(false);
+    });
     for (const end of ['pointerup', 'pointercancel'] as const) {
       // On the window: the button may be redrawn while it is held.
       window.addEventListener(end, () => this.holding && this.talk(false));
@@ -54,6 +61,8 @@ export class Radio {
   }
 
   private holding = false;
+  /** When the key went down while the microphone was off, or 0. */
+  private wanted = 0;
 
   get inRoom(): boolean {
     return this.room !== null;
@@ -82,12 +91,14 @@ export class Radio {
 
   private press(event: KeyboardEvent): void {
     if (event.code !== TALK_KEY || !this.room || isTyping(event.target)) return;
-    if (this.state !== 'on' && !this.cockpit.inCockpit()) return;
+    // Always, or the browser would scroll the menu or press the button with the focus.
     event.preventDefault();
     event.stopImmediatePropagation();
     if (event.repeat) return;
-    if (this.state === 'on') this.talk(true);
-    else this.cockpit.hint('Voice chat is off: turn it on in the menu');
+    if (this.state === 'on') return this.talk(true);
+    if (this.state === 'asking') return;
+    this.wanted = performance.now();
+    this.turnOn();
   }
 
   private talk(on: boolean): void {
@@ -116,6 +127,10 @@ export class Radio {
     this.state = state;
     this.problem = problem;
     this.draw();
+    if (this.cockpit.inCockpit()) this.cockpit.hint(problem || 'Voice chat is on: hold Space to talk');
+    else if (problem) this.panel.scrollIntoView({ block: 'nearest' });
+    if (state === 'on' && this.wanted && performance.now() - this.wanted < AT_ONCE) this.talk(true);
+    this.wanted = 0;
   }
 
   private turnOff(): void {
@@ -155,7 +170,7 @@ export class Radio {
           : [
               ...(problem ? [h('p', { className: 'problem', role: 'alert' }, problem)] : []),
               button('voice-on', 'Turn on voice chat', () => this.turnOn()),
-              h('p', {}, 'You hear your friends without it. They hear you only while you hold the button.'),
+              h('p', {}, `${this.cockpit.usesTouch() ? '' : 'Or press Space. '}You hear your friends without it. They hear you only while you hold the ${this.cockpit.usesTouch() ? 'button' : 'key'}.`),
             ]),
     );
   }
