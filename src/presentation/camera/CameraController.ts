@@ -15,6 +15,8 @@ const REACH = { chase: { back: 15.5, up: 4.3 }, far: { back: 27, up: 7.5 } } as 
 const TILT = 0.24;
 /** From this pull on, in g, the picture starts to shake. */
 const SHAKY_LOAD = 5.2;
+/** From here on the camera goes after the falling wreck of the own aircraft. */
+const WATCH_DISTANCE = 55;
 
 /**
  * Third-person chase camera. With the mouse it looks where the pilot aims and the aircraft follows;
@@ -28,6 +30,8 @@ export class CameraController {
   private shake = 0;
   private time = 0;
   private settled = false;
+  /** Seconds since the own aircraft was lost. */
+  private lost = 0;
   private view: (typeof VIEWS)[number] = 'chase';
   private chasing = false;
   private spectatedId: string | null = null;
@@ -66,17 +70,19 @@ export class CameraController {
     }
   }
 
-  update(frame: Frame, aim: AimPoint | null, lookBack: boolean, dt: number): void {
+  /** `wreck` is where the own aircraft falls after a loss. */
+  update(frame: Frame, aim: AimPoint | null, lookBack: boolean, wreck: Vec3 | null, dt: number): void {
     this.time += dt;
     this.shake = Math.max(0, this.shake - dt * 1.5);
     const own = frame.own?.aircraft;
     this.chasing = own?.alive === true;
     if (own?.alive) this.chase(own, aim, lookBack, dt);
-    else if (own) this.watch(own.position);
+    else if (own) this.watch(own, wreck, dt);
     else this.spectate(frame, dt);
   }
 
   private chase(aircraft: AircraftFrame, aim: AimPoint | null, lookBack: boolean, dt: number): void {
+    this.lost = 0;
     const { attitude, load, speed } = aircraft;
     const canopy = toVector(rotateByAttitude(attitude, vec3(0, 1, 0)));
     const nose = toVector(forwardOf(attitude));
@@ -129,9 +135,21 @@ export class CameraController {
     this.camera.up.set(0, 1, 0);
   }
 
-  /** After a crash: stay where the camera is and look at the wreck. */
-  private watch(position: Vec3): void {
-    this.camera.lookAt(position.x, position.y, position.z);
+  /** After a crash: stay where the camera is. After being shot down: glide on and watch the wreck fall. */
+  private watch({ position, velocity }: AircraftFrame, wreck: Vec3 | null, dt: number): void {
+    const { camera, terrain } = this;
+    this.lost += dt;
+    if (wreck) {
+      camera.position.addScaledVector(toVector(velocity), 0.85 * Math.exp(-0.5 * this.lost) * dt);
+      // A steep dive would soon be a dot, so the camera goes after it.
+      const target = toVector(wreck);
+      const beyond = Math.max(0, 1 - WATCH_DISTANCE / camera.position.distanceTo(target));
+      camera.position.lerp(target, beyond * (1 - Math.exp(-1.4 * dt)));
+      const room = terrain.skylineAt(camera.position.x, camera.position.z) + 8;
+      if (camera.position.y < room) camera.position.y = damp(camera.position.y, room, 3, dt);
+    }
+    this.look.lerp(toVector(wreck ?? position).sub(camera.position).normalize(), 1 - Math.exp(-7 * dt)).normalize();
+    camera.lookAt(camera.position.clone().add(this.look));
   }
 
   /** Behind the menu: follow one of the AI pilots from a slow orbit. */

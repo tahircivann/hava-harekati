@@ -107,6 +107,8 @@ Raise `PROTOCOL_VERSION` in `src/application/protocol.ts` whenever messages or r
 - Ground and sea get their fine structure from one small noise texture made at start-up (`rendering/detail.ts`), so there are no images to download.
 - `rendering/haze.ts` replaces three's fog for all materials. Sea and land must use the same haze, or a seam shows at the horizon.
 - Panel lines, worn paint and camouflage of aircraft are drawn by the shader in `ModelLibrary.ts`, so models need no textures. The names of the GLB materials decide what is camouflaged or bare metal. An object called `Canopy` is see-through.
+- `rendering/BodyMotion.ts` rocks and shakes the drawn body of an aircraft by a degree or two. Guns, crosshair, camera and collisions use the true pose and must keep doing so. The camera distance does not change with speed either, the own aircraft pulls ahead a little instead.
+- `rendering/Wrecks.ts` lets shot-down aircraft fall in one of three ways (`fall.ts`). `breakWing.ts` cuts the wings off the normal model, so new aircraft need nothing extra.
 - Shores: two surfaces at almost the same height flicker. `Terrain` therefore keeps every grid point at least 2 m away from sea level, and the water fades out at the water line. Keep both when changing the islands.
 
 ## Common changes

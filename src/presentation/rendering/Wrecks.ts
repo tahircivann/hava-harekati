@@ -1,0 +1,286 @@
+import { Mesh, Object3D, Quaternion, Vector3, type BufferGeometry } from 'three';
+import type { AircraftFrame } from '../../application/Frame';
+import { add, rotateByAttitude, scale, vec3, type Vec3 } from '../../domain/shared/math';
+import type { Terrain } from '../../domain/world/Terrain';
+import { breakWing } from './breakWing';
+import type { Effects } from './Effects';
+import { FALL_KINDS, stepFall, type Fall, type FallKind } from './fall';
+import { Propeller } from './Propeller';
+
+/** Lower than this there is no time to fall. */
+const LEAST_HEIGHT = 6;
+const MOST_WRECKS = 5;
+const MOST_PIECES = 24;
+/** A wreck that is still in the air by then blows up. */
+const LONGEST_FALL = 18;
+/** How long pieces burn after they came down. */
+const BURN_SECONDS = 3.2;
+const SMALL_PARTS = /^(Aileron|Flap|Elevator|Rudder)/;
+const GRAVITY = 15;
+
+interface Wreck {
+  readonly id: string;
+  readonly object: Object3D;
+  readonly body: Mesh;
+  /** Of the body before anything broke. */
+  readonly whole: BufferGeometry;
+  readonly propellers: readonly Propeller[];
+  fall: Fall;
+  /** Seconds until the next small part comes off. */
+  shedIn: number;
+}
+
+/** Something that came off, tumbling through the air or burning on the ground. */
+interface Piece {
+  readonly object: Object3D;
+  readonly velocity: Vector3;
+  readonly axis: Vector3;
+  /** Radians per second. */
+  spin: number;
+  /** Speed at which it sails down, m/s. */
+  readonly sail: number;
+  /** Puffs of smoke per second. */
+  readonly smoke: number;
+  /** Keeps it from sinking half into the ground. */
+  readonly radius: number;
+  left: number;
+  landed: boolean;
+}
+
+const turn = new Quaternion();
+const spot = new Vector3();
+
+/**
+ * Shot-down aircraft on their way to the ground, and everything that comes off them. Visual only.
+ * All pieces are parts of the aircraft's own model, so a crash costs no more than the aircraft did.
+ */
+export class Wrecks {
+  private wrecks: Wreck[] = [];
+  private pieces: Piece[] = [];
+  /** Where wrecks hit the ground, with the seconds they still burn. */
+  private sites: { readonly id: string; readonly position: Vec3; left: number; readonly onLand: boolean }[] = [];
+  terrain: Terrain;
+
+  constructor(
+    private readonly place: Object3D,
+    private readonly effects: Effects,
+    terrain: Terrain,
+  ) {
+    this.terrain = terrain;
+  }
+
+  clear(): void {
+    this.wrecks = [];
+    this.pieces = [];
+    this.sites = [];
+  }
+
+  /** What the camera can look at after a loss: the falling wreck, then the place where it came down. */
+  whereIs(id: string): Vec3 | null {
+    return this.wrecks.find((wreck) => wreck.id === id)?.fall.position ?? this.sites.find((site) => site.id === id)?.position ?? null;
+  }
+
+  /** `object` is a new instance of the model. `kind` is left to chance unless given. */
+  add(aircraft: AircraftFrame, object: Object3D, position: Vec3, kind: FallKind = FALL_KINDS[Math.floor(Math.random() * FALL_KINDS.length)]!): void {
+    const body = object.children.find((part): part is Mesh => part.name === 'Body' && part instanceof Mesh);
+    if (!body || position.y - this.terrain.surfaceAt(position.x, position.z) < LEAST_HEIGHT) return;
+    if (this.wrecks.length >= MOST_WRECKS) this.blowUp(this.wrecks[0]!);
+    // The rockets are gone with the explosion.
+    for (const part of object.children) if (part.name.startsWith('Rocket')) part.visible = false;
+    const wreck: Wreck = {
+      id: aircraft.id,
+      object,
+      body,
+      whole: body.geometry,
+      propellers: object.children.filter((part) => part.name.startsWith('Prop')).map((blades) => new Propeller(blades)),
+      fall: {
+        kind,
+        side: Math.random() < 0.5 ? 1 : -1,
+        position,
+        velocity: scale(aircraft.velocity, 0.9),
+        attitude: aircraft.attitude,
+        age: 0,
+      },
+      shedIn: kind === 'wing' ? 0.9 : 0.15 + Math.random() * 0.5,
+    };
+    for (const propeller of wreck.propellers) propeller.run(aircraft.speed, 0);
+    this.sites = this.sites.filter(({ id }) => id !== aircraft.id);
+    this.wrecks.push(wreck);
+    this.place.add(object);
+    this.hold(wreck);
+    if (kind === 'wing') this.loseWing(wreck, wreck.fall.side);
+  }
+
+  step(dt: number): void {
+    if (dt <= 0) return;
+    this.stepPieces(dt);
+    for (const site of this.sites) {
+      site.left -= dt;
+      if (site.onLand && Math.random() < 7 * dt) this.effects.pyre(site.position);
+    }
+    this.sites = this.sites.filter(({ left }) => left > 0);
+    for (const wreck of [...this.wrecks]) this.stepWreck(wreck, dt);
+  }
+
+  private stepWreck(wreck: Wreck, dt: number): void {
+    wreck.fall = stepFall(wreck.fall, dt);
+    const { position, velocity, attitude, kind, side, age } = wreck.fall;
+    this.hold(wreck);
+    for (const propeller of wreck.propellers) propeller.coast(dt);
+    this.burn(position, attitude, velocity, kind, side, dt);
+    // Cutting takes a moment, so it is done ahead of the crash and one wing at a time.
+    if (age > 0.6) breakWing(wreck.whole, 1);
+    if (age > 1.2) breakWing(wreck.whole, -1);
+    wreck.shedIn -= dt;
+    if (wreck.shedIn < 0) {
+      wreck.shedIn = 0.7 + Math.random() * 1.4;
+      const parts = wreck.object.children.filter((part) => SMALL_PARTS.test(part.name));
+      // Leave some of them for the end.
+      if (parts.length > 3) this.shed(wreck, parts[Math.floor(Math.random() * parts.length)]!, 6);
+    }
+    const ground = this.terrain.heightAt(position.x, position.z);
+    if (position.y <= Math.max(0, ground)) this.crash(wreck, ground);
+    else if (age > LONGEST_FALL) this.blowUp(wreck);
+  }
+
+  private hold({ object, fall }: Wreck): void {
+    const { position, attitude } = fall;
+    object.position.set(position.x, position.y, position.z);
+    object.rotation.set(attitude.pitch, attitude.yaw, attitude.bank, 'YXZ');
+  }
+
+  /** Flames that stick to the wreck and the smoke it leaves behind. */
+  private burn(position: Vec3, attitude: Fall['attitude'], velocity: Vec3, kind: FallKind, side: number, dt: number): void {
+    const at = (x: number, y: number, z: number): Vec3 => add(position, rotateByAttitude(attitude, vec3(x, y, z)));
+    // The wing root burns when the wing is gone, otherwise the engine does.
+    const [x, z] = kind === 'wing' ? [side * 1.7, 0.4] : [0, -1.6];
+    for (let flames = 55 * dt; Math.random() < flames; flames--) {
+      this.effects.flame(at(x + Math.random() - 0.5, 0.4, z + Math.random() * 2.6), velocity, 2 + Math.random() * 2.2);
+    }
+    for (let puffs = 60 * dt; Math.random() < puffs; puffs--) {
+      // Spread over the way of this frame, so that the trail has no gaps.
+      this.effects.smoke(add(at(x, 0.3, z + 2), scale(velocity, -Math.random() * dt)), true);
+    }
+  }
+
+  private crash(wreck: Wreck, ground: number): void {
+    const { position } = wreck.fall;
+    const onLand = ground >= 0;
+    const at = { ...position, y: Math.max(0, ground) };
+    if (onLand) {
+      this.effects.explosion({ ...at, y: at.y + 2 }, 1.1);
+      this.effects.dust(at, 2.6);
+      this.scatter(wreck, 5);
+    } else {
+      this.effects.splash(at, 2.8);
+      // Smaller ones where nose, tail and wings go in, or it would look like one ball of foam.
+      for (let i = 0; i < 4; i++) this.effects.splash({ x: at.x + spread(7), y: 0, z: at.z + spread(7) }, 0.6 + Math.random());
+    }
+    this.sites.push({ id: wreck.id, position: at, left: BURN_SECONDS, onLand });
+    this.remove(wreck);
+  }
+
+  private blowUp(wreck: Wreck): void {
+    this.effects.explosion(wreck.fall.position, 0.9);
+    this.scatter(wreck, 3);
+    this.remove(wreck);
+  }
+
+  private remove(wreck: Wreck): void {
+    this.place.remove(wreck.object);
+    this.wrecks = this.wrecks.filter((other) => other !== wreck);
+  }
+
+  /** Breaks a wreck into its wings and some small parts. */
+  private scatter(wreck: Wreck, small: number): void {
+    for (const side of [1, -1] as const) {
+      if (wreck.fall.kind !== 'wing' || wreck.fall.side !== side) this.loseWing(wreck, side);
+    }
+    const parts = wreck.object.children.filter((part) => SMALL_PARTS.test(part.name) || part.name.startsWith('Prop'));
+    for (const part of parts.slice(-small)) this.shed(wreck, part, 0);
+    const { velocity } = wreck.fall;
+    for (const piece of this.pieces.slice(-small - 2)) {
+      // The ground throws them up and onwards.
+      piece.velocity.set(velocity.x * 0.3 + spread(17), 10 + Math.random() * 15, velocity.z * 0.3 + spread(17));
+    }
+  }
+
+  private loseWing({ object, body, whole, fall }: Wreck, side: 1 | -1): void {
+    const { wing: panel, rest, cut, middle } = breakWing(whole, side);
+    const wing = new Object3D();
+    wing.add(new Mesh(panel, body.material), ...object.children.filter((part) => SMALL_PARTS.test(part.name) && part.position.x * side > cut));
+    // It tumbles around its own middle.
+    for (const part of wing.children) part.position.sub(middle);
+    body.geometry = rest;
+    wing.position.copy(object.localToWorld(spot.copy(middle)));
+    wing.quaternion.copy(object.quaternion);
+    this.throwOff(wing, fall, side * 9, { sail: 21, smoke: 24, radius: 0.5, spin: 3.4 });
+  }
+
+  /** A small part comes off. */
+  private shed({ object, fall }: Wreck, part: Object3D, push: number): void {
+    const way = Math.sign(part.position.x) || spread(1);
+    object.localToWorld(spot.copy(part.position));
+    turn.copy(object.quaternion).multiply(part.quaternion);
+    object.remove(part);
+    part.position.copy(spot);
+    part.quaternion.copy(turn);
+    this.throwOff(part, fall, way * push, { sail: 27, smoke: Math.random() < 0.4 ? 14 : 0, radius: 0.3, spin: 9 });
+  }
+
+  private throwOff(object: Object3D, { velocity, attitude }: Fall, push: number, how: Pick<Piece, 'sail' | 'smoke' | 'radius' | 'spin'>): void {
+    const away = rotateByAttitude(attitude, vec3(push, 3 + Math.random() * 5, 0));
+    this.place.add(object);
+    this.pieces.push({
+      ...how,
+      object,
+      velocity: new Vector3(velocity.x * 0.85 + away.x, velocity.y * 0.85 + away.y, velocity.z * 0.85 + away.z),
+      axis: new Vector3(spread(1), spread(0.5), 1).normalize(),
+      spin: how.spin * (0.7 + Math.random() * 0.6) * (push < 0 ? 1 : -1),
+      left: 11,
+      landed: false,
+    });
+    if (this.pieces.length > MOST_PIECES) this.place.remove(this.pieces.shift()!.object);
+  }
+
+  private stepPieces(dt: number): void {
+    this.pieces = this.pieces.filter((piece) => {
+      const { object, velocity } = piece;
+      piece.left -= dt;
+      if (piece.left <= 0) {
+        this.place.remove(object);
+        return false;
+      }
+      velocity.multiplyScalar(Math.exp((-GRAVITY * velocity.length() * dt) / piece.sail ** 2));
+      velocity.y -= GRAVITY * dt;
+      object.position.addScaledVector(velocity, dt);
+      object.quaternion.multiply(turn.setFromAxisAngle(piece.axis, piece.spin * dt));
+      const { x, y, z } = object.position;
+      if (piece.smoke > 0 && Math.random() < piece.smoke * dt) this.effects.smoke(object.position, piece.landed || Math.random() < 0.5);
+
+      const ground = this.terrain.heightAt(x, z);
+      if (y - piece.radius > Math.max(0, ground)) return true;
+      if (ground < 0) {
+        this.effects.splash({ x, y: 0, z }, 0.7);
+        this.place.remove(object);
+        return false;
+      }
+      object.position.y = ground + piece.radius;
+      if (!piece.landed) {
+        piece.landed = true;
+        piece.left = Math.min(piece.left, BURN_SECONDS * (0.7 + Math.random() * 0.3));
+      }
+      // Each bounce takes most of the speed. Then it slides until it lies still.
+      const bounces = velocity.y < -3;
+      if (velocity.y < -6) this.effects.dust(object.position, 0.6);
+      const keep = bounces ? 0.55 : Math.exp(-5 * dt);
+      velocity.set(velocity.x * keep, bounces ? velocity.y * -0.38 : 0, velocity.z * keep);
+      piece.spin *= keep;
+      // It burns away at the end.
+      object.scale.setScalar(Math.min(1, piece.left / 0.7));
+      return true;
+    });
+  }
+}
+
+const spread = (reach: number): number => (Math.random() * 2 - 1) * reach;

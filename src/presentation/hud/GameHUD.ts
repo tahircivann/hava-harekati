@@ -9,6 +9,7 @@ import type { PilotRecord } from '../../domain/mission/PilotRoster';
 import { liveryOf, TEAM_COLOURS, TEAM_NAMES } from '../liveries';
 import { MarkerLayer, type Steering, type ViewProjection } from './MarkerLayer';
 import { Radar } from './Radar';
+import { GStrain } from './strain';
 
 const MESSAGE_SECONDS = 4;
 const SVG = 'http://www.w3.org/2000/svg';
@@ -107,12 +108,15 @@ export class GameHUD {
   private readonly scores = h('ol', { className: 'scores' });
   private readonly hurt = h('div', { className: 'hurt' });
   private hurtLevel = 0;
+  private readonly dim = h('div', { className: 'strain', hidden: true });
+  private readonly strain = new GStrain();
   private scoreText = '';
 
   constructor() {
     this.root = h(
       'div',
       { className: 'hud', hidden: true },
+      this.dim,
       this.hurt,
       this.markers.canvas,
       h('div', { className: 'corner' }, this.radar.canvas),
@@ -149,6 +153,7 @@ export class GameHUD {
     this.messages.replaceChildren();
     this.feed.replaceChildren();
     this.hurtLevel = 0;
+    this.strain.reset();
   }
 
   notice(events: readonly GameEvent[], frame: Frame, ownId: string): void {
@@ -202,6 +207,10 @@ export class GameHUD {
   update(frame: Frame, view: ViewProjection, steering: Steering, dt: number): void {
     this.hurtLevel = Math.max(0, this.hurtLevel - dt * 1.6);
     this.hurt.style.opacity = this.hurtLevel.toFixed(2);
+    this.strain.step(frame.own?.aircraft.alive ? frame.own.aircraft.load : 0, dt);
+    // Hidden, it costs nothing.
+    this.dim.hidden = this.strain.dimming < 0.01;
+    this.dim.style.opacity = this.strain.dimming.toFixed(2);
     this.markers.draw(frame, view, steering, dt);
     if (this.base) this.radar.draw(frame, this.base);
     this.updateMission(frame.mission);

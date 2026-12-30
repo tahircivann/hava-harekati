@@ -12,7 +12,6 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   ACESFilmicToneMapping,
-  CircleGeometry,
   PCFShadowMap,
   Quaternion,
   Scene,
@@ -29,21 +28,24 @@ import type { MissionDefinition } from '../../domain/mission/MissionDefinition';
 import type { PilotRecord } from '../../domain/mission/PilotRoster';
 import type { GameEvent } from '../../domain/shared/events';
 import { GUARD } from '../../domain/shared/Faction';
-import { add, addScaled, clamp, rotateByAttitude, scale, vec3, type Attitude, type Vec3 } from '../../domain/shared/math';
+import { add, addScaled, clamp, rotateByAttitude, vec3, type Attitude, type Vec3 } from '../../domain/shared/math';
 import type { Terrain } from '../../domain/world/Terrain';
 import { SERVICE_HEIGHT, SERVICE_RADIUS } from '../../domain/world/WorldManager';
 import { liveryOf } from '../liveries';
 import type { Quality } from '../settings';
 import { ATMOSPHERES } from './atmosphere';
+import { BodyMotion, roughAir, seedOf } from './BodyMotion';
 import { SurfaceRig } from './ControlSurfaces';
 import { Effects } from './Effects';
 import { createDetailTexture } from './detail';
 import { Landscape } from './Landscape';
 import { installHaze } from './haze';
 import { modelDetail, modelGlow, type ModelLibrary } from './ModelLibrary';
+import { Propeller } from './Propeller';
 import { QualityGovernor } from './quality';
 import { Sea } from './Sea';
 import { FOG_FAR, FOG_NEAR, Sky } from './Sky';
+import { Wrecks } from './Wrecks';
 
 const MAX_TRACERS = 500;
 const TRACER_LENGTH = 11;
@@ -58,7 +60,8 @@ const WING_TIP: Readonly<Record<AircraftFrame['model'], number>> = { kestrel: 5.
 
 interface AircraftView {
   readonly object: Object3D;
-  readonly propellers: readonly Object3D[];
+  readonly propellers: readonly Propeller[];
+  readonly motion: BodyMotion;
   readonly rig: SurfaceRig;
   /** Under the wings, one or more in a part. They disappear from the last part to the first. */
   readonly rockets: readonly Object3D[];
@@ -71,15 +74,6 @@ interface StructureView {
   readonly dish: Object3D | undefined;
   destroyedFor: number;
   smokeIn: number;
-}
-
-/** A shot-down aircraft on its way to the ground. Visual only. */
-interface Wreck {
-  readonly object: Object3D;
-  position: Vec3;
-  velocity: Vec3;
-  attitude: Attitude;
-  readonly spin: number;
 }
 
 interface Scenery {
@@ -107,7 +101,7 @@ export class GameRenderer {
   private readonly landingZone: Mesh<CylinderGeometry, ShaderMaterial>;
   private readonly aircraft = new Map<string, AircraftView>();
   private readonly structures = new Map<string, StructureView>();
-  private wrecks: Wreck[] = [];
+  private readonly wrecks: Wrecks;
   private lastFrame: Frame | null = null;
   private time = 0;
 
@@ -131,6 +125,7 @@ export class GameRenderer {
     this.sky = new Sky(this.scene, this.webgl, weakDevice, this.detail);
     this.terrain = terrain;
     this.scenery = this.sceneryOf(terrain);
+    this.wrecks = new Wrecks(this.battle, this.effects, terrain);
     this.tracers = new InstancedMesh(
       new BoxGeometry(1, 1, 1),
       new MeshBasicMaterial({ blending: AdditiveBlending, transparent: true, depthWrite: false, fog: false }),
@@ -185,7 +180,8 @@ export class GameRenderer {
     this.battle.clear();
     this.aircraft.clear();
     this.structures.clear();
-    this.wrecks = [];
+    this.wrecks.clear();
+    this.wrecks.terrain = terrain;
     this.lastFrame = null;
     this.applyQuality();
   }
@@ -202,16 +198,22 @@ export class GameRenderer {
     return scenery;
   }
 
-  render(frame: Frame, events: readonly GameEvent[], camera: PerspectiveCamera, hideOwn: boolean, dt: number): void {
+  /** Where the last aircraft of this pilot is falling or has come down, for the camera. */
+  wreckOf(id: string): Vec3 | null {
+    return this.wrecks.whereIs(id);
+  }
+
+  /** `still`: the battle is paused, so nothing in the air may move. */
+  render(frame: Frame, events: readonly GameEvent[], camera: PerspectiveCamera, hideOwn: boolean, dt: number, still = false): void {
     this.time += dt;
     if (this.quality.observe(dt)) this.applyQuality();
     for (const event of events) this.show(event);
-    this.drawAircraft(frame, dt);
+    this.drawAircraft(frame, dt, still);
     const own = frame.own && this.aircraft.get(frame.own.aircraft.id);
     if (own) own.object.visible = !hideOwn;
     this.drawStructures(frame, dt);
     this.drawProjectiles(frame, dt, camera);
-    this.stepWrecks(dt);
+    this.wrecks.step(still ? 0 : dt);
     this.landingZone.visible = frame.mission.kind === 'returnToBase' && frame.mission.phase === 'active';
     this.landingZone.material.uniforms.uTime!.value = this.time;
     this.effects.update(dt);
@@ -241,6 +243,7 @@ export class GameRenderer {
       case 'gunFired': {
         const shooter = this.lastFrame?.aircraft.find((a) => a.id === event.by);
         effects.muzzleFlash(event.origin, shooter?.velocity ?? vec3(0, 0, 0));
+        this.aircraft.get(event.by)?.motion.kick();
         break;
       }
       case 'bulletImpact':
@@ -257,6 +260,9 @@ export class GameRenderer {
         effects.explosion(event.position, event.surface === 'air' ? 0.3 : 0.55);
         if (event.surface === 'water') effects.splash(event.position, 1.6);
         break;
+      case 'aircraftHit':
+        this.aircraft.get(event.id)?.motion.jolt();
+        break;
       case 'aircraftDestroyed':
         effects.explosion(event.position, 0.75);
         this.addWreck(event.id, event.position);
@@ -270,7 +276,7 @@ export class GameRenderer {
     }
   }
 
-  private drawAircraft(frame: Frame, dt: number): void {
+  private drawAircraft(frame: Frame, dt: number, still: boolean): void {
     const present = new Set<string>();
     for (const aircraft of frame.aircraft) {
       if (!aircraft.alive) continue;
@@ -282,6 +288,9 @@ export class GameRenderer {
         this.battle.add(view.object);
       }
       pose(view.object, aircraft.position, aircraft.attitude);
+      const own = aircraft.id === frame.own?.aircraft.id;
+      view.motion.step(aircraft, roughAir(this.terrain, aircraft.position, aircraft.speed), own, still ? 0 : dt);
+      view.motion.apply(view.object);
       // The wings need an angle to the air to pull, the more so the slower it goes.
       // Flaps give lift without it, and the rudder pushes the nose off the flight path.
       const { surfaces } = aircraft;
@@ -289,8 +298,8 @@ export class GameRenderer {
       view.object.rotateY(-surfaces.rudder * 0.09);
       view.rig.move(surfaces);
       view.rockets.forEach((rocket, i) => (rocket.visible = i < Math.ceil((aircraft.rockets / AIRCRAFT_SPECS[aircraft.model].maxRockets) * view.rockets.length)));
-      for (const propeller of view.propellers) propeller.rotation.z += dt * (26 + aircraft.speed * 0.16);
-      this.trail(aircraft, view, aircraft.id === frame.own?.aircraft.id, dt);
+      for (const propeller of view.propellers) propeller.run(aircraft.speed, dt);
+      this.trail(aircraft, view, own, dt);
     }
     for (const [id, view] of this.aircraft) {
       if (present.has(id)) continue;
@@ -301,11 +310,10 @@ export class GameRenderer {
 
   private createAircraft(aircraft: AircraftFrame, pilots: readonly PilotRecord[]): AircraftView {
     const object = this.models.create(aircraft.model, liveryOf(aircraft.id, pilots));
-    const propellers = object.children.filter((child) => child.name.startsWith('Prop'));
-    for (const propeller of propellers) propeller.add(createBlur(propeller));
+    const propellers = object.children.filter((child) => child.name.startsWith('Prop')).map((blades) => new Propeller(blades));
     const rockets = object.children.filter((child) => child.name.startsWith('Rocket')).sort((a, b) => a.name.localeCompare(b.name));
     const smoke = new Color('#c9cccb').lerp(new Color(liveryOf(aircraft.id, pilots)), 0.72);
-    return { object, rig: new SurfaceRig(object), propellers, rockets, smoke };
+    return { object, rig: new SurfaceRig(object), propellers, motion: new BodyMotion(aircraft.model, seedOf(aircraft.id)), rockets, smoke };
   }
 
   private trail(aircraft: AircraftFrame, view: AircraftView, own: boolean, dt: number): void {
@@ -417,66 +425,9 @@ export class GameRenderer {
 
   private addWreck(id: string, position: Vec3): void {
     const last = this.lastFrame?.aircraft.find((a) => a.id === id);
-    if (!last || position.y - this.terrain.surfaceAt(position.x, position.z) < 6) return;
-    const { object } = this.createAircraft(last, this.lastFrame?.mission.pilots ?? []);
-    this.battle.add(object);
-    this.wrecks.push({
-      object,
-      position,
-      velocity: scale(last.velocity, 0.8),
-      attitude: last.attitude,
-      spin: (Math.random() < 0.5 ? -1 : 1) * (2 + Math.random() * 3),
-    });
-  }
-
-  private stepWrecks(dt: number): void {
-    this.wrecks = this.wrecks.filter((wreck) => {
-      wreck.velocity = { ...wreck.velocity, y: wreck.velocity.y - 17 * dt };
-      wreck.position = add(wreck.position, scale(wreck.velocity, dt));
-      const { yaw, pitch, bank } = wreck.attitude;
-      wreck.attitude = { yaw, pitch: Math.max(-1.3, pitch - 0.5 * dt), bank: bank + wreck.spin * dt };
-      pose(wreck.object, wreck.position, wreck.attitude);
-      if (Math.random() < 50 * dt) this.effects.smoke(wreck.position, true);
-
-      const ground = this.terrain.heightAt(wreck.position.x, wreck.position.z);
-      if (wreck.position.y > Math.max(0, ground)) return true;
-      if (ground < 0) this.effects.splash({ ...wreck.position, y: 0 }, 2.6);
-      else this.effects.explosion(wreck.position, 1);
-      this.battle.remove(wreck.object);
-      return false;
-    });
+    if (last) this.wrecks.add(last, this.models.create(last.model, liveryOf(id, this.lastFrame?.mission.pilots ?? [])), position);
   }
 }
-
-/** What the eye makes of blades that turn too fast to follow. */
-const blurMaterial = new ShaderMaterial({
-  transparent: true,
-  depthWrite: false,
-  side: DoubleSide,
-  vertexShader: /* glsl */ `
-    varying vec2 vPlace;
-    void main() {
-      vPlace = uv * 2.0 - 1.0;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }`,
-  fragmentShader: /* glsl */ `
-    varying vec2 vPlace;
-    void main() {
-      float r = length(vPlace);
-      float streak = 0.6 + 0.4 * sin(atan(vPlace.y, vPlace.x) * 3.0 + r * 1.5);
-      float tip = smoothstep(0.86, 0.93, r) * smoothstep(1.0, 0.96, r);
-      float alpha = smoothstep(0.2, 0.35, r) * smoothstep(1.0, 0.94, r) * 0.2 * streak + tip * 0.12;
-      gl_FragColor = vec4(mix(vec3(0.05), vec3(0.6, 0.45, 0.12), tip), alpha);
-    }`,
-});
-
-const createBlur = (propeller: Object3D): Mesh => {
-  const { geometry } = propeller as Mesh;
-  if (!geometry.boundingSphere) geometry.computeBoundingSphere();
-  const disc = new Mesh(new CircleGeometry(geometry.boundingSphere!.radius, 40), blurMaterial);
-  disc.position.z = -0.12;
-  return disc;
-};
 
 const pose = (object: Object3D, position: Vec3, { yaw, pitch, bank }: Attitude): void => {
   object.position.set(position.x, position.y, position.z);
