@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AIRCRAFT_SPECS } from '../src/domain/aircraft/AircraftSpec';
+import { AIRCRAFT_SPECS, PLAYER_MODELS, type PlayerModel } from '../src/domain/aircraft/AircraftSpec';
 import { NEUTRAL_INPUT, sanitizeInput, type ControlInput } from '../src/domain/flight/ControlInput';
 import { FlightController, liftLimit, type FlightState } from '../src/domain/flight/FlightController';
 import { attitudeOf, dot, forwardOf, headingOf, lerpAttitude, rotateByAttitude, vec3, wrapAngle, type Attitude } from '../src/domain/shared/math';
@@ -273,5 +273,31 @@ describe('sanitizeInput', () => {
     expect(sanitizeInput({ aim: { yaw: 0.5, pitch: 9 } }).aim).toEqual({ yaw: 0.5, pitch: Math.PI / 2 });
     expect(sanitizeInput({ aim: { yaw: 0.5 } }).aim).toBeNull();
     expect(sanitizeInput({ aim: { yaw: Number.POSITIVE_INFINITY, pitch: 0 } }).aim).toBeNull();
+  });
+});
+
+describe('the choice of aircraft', () => {
+  /** Radians turned in five seconds of hard turning at full throttle. */
+  const turned = (model: PlayerModel): number => {
+    const own = new FlightController(AIRCRAFT_SPECS[model].flight);
+    let state = start;
+    let sum = 0;
+    for (let i = 0; i < 300; i++) {
+      const next = own.step(state, { ...NEUTRAL_INPUT, steerX: 1, steerY: 1, throttle: 1 }, 1 / 60);
+      sum += Math.abs(wrapAngle(next.attitude.yaw - state.attitude.yaw));
+      state = next;
+    }
+    return sum;
+  };
+
+  it('has a price: the Spitfire turns best, but others are faster, tougher and carry more', () => {
+    const { flight, maxHealth, maxAmmo, maxRockets } = AIRCRAFT_SPECS.spitfire;
+    for (const model of PLAYER_MODELS.filter((m) => m !== 'spitfire')) {
+      expect(turned('spitfire')).toBeGreaterThan(turned(model));
+      expect(maxAmmo).toBeLessThan(AIRCRAFT_SPECS[model].maxAmmo);
+      expect(maxRockets).toBeLessThan(AIRCRAFT_SPECS[model].maxRockets);
+    }
+    expect(flight.boostSpeed).toBeLessThan(AIRCRAFT_SPECS.swift.flight.boostSpeed);
+    expect(maxHealth).toBeLessThan(AIRCRAFT_SPECS.kestrel.maxHealth);
   });
 });

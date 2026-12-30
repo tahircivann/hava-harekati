@@ -2,10 +2,10 @@ import type { FlightProfile } from '../flight/FlightController';
 import { vec3, type Vec3 } from '../shared/math';
 
 /** Aircraft that players can choose. */
-export type PlayerModel = 'kestrel' | 'swift' | 'heron' | 'f16';
+export type PlayerModel = 'kestrel' | 'swift' | 'heron' | 'f16' | 'spitfire';
 export type AircraftModel = PlayerModel | 'shrike' | 'pelican';
 
-export const PLAYER_MODELS: readonly PlayerModel[] = ['kestrel', 'swift', 'heron', 'f16'];
+export const PLAYER_MODELS: readonly PlayerModel[] = ['kestrel', 'swift', 'heron', 'f16', 'spitfire'];
 
 /** Choices come from other machines and from storage. Anything unknown becomes the all-rounder. */
 export const toPlayerModel = (raw: unknown): PlayerModel => PLAYER_MODELS.find((model) => model === raw) ?? 'kestrel';
@@ -160,6 +160,35 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
       response: 4.8,
     },
     hull: vec3(4.9, 1.6, 6.4),
+  },
+  spitfire: {
+    model: 'spitfire',
+    name: 'Spitfire',
+    maxHealth: 86,
+    maxAmmo: 300,
+    maxBombs: 0,
+    maxRockets: 2,
+    rocket: PLAIN_ROCKET,
+    maxSmoke: 3,
+    // Cannon: few rounds, but every one of them hurts.
+    gun: {
+      damage: 12,
+      roundsPerSecond: 10,
+      muzzleSpeed: 470,
+      spread: 0.0035,
+      muzzles: [vec3(-2.55, -0.4, -2.5), vec3(2.55, -0.4, -2.5)],
+    },
+    // Its large thin wings turn tightly at low speed, but drag keeps it from running away.
+    flight: {
+      maxSpeed: 101,
+      boostSpeed: 143,
+      acceleration: 8.4,
+      maxLoad: 8,
+      cornerSpeed: 70,
+      rollRate: 3.1,
+      response: 5.8,
+    },
+    hull: vec3(5.6, 1.5, 4.8),
   },
   shrike: {
     model: 'shrike',

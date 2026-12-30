@@ -155,10 +155,10 @@ describe('rooms', () => {
     internet.pass(1);
     expect(room.pilots.map((p) => p.model)).toEqual(['kestrel', 'swift']);
     room.chooseAircraft('swift');
-    guest.room.chooseAircraft('heron');
+    guest.room.chooseAircraft('spitfire');
     internet.pass(1);
     const session = room.start(CAMPAIGN[0]!);
-    expect(session.frame().aircraft.map((a) => a.model)).toEqual(expect.arrayContaining(['swift', 'heron']));
+    expect(session.frame().aircraft.map((a) => a.model)).toEqual(expect.arrayContaining(['swift', 'spitfire']));
     // Unknown aircraft and enemy aircraft are not for players.
     expect(decodeGuestMessage('{"type":"choose","model":"pelican"}')).toEqual({ type: 'choose', model: 'kestrel' });
   });

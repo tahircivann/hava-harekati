@@ -84,6 +84,7 @@ const CHARACTER: Readonly<Record<PlayerModel, string>> = {
   swift: 'Fast and nimble, but fragile',
   heron: 'Tough, with sixteen rockets, but it turns slowly',
   f16: 'Jet with four homing rockets, but it turns wide',
+  spitfire: 'Turns tightest of all with hard-hitting cannon, but little ammunition',
 };
 
 const SKIES: readonly (readonly [Settings['sky'], string])[] = [
@@ -471,7 +472,7 @@ export class Menu {
             'span',
             { className: 'stats' },
             bar('Speed', (flight.boostSpeed - 90) / 82),
-            bar('Turning', (flight.maxLoad / flight.cornerSpeed - 0.06) / 0.045),
+            bar('Turning', (flight.maxLoad / flight.cornerSpeed - 0.06) / 0.055),
             bar('Armour', maxHealth / 165),
             bar('Rockets', maxRockets / 16),
           ),

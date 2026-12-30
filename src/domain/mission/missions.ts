@@ -387,7 +387,7 @@ const createTeamBattle = (map: MapId, id: string, place: string): MissionDefinit
     { callsign: 'Karayel', model: 'heron', skill: 'regular' },
     { callsign: 'Meltem', model: 'kestrel', skill: 'rookie' },
     { callsign: 'Bora', model: 'swift', skill: 'rookie' },
-    { callsign: 'Samyeli', model: 'kestrel', skill: 'regular' },
+    { callsign: 'Samyeli', model: 'spitfire', skill: 'regular' },
     { callsign: 'Tayfun', model: 'heron', skill: 'rookie' },
   ],
 });

@@ -1101,6 +1101,455 @@ def moving_tail(name, wing, side, pivot, colour):
     p.finish()
 
 
+# ---- Spitfire ----
+# Its shape lives from curves, so it is built from tables of stations instead of straight panels.
+PALETTE.update({"Earth": "#8b7a52", "Duck": "#a9bcb4"})
+UNDERSIDE["Earth"] = "Duck"
+
+
+def eased(table, at):
+    """Smooth curve through a table of rows (position, value, ...), without overshooting between them."""
+    rows = sorted(table)
+    if at <= rows[0][0]:
+        return rows[0][1:]
+    if at >= rows[-1][0]:
+        return rows[-1][1:]
+    i = next(i for i in range(len(rows) - 1) if rows[i + 1][0] >= at)
+
+    def slope(k, column):
+        if k in (0, len(rows) - 1):
+            k = min(max(k, 1), len(rows) - 1)
+            return (rows[k][column] - rows[k - 1][column]) / (rows[k][0] - rows[k - 1][0])
+        before = (rows[k][column] - rows[k - 1][column]) / (rows[k][0] - rows[k - 1][0])
+        after = (rows[k + 1][column] - rows[k][column]) / (rows[k + 1][0] - rows[k][0])
+        return 0 if before * after <= 0 else 2 * before * after / (before + after)
+
+    a, b = rows[i], rows[i + 1]
+    step = b[0] - a[0]
+    t = (at - a[0]) / step
+    return tuple(
+        a[c] * (1 + 2 * t) * (1 - t) ** 2 + slope(i, c) * step * t * (1 - t) ** 2 + b[c] * t * t * (3 - 2 * t) - slope(i + 1, c) * step * t * t * (1 - t)
+        for c in range(1, len(a))
+    )
+
+
+def foil_height(t):
+    """Half thickness of a real wing section along the chord, 1 at its thickest point."""
+    return max(0.0, 9.9 * (0.2969 * math.sqrt(t) - 0.126 * t - 0.3516 * t**2 + 0.2843 * t**3 - 0.1036 * t**4)) / 0.99
+
+
+def foil_points(station, ts, side):
+    """Points of a section on one side (1 or -1). A station is (leading edge, trailing edge, thickness, normal)."""
+    lead, trail, thick, normal = (Vector(station[0]), Vector(station[1]), station[2], Vector(station[3]).normalized())
+    return [lead.lerp(trail, t) + normal * (thick / 2 * foil_height(t) * side) for t in ts]
+
+
+FOIL_FRONT = (0.0, 0.008, 0.03, 0.075, 0.15, 0.27, 0.42, 0.58)
+
+
+def curved_skin(p, stations, colour, cuts=None, edge=None):
+    """Wing or fin through many stations. `cuts` says for each where its hinge is, 1 for a whole section."""
+    rings = []
+    for i, station in enumerate(stations):
+        cut = cuts[i] if cuts else 1
+        ts = [*(t * min(1, cut / 0.66) for t in FOIL_FRONT), *((cut,) if cut < 1 else (0.72, 0.86, 1.0))]
+        rings.append([p.bm.verts.new(v) for v in (*foil_points(station, ts, 1), *reversed(foil_points(station, ts[1:], -1)))])
+    for i, (a, b) in enumerate(zip(rings, rings[1:])):
+        count = len(a)
+        middle = count // 2
+        for k in range(count):
+            n = (k + 1) % count
+            # Without a hinge both sides meet in a sharp edge, with one there is a wall behind it.
+            wall = cuts and k == middle
+            nose = edge and (k < 3 or k >= count - 3) and edge[0] <= i < edge[1]
+            p._face((a[k], a[n], b[n], b[k]), "Dark" if wall else "Livery" if nose else colour[i] if isinstance(colour, list) else colour)
+    for ring in (rings[0], rings[-1]):
+        p._face(ring, colour[0] if isinstance(colour, list) else colour)
+
+
+def curved_tail(p, stations, cuts, colour):
+    """The fixed part behind the hinge line, where there is no control surface."""
+    rings = []
+    for station, cut in zip(stations, cuts):
+        ts = (cut, (cut + 1) / 2, 1.0)
+        rings.append([p.bm.verts.new(v) for v in (*foil_points(station, ts, 1), *reversed(foil_points(station, ts, -1)))])
+    for a, b in zip(rings, rings[1:]):
+        for k in range(len(a)):
+            n = (k + 1) % len(a)
+            p._face((a[k], a[n], b[n], b[k]), colour)
+    for ring in (rings[0], rings[-1]):
+        p._face(ring, colour)
+
+
+def curved_surface(name, stations, cuts, colour):
+    """Like control_surface(), with a rounded trailing edge behind a straight hinge."""
+    hinges = [Vector(s[0]).lerp(Vector(s[1]), c) for s, c in zip(stations, cuts)]
+    p = Part(name, (hinges[0] + hinges[-1]) / 2)
+    p.painted = True
+    along = (hinges[-1] - hinges[0]).normalized()
+    if along.x < -0.5 or along.z < -0.5:
+        along = -along
+    middle = len(stations) // 2
+    back = Vector(stations[middle][1]) - hinges[middle]
+    back = (back - along * back.dot(along)).normalized()
+    p.turn = Matrix((along, -back, along.cross(-back))).transposed()
+    rings = []
+    for station, cut in zip(stations, cuts):
+        gap = cut + (1 - cut) * 0.05
+        ts = (gap, (gap + 1) / 2, 1.0)
+        rings.append([p.bm.verts.new(v) for v in (*foil_points(station, ts, 1), *reversed(foil_points(station, ts, -1)))])
+    for a, b in zip(rings, rings[1:]):
+        for k in range(len(a)):
+            n = (k + 1) % len(a)
+            p._face((a[k], a[n], b[n], b[k]), "Dark" if k in (2, 5) else colour)
+    for ring in (rings[0], rings[-1]):
+        p._face(ring, "Dark")
+    p.finish()
+
+
+def mirrored(stations):
+    flip = lambda v: (-v[0], v[1], v[2])
+    return [(flip(lead), flip(trail), thick, flip(normal)) for lead, trail, thick, normal in stations]
+
+
+SPITFIRE_SPAN = 5.55
+# Where the straight part of the wing starts, outside the fillets.
+SPITFIRE_ROOT = 1.0
+
+
+def spitfire_wing(x):
+    """Section of the wing at x: an ellipse in plan, cut in front and behind of one straight line."""
+    s = min(x / SPITFIRE_SPAN, 1)
+    chord = max(2.52 * (1 - s**2.05) ** 0.53, 0.05)
+    line = 1.02 - 0.03 * x
+    rise = max(0, x - 0.75) * math.tan(math.radians(6))
+    # The tips meet the air at a smaller angle than the roots.
+    twist = math.radians(2.0 - 2.4 * s)
+    z = -0.56 + rise
+    front, back = 0.3 * chord, 0.7 * chord
+    thick = chord * (0.132 - 0.05 * s)
+    tilt = math.radians(6) if x > 0.75 else 0
+    return ((x, line + front, z + front * twist), (x, line - back, z - back * twist), thick, (-math.sin(tilt), 0, math.cos(tilt)))
+
+
+def spitfire_fillet(x):
+    """The wing grows into the fuselage: far back along it, and up its side."""
+    k = max(0.0, (SPITFIRE_ROOT - x) / (SPITFIRE_ROOT - 0.3))
+    (_, front, z0), (_, back, z1), thick, _ = spitfire_wing(x)
+    grow = k * k
+    return ((x, front + 0.1 * grow, z0 + 0.02 * grow), (x, back - 1.15 * k**2.2, z1 + 0.34 * k**2.2), thick * (1 + 0.25 * grow), (0, 0, 1))
+
+
+# (distance behind the tip of the spinner, top, bottom, half width, height of the widest point, squareness above and below)
+SPITFIRE_BODY = (
+    (0.80, 0.365, -0.375, 0.37, 0.0, 2.0, 2.0),
+    (1.05, 0.42, -0.45, 0.395, 0.0, 2.15, 2.1),
+    (1.60, 0.49, -0.57, 0.425, 0.0, 2.35, 2.2),
+    (2.30, 0.55, -0.68, 0.45, 0.0, 2.35, 2.2),
+    (3.00, 0.60, -0.76, 0.465, 0.0, 2.25, 2.2),
+    (3.55, 0.64, -0.80, 0.47, 0.0, 2.15, 2.2),
+    (3.80, 0.56, -0.81, 0.47, 0.02, 2.5, 2.2),
+    (3.95, 0.51, -0.81, 0.47, 0.02, 2.9, 2.2),
+    (4.70, 0.51, -0.79, 0.455, 0.03, 2.9, 2.2),
+    (4.86, 0.80, -0.78, 0.45, 0.04, 1.9, 2.2),
+    (5.10, 0.84, -0.76, 0.44, 0.05, 1.75, 2.2),
+    (5.45, 0.865, -0.71, 0.42, 0.07, 1.7, 2.15),
+    (6.00, 0.79, -0.61, 0.375, 0.09, 1.75, 2.1),
+    (6.70, 0.67, -0.47, 0.30, 0.12, 1.85, 2.05),
+    (7.40, 0.555, -0.335, 0.225, 0.14, 1.9, 2.0),
+    (8.00, 0.47, -0.235, 0.16, 0.15, 2.0, 2.0),
+    (8.60, 0.39, -0.155, 0.095, 0.14, 2.0, 2.0),
+    (8.93, 0.34, -0.115, 0.055, 0.13, 2.0, 2.0),
+)
+SPITFIRE_NOSE = 4.3
+
+
+def spitfire_side(d, z):
+    """Half width of the fuselage at height z."""
+    top, bottom, width, middle, above, below = eased(SPITFIRE_BODY, d)
+    reach, power = (top - middle, above) if z > middle else (middle - bottom, below)
+    return width * max(0.0, 1 - (abs(z - middle) / reach) ** power) ** (1 / power)
+
+
+def spitfire_fuselage(p, sides=28):
+    cuts = [0.8, 0.92, 1.05, 1.3, 1.6, 1.95, 2.3, 2.65, 3.0, 3.3, 3.55, 3.68, 3.8, 3.95, 4.3, 4.7, 4.78, 4.86, 5.0, 5.2, 5.45, 5.75, 6.1, 6.5, 6.85, 7.3, 7.65, 8.0, 8.35, 8.65, 8.93]
+    rings = []
+    for d in cuts:
+        top, bottom, width, middle, above, below = eased(SPITFIRE_BODY, d)
+        ring = []
+        for i in range(sides):
+            a = 2 * math.pi * (i + 0.5) / sides
+            power, reach = (above, top - middle) if math.sin(a) > 0 else (below, middle - bottom)
+            c, s = math.cos(a), math.sin(a)
+            k = (abs(c) ** power + abs(s) ** power) ** (-1 / power)
+            ring.append(p.bm.verts.new((c * k * width, SPITFIRE_NOSE - d, middle + s * k * reach)))
+        rings.append(ring)
+    for d, a, b in zip(cuts, rings, rings[1:]):
+        for i in range(sides):
+            j = (i + 1) % sides
+            # The pale underside ends in one clean line from nose to tail.
+            low = sides * 0.6 < i + 0.5 < sides * 0.9
+            p._face((a[i], a[j], b[j], b[i]), "Livery" if 6.85 <= d < 7.3 else "Duck" if low else "Earth")
+    p._face(rings[0], "Dark")
+    p._face(rings[-1], "Dark")
+
+
+def paint_undersides(p, start):
+    """What Part.finish() does for painted aircraft, but only for faces from number `start` on."""
+    bmesh.ops.recalc_face_normals(p.bm, faces=p.bm.faces)
+    p.bm.faces.ensure_lookup_table()
+    for face in p.bm.faces[start:]:
+        under = UNDERSIDE.get(p.materials[face.material_index])
+        if under and face.normal.z < -0.3:
+            face.material_index = p._slot(under)
+
+
+def draped(p, at, rings, sides=20):
+    """Round marking laid on a curved skin: rings (radius, colour) from the outside to the middle.
+
+    `at` turns two coordinates around its middle into a point. The back is closed, so that it knows which side is out.
+    """
+    circle = lambda r: [p.bm.verts.new(at(math.cos(2 * math.pi * i / sides) * r, math.sin(2 * math.pi * i / sides) * r)) for i in range(sides)]
+    a = circle(rings[0][0])
+    p._face(a, rings[0][1])
+    for (_, colour), (r, _) in zip(rings, [*rings[1:], (rings[-1][0] * 0.4, "")]):
+        b = circle(r)
+        for i in range(sides):
+            j = (i + 1) % sides
+            p._face((a[i], a[j], b[j], b[i]), colour)
+        a = b
+    p._face(a, rings[-1][1])
+
+
+def draped_insignia(p, at, r):
+    """The marking of insignia(), painted on a curved skin."""
+    draped(p, at, [(r, "Navy"), (0.78 * r, "Livery"), (0.57 * r, "Livery"), (0.36 * r, "Ivory")])
+
+
+def pointed_propeller(name, y, radius, hub, length, blades=4):
+    """Broad blades with yellow tips around a long pointed spinner."""
+    prop = Part(name, (0, y, 0))
+    prop.tube([(y - 0.2 + length * t, max(hub * (1 - t**1.75), 0.004)) for t in (0, 0.12, 0.25, 0.4, 0.55, 0.7, 0.83, 0.93, 1)], "Livery", sides=24)
+    prop.cylinder((0, y - 0.21, 0), (0, y - 0.2, 0), hub, hub, "Dark", 24)
+    shape = ((0.12, 0.14, 1.15, 0.14), (0.24, 0.19, 1.0, 0.1), (0.42, 0.29, 0.75, 0.07), (0.6, 0.32, 0.6, 0.055), (0.76, 0.29, 0.5, 0.042), (0.88, 0.235, 0.44, 0.033), (0.96, 0.15, 0.41, 0.026), (1.0, 0.05, 0.4, 0.015))
+    for i in range(blades):
+        around = Matrix.Rotation(2 * math.pi * i / blades, 3, "Y")
+        rings = []
+        for r, width, twist, thick in shape:
+            turn = around @ Matrix.Rotation(twist, 3, "Z")
+            up = around @ Vector((0, 0, r * radius))
+            section = ((-0.5, 0), (-0.2, 0.5), (0.2, 0.42), (0.5, 0), (0.2, -0.42), (-0.2, -0.5))
+            rings.append([prop.bm.verts.new(Vector((0, y, 0)) + up + turn @ Vector((a * width, b * thick, 0))) for a, b in section])
+        for k, (a, b) in enumerate(zip(rings, rings[1:])):
+            for n in range(6):
+                m = (n + 1) % 6
+                prop._face((a[n], a[m], b[m], b[n]), "Amber" if k >= 5 else "Dark")
+        prop._face(rings[-1], "Amber")
+    prop.finish()
+
+
+def spitfire_canopy(p):
+    """Flat windscreen, a bulged sliding hood and a fixed window that ends in the spine. Frames go on the body `p`."""
+    glass = Part("Canopy")
+    y = lambda d: SPITFIRE_NOSE - d
+    # Hoops (distance, top, half width, height of the sill)
+    hoops = [(4.04, 0.95, 0.27, 0.45), (4.18, 1.02, 0.31, 0.45), (4.4, 1.055, 0.335, 0.45), (4.65, 1.045, 0.33, 0.45), (4.86, 1.005, 0.30, 0.45), (5.1, 0.95, 0.255, 0.5), (5.4, 0.885, 0.17, 0.6)]
+    count = 14
+
+    def hoop(d, top, width, sill, out=0.0):
+        points = []
+        for i in range(count + 1):
+            a = math.pi * i / count
+            c, s = math.cos(a), math.sin(a)
+            k = (abs(c) ** 2.3 + abs(s) ** 2.3) ** (-1 / 2.3)
+            points.append(Vector((c * k * (width + out), y(d), sill + s * k * (top + out - sill))))
+        return points
+
+    rings = [[glass.bm.verts.new(v) for v in hoop(*h)] for h in hoops]
+    for a, b in zip(rings, rings[1:]):
+        for i in range(count):
+            glass._face((a[i], a[i + 1], b[i + 1], b[i]), "Glass")
+    # Windscreen: one flat pane in the middle and a curved one on each side.
+    first = hoop(*hoops[0])
+    left, right = 5, count - 5
+    foot = {left: Vector((0.13, y(3.58), 0.625)), right: Vector((-0.13, y(3.58), 0.625))}
+    side = {left: Vector((0.33, y(3.78), 0.45)), right: Vector((-0.33, y(3.78), 0.45))}
+    pane = [glass.bm.verts.new(v) for v in (foot[left], foot[right], *(first[i] for i in range(right, left - 1, -1)))]
+    glass._face(pane, "Glass")
+    for corner, points in ((left, first[: left + 1]), (right, first[right:][::-1])):
+        glass._face([glass.bm.verts.new(v) for v in (foot[corner], side[corner], *points)], "Glass")
+    glass.finish()
+
+    def frame(points, r=0.017, colour="Earth"):
+        for a, b in zip(points, points[1:]):
+            p.cylinder(a, b, r, r, colour, 4)
+
+    frame(hoop(*hoops[0], out=0.004), 0.024)
+    frame(hoop(4.22, 1.03, 0.315, 0.45, out=0.004), 0.013)
+    frame(hoop(*hoops[4], out=0.004), 0.022)
+    for corner in (left, right):
+        frame((side[corner], foot[corner], first[corner]), 0.02)
+    frame((foot[left], foot[right]), 0.02)
+    for sx in (-1, 1):
+        frame([Vector((sx * (w + 0.004), y(d), 0.52)) for d, w in ((3.8, 0.33), (4.04, 0.285), (4.4, 0.34), (4.86, 0.305))], 0.018)
+    # Mirror above the windscreen
+    p.cylinder((0, y(4.04), 0.93), (0, y(4.02), 1.02), 0.012, 0.012, "Dark", 4)
+    p.box((0, y(4.02), 1.03), (0.15, 0.05, 0.06), "Dark")
+
+
+def spitfire():
+    """Mk IX: thin elliptical wings, a long slim nose and a spine that starts behind the hood."""
+    p = Part("Body")
+    at = lambda d: SPITFIRE_NOSE - d
+    spitfire_fuselage(p)
+    done = len(p.bm.faces)
+    spitfire_canopy(p)
+    p.cockpit(at(4.38), 0.5, 0.3, 1.05)
+
+    # Wings. The hinges are straight lines, although the edge behind them is curved.
+    flap, aileron, outer = (1.02, 2.92), (3.02, 4.86), SPITFIRE_SPAN
+
+    def hinge_cut(x):
+        """Share of the chord in front of the hinge."""
+        lead, trail, _, _ = spitfire_wing(x)
+        a, b = flap if x < (flap[1] + aileron[0]) / 2 else aileron
+        line = lambda e, k: spitfire_wing(e)[0][1] + (spitfire_wing(e)[1][1] - spitfire_wing(e)[0][1]) * k
+        ya, yb = line(a, 0.80), line(b, 0.80 if b == flap[1] else 0.73)
+        y = ya + (yb - ya) * (x - a) / (b - a)
+        return min(0.92, max(0.5, (lead[1] - y) / (lead[1] - trail[1])))
+
+    spread = lambda a, b, n: [a + (b - a) * i / n for i in range(n + 1)]
+    flaps, ailerons = spread(*flap, 5), spread(*aileron, 7)
+    # Closer and closer to each other, because the edge turns around there.
+    tips = [aileron[1] + (outer - aileron[1]) * math.sin(math.pi / 2 * i / 9) for i in range(10)]
+    xs = [*flaps, *ailerons, *tips[1:]]
+    cuts = [hinge_cut(x) if x <= aileron[1] else hinge_cut(aileron[1]) for x in xs]
+    stations = [spitfire_wing(x) for x in xs]
+    first_tip = next(i for i, x in enumerate(xs) if x > 5.0)
+    paint = ["Livery" if i >= first_tip else "Earth" for i in range(len(xs))]
+    band = (next(i for i, x in enumerate(xs) if x > 3.2), first_tip)
+    fillet = [spitfire_fillet(x) for x in (0.3, 0.38, 0.46, 0.55, 0.65, 0.76, 0.88, 1.02)]
+    for flip, side in ((lambda s: s, "Right"), (mirrored, "Left")):
+        curved_skin(p, flip(stations), paint, cuts, band)
+        curved_skin(p, flip(fillet), "Earth")
+        gap = (xs.index(flaps[-1]), xs.index(ailerons[0]) + 1)
+        curved_tail(p, flip(stations[gap[0] : gap[1]]), cuts[gap[0] : gap[1]], "Earth")
+        end = xs.index(ailerons[-1])
+        curved_tail(p, flip(stations[end:first_tip]), cuts[end:first_tip], "Earth")
+        curved_tail(p, flip(stations[first_tip - 1 :]), cuts[first_tip - 1 :], "Livery")
+        for name, part in ((f"Flap{side}", flaps), (f"Aileron{side}", ailerons)):
+            a, b = xs.index(part[0]), xs.index(part[-1]) + 1
+            inset = [part[0] + 0.012, *part[1:-1], part[-1] - 0.012]
+            curved_surface(name, flip([spitfire_wing(x) for x in inset]), cuts[a:b], "Earth")
+
+    def on_wing(x0, y0, side, up):
+        def place(dx, dy):
+            lead, trail, thick, normal = spitfire_wing(x0 + dx)
+            t = (lead[1] - y0 - dy) / (lead[1] - trail[1])
+            v = Vector(lead).lerp(Vector(trail), t) + Vector(normal) * (up * (thick / 2 * foil_height(t) + 0.012))
+            return (v.x * side, v.y, v.z)
+
+        return place
+
+    for side in (-1, 1):
+        for up in (-1, 1):
+            draped_insignia(p, on_wing(3.72, 0.7, side, up), 0.5)
+
+        def on_side(dy, dz, side=side):
+            d, z = 6.25 - dy, 0.12 + dz
+            return (side * (spitfire_side(d, z) + 0.012), at(d), z)
+
+        draped_insignia(p, on_side, 0.36)
+
+    # Tail
+    middle_line = 8.55
+    tail_cut = []
+    tail = []
+    for x in (0.03, 0.2, 0.4, 0.6, 0.8, 1.0, 1.18, 1.33, 1.45, 1.54, 1.6):
+        s = x / 1.62
+        k = (1 - s**2.3) ** 0.5
+        front, back = max(0.86 * k, 0.03), max(0.47 * k, 0.02)
+        tail.append(((x, at(middle_line - front), 0.36), (x, at(middle_line + back), 0.36), 0.11 * k + 0.012, UP))
+        tail_cut.append(front / (front + back))
+    for flip, side in ((lambda s: s, "Right"), (mirrored, "Left")):
+        curved_skin(p, flip(tail), "Earth", tail_cut)
+        curved_tail(p, flip(tail[-3:]), tail_cut[-3:], "Earth")
+        curved_surface(f"Elevator{side}", flip(tail[1:-2]), tail_cut[1:-2], "Earth")
+    # Fin and rudder: height, front and back edge
+    outline = ((-0.12, 8.7, 9.12), (0.1, 8.3, 9.33), (0.3, 7.55, 9.43), (0.45, 7.86, 9.47), (0.65, 8.06, 9.47), (0.85, 8.19, 9.43), (1.05, 8.32, 9.35), (1.22, 8.45, 9.24), (1.35, 8.58, 9.11), (1.44, 8.71, 8.98), (1.47, 8.8, 8.88))
+    fin, fin_cut = [], []
+    for z in (-0.12, 0.0, 0.12, 0.25, 0.36, 0.48, 0.62, 0.78, 0.94, 1.1, 1.22, 1.32, 1.4, 1.45, 1.47):
+        front, back = eased(outline, z)
+        fin.append(((0, at(front), z), (0, at(back), z), 0.02 + 0.09 * (back - front) / 1.9, (1, 0, 0)))
+        fin_cut.append(min(0.96, max(0.04, (8.93 - front) / (back - front))))
+    top = 11
+    curved_skin(p, fin[3:], "Earth", fin_cut[3:])
+    curved_tail(p, fin[top - 1 :], [min(c, 0.9) for c in fin_cut[top - 1 :]], "Livery")
+    curved_surface("Rudder", fin[:top], fin_cut[:top], "Livery")
+
+    # Six exhaust stubs on each side, flattened and bent back
+    for sx in (-1, 1):
+        p.box((sx * 0.416, at(2.05), 0.21), (0.05, 1.3, 0.1), "Dark", Matrix.Rotation(sx * 0.032, 3, "Z"))
+        for k in range(6):
+            d = 1.47 + k * 0.215
+            x = spitfire_side(d, 0.21)
+            p.cylinder((sx * (x - 0.02), at(d), 0.21), (sx * (x + 0.095), at(d + 0.15), 0.195), 0.05, 0.047, "Burnt", 8)
+    # Air intake under the nose
+    p.loft([(at(1.72), -0.68, 0.11, 0.07), (at(1.9), -0.69, 0.135, 0.095), (at(2.5), -0.71, 0.14, 0.1), (at(3.1), -0.74, 0.08, 0.06)], "Duck", sides=12)
+    p.box((0, at(1.715), -0.68), (0.16, 0.02, 0.09), "Dark")
+
+    for sx in (-1, 1):
+        lean = Matrix.Rotation(sx * -math.radians(6), 3, "Y")
+        height = lambda x: spitfire_wing(x)[0][2]
+        # Radiators: long flat boxes, open in front
+        x = 1.72
+        z = height(x) - 0.235
+        for y0, y1, h0, h1, z0, z1 in ((0.72, 0.5, 0.2, 0.25, 0.0, 0.0), (0.5, -0.2, 0.25, 0.25, 0.0, 0.0), (-0.2, -0.55, 0.25, 0.17, 0.0, 0.05)):
+            ends = [[p.bm.verts.new(Vector((sx * x, y, z + dz)) + lean @ Vector((a * 0.37, 0, b * h))) for a, b in ((-1, 0.5), (-1, -0.28), (-0.86, -0.5), (0.86, -0.5), (1, -0.28), (1, 0.5))] for y, h, dz in ((y0, h0, z0), (y1, h1, z1))]
+            for i in range(6):
+                j = (i + 1) % 6
+                p._face((ends[0][i], ends[0][j], ends[1][j], ends[1][i]), "Duck")
+        p.box((sx * x, 0.66, z + 0.01), (0.66, 0.02, 0.19), "Dark", lean)
+        p.box((sx * x, -0.52, z + 0.05), (0.66, 0.02, 0.15), "Dark", lean)
+        # Cannon: a thin barrel from a thick fairing, and the stub of the second one
+        z = height(2.55) - 0.035
+        front = spitfire_wing(2.55)[0][1]
+        p.cylinder((sx * 2.55, front - 0.15, z), (sx * 2.55, front + 0.22, z), 0.085, 0.055, "Earth", 10)
+        p.cylinder((sx * 2.55, front + 0.2, z), (sx * 2.55, front + 0.8, z), 0.036, 0.03, "Dark", 8)
+        p.cylinder((sx * 2.55, front + 0.76, z), (sx * 2.55, front + 0.86, z), 0.042, 0.042, "Dark", 8)
+        p.cylinder((sx * 2.85, front - 0.15, z + 0.03), (sx * 2.85, front + 0.08, z + 0.03), 0.07, 0.05, "Dark", 8)
+        # Bulge over the cannon's feed
+        z = height(2.6) + 0.075
+        p.loft([(0.95, z - 0.02, 0.03, 0.02), (0.7, z, 0.12, 0.055), (0.35, z - 0.01, 0.12, 0.055), (0.0, z - 0.05, 0.03, 0.02)], "Earth", sides=6)
+        # Wheels, open to the air below
+        draped(p, on_wing(1.72, 1.17, sx, -1), [(0.34, "Dark"), (0.25, "Metal"), (0.1, "Dark")], 16)
+    # Tail wheel
+    p.cylinder((0, at(8.2), -0.18), (0, at(8.3), -0.36), 0.025, 0.02, "Steel", 6)
+    p.cylinder((-0.035, at(8.33), -0.38), (0.035, at(8.33), -0.38), 0.1, 0.1, "Dark", 12)
+    p.fittings((0, at(5.5), 0.86, 0.5), (-4.3, 1.1, height(4.3) - 0.12), (5.5, 0.9, spitfire_wing(5.5)[0][2]))
+    paint_undersides(p, done)
+    p.finish()
+    pointed_propeller("Prop", at(0.6), radius=1.62, hub=0.365, length=0.8)
+    # One rocket under each wing, and the left one goes first.
+    for i, sx in enumerate((1, -1)):
+        single_rocket(f"Rocket{i + 1}", sx * 3.0, 0.65, spitfire_wing(3.0)[0][2] - 0.36)
+
+
+def single_rocket(name, x, y, z):
+    """The rocket of wing_rockets(), under one wing only."""
+    r = Part(name, (x, y, z))
+    r.tube([(y - 0.75, 0.05), (y - 0.72, 0.075), (y + 0.4, 0.075), (y + 0.5, 0.095), (y + 0.7, 0.075), (y + 0.86, 0.003)], "Metal", x, z, 10, ["Dark", "Metal", "Amber", "Dark", "Dark"])
+    r.cylinder((x, y - 0.74, z), (x, y - 0.73, z), 0.07, 0.07, "Dark", 10)
+    r.box((x, y, z + 0.15), (0.04, 0.5, 0.18), "Dark")
+    for a in range(4):
+        turn = Matrix.Rotation(a * math.pi / 2 + math.pi / 4, 3, "Y")
+        r.box(Vector((x, y - 0.6, z)) + turn @ Vector((0, 0, 0.13)), (0.02, 0.22, 0.14), "Steel", turn, taper=0.7)
+    r.finish()
+
+
+# ---- End of the Spitfire ----
+
+
 def f16():
     """Jet fighter in the proportions of the real F-16: strakes that blend into a cropped delta, intake under the cockpit."""
     p = Part("Body")
@@ -1712,6 +2161,7 @@ MODELS = {
     "shrike": shrike,
     "pelican": pelican,
     "f16": f16,
+    "spitfire": spitfire,
     "bomb": bomb,
     "rocket": rocket,
     "hangar": hangar,
