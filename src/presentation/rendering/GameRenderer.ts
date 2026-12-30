@@ -58,6 +58,9 @@ interface AircraftView {
   readonly skin: AircraftSkin;
   readonly propellers: readonly Propeller[];
   readonly motion: BodyMotion;
+  /** Stands in for all parts but the propellers when it is far away. */
+  readonly distant: Object3D;
+  readonly parts: readonly Object3D[];
   readonly rig: SurfaceRig;
   /** Under the wings, one or more in a part. They disappear from the last part to the first. */
   readonly rockets: readonly Object3D[];
@@ -199,7 +202,7 @@ export class GameRenderer {
     if (this.quality.observe(dt)) this.applyQuality();
     markHits(events, frame.aircraft, (id) => this.aircraft.get(id)?.skin);
     for (const event of events) this.show(event, frame);
-    this.drawAircraft(frame, dt, still);
+    this.drawAircraft(frame, camera.position, dt, still);
     const own = frame.own && this.aircraft.get(frame.own.aircraft.id);
     if (own) own.object.visible = !hideOwn;
     this.drawStructures(frame, dt);
@@ -209,6 +212,7 @@ export class GameRenderer {
     this.landingZone.material.uniforms.uTime!.value = this.time;
     this.effects.update(dt);
     this.scenery.sea.update(camera.position, dt);
+    this.scenery.landscape.update(camera.position);
     const focus = frame.own?.aircraft.position ?? camera.position;
     this.sky.follow(camera.position, new Vector3(focus.x, focus.y, focus.z));
     this.webgl.render(this.scene, camera);
@@ -216,9 +220,9 @@ export class GameRenderer {
   }
 
   private applyQuality(): void {
-    const { shadows, trees } = this.quality.level;
+    const { shadows, trees, near } = this.quality.level;
     this.sky.shadows = shadows;
-    this.scenery.landscape.showTrees(trees);
+    this.scenery.landscape.showTrees(trees, near);
     this.resize();
   }
 
@@ -263,7 +267,8 @@ export class GameRenderer {
     }
   }
 
-  private drawAircraft(frame: Frame, dt: number, still: boolean): void {
+  private drawAircraft(frame: Frame, eye: Vector3, dt: number, still: boolean): void {
+    const { near } = this.quality.level;
     const present = new Set<string>();
     for (const aircraft of frame.aircraft) {
       if (!aircraft.alive) continue;
@@ -283,9 +288,12 @@ export class GameRenderer {
       const { surfaces } = aircraft;
       view.object.rotateX(clamp(aircraft.load * 0.016 * (80 / aircraft.speed) ** 2, -0.08, 0.17) - surfaces.flaps * 0.05);
       view.object.rotateY(-surfaces.rudder * 0.09);
-      view.rig.move(surfaces);
+      const far = !own && eye.distanceTo(view.object.position) > near;
+      view.distant.visible = far;
+      for (const part of view.parts) part.visible = !far;
+      if (!far) view.rig.move(surfaces);
       view.skin.setDamage(1 - aircraft.health);
-      view.rockets.forEach((rocket, i) => (rocket.visible = i < Math.ceil((aircraft.rockets / AIRCRAFT_SPECS[aircraft.model].maxRockets) * view.rockets.length)));
+      view.rockets.forEach((rocket, i) => (rocket.visible = !far && i < Math.ceil((aircraft.rockets / AIRCRAFT_SPECS[aircraft.model].maxRockets) * view.rockets.length)));
       for (const propeller of view.propellers) propeller.run(aircraft.speed, dt);
       this.trail(aircraft, view, own, dt);
     }
@@ -300,10 +308,13 @@ export class GameRenderer {
     const object = this.models.create(aircraft.model, liveryOf(aircraft.id, pilots));
     const propellers = object.children.filter((child) => child.name.startsWith('Prop')).map((blades) => new Propeller(blades));
     const rockets = object.children.filter((child) => child.name.startsWith('Rocket')).sort((a, b) => a.name.localeCompare(b.name));
+    const parts = object.children.filter((child) => !child.name.startsWith('Prop'));
+    const distant = this.models.createDistant(aircraft.model, liveryOf(aircraft.id, pilots), object);
+    object.add(distant);
     const smoke = new Color('#c9cccb').lerp(new Color(liveryOf(aircraft.id, pilots)), 0.72);
     const skin = object.userData.skin as AircraftSkin;
     skin.start(1 - aircraft.health);
-    return { object, skin, rig: new SurfaceRig(object), propellers, motion: new BodyMotion(aircraft.model, seedOf(aircraft.id)), rockets, smoke };
+    return { object, distant, parts, skin, rig: new SurfaceRig(object), propellers, motion: new BodyMotion(aircraft.model, seedOf(aircraft.id)), rockets, smoke };
   }
 
   private trail(aircraft: AircraftFrame, view: AircraftView, own: boolean, dt: number): void {

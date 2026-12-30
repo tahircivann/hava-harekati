@@ -17,6 +17,7 @@ import { LANDMARK_BOXES, type LandmarkKind } from '../../domain/world/landmarks'
 import type { StructureKind } from '../../domain/world/Structure';
 import type { Vec3 } from '../../domain/shared/math';
 import { AircraftSkin, spreadPlaces, type Hull } from './AircraftSkin';
+import { simplify } from './simplify';
 
 export type ModelName = AircraftModel | StructureKind | LandmarkKind | 'bomb' | 'rocket' | 'pine' | 'broadleaf';
 
@@ -108,6 +109,9 @@ modelMaterial.onBeforeCompile = (shader) => {
 /** Perspex: mostly see-through, with a clear reflection of the sky. */
 const canopyMaterial = new MeshStandardMaterial({ color: '#9fc4cc', transparent: true, opacity: 0.3, roughness: 0.04, metalness: 0.5, depthWrite: false, envMapIntensity: 2 });
 
+/** Size in metres of what may get lost on a distant aircraft. */
+const DISTANT_CELL = 0.42;
+
 /** Landmarks are lit from below at night. */
 const FLOODLIGHT = 0.16;
 const GLASS_ROUGHNESS = 0.08;
@@ -121,6 +125,7 @@ export class ModelLibrary {
   private readonly sources = new Map<ModelName, Object3D>();
   private readonly baked = new Map<string, Map<string, BufferGeometry>>();
   private readonly hulls = new Map<AircraftModel, Hull>();
+  private readonly distant = new Map<string, BufferGeometry>();
 
   static async load(onProgress: (fraction: number) => void): Promise<ModelLibrary> {
     const library = new ModelLibrary();
@@ -166,6 +171,31 @@ export class ModelLibrary {
       root.add(mesh);
     }
     return root;
+  }
+
+  /**
+   * The same aircraft from far away: everything but the propellers in one simple piece. It takes one
+   * draw call instead of about fifteen. Shares the material of `aircraft`, so it shows the same damage.
+   */
+  createDistant(name: AircraftModel, livery: string, aircraft: Object3D): Mesh {
+    const key = `${name}/${livery}`;
+    let geometry = this.distant.get(key);
+    if (!geometry) {
+      const parts = [...this.geometries(name, livery)].filter(([part]) => !part.startsWith('Prop') && !part.startsWith('Rocket'));
+      const whole = mergeGeometries(
+        parts.map(([, part]) => {
+          const atRest = part.clone();
+          return atRest.setAttribute('position', part.getAttribute('aPlace')).setAttribute('normal', part.getAttribute('aFace'));
+        }),
+      );
+      geometry = simplify(whole, DISTANT_CELL);
+      geometry.setAttribute('aPlace', geometry.getAttribute('position'));
+      this.distant.set(key, geometry);
+    }
+    const mesh = new Mesh(geometry, (aircraft.userData.skin as AircraftSkin).material);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    return mesh;
   }
 
   /** The body as one geometry, for instancing. */

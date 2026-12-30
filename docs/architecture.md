@@ -105,7 +105,8 @@ Raise `PROTOCOL_VERSION` in `src/application/protocol.ts` whenever messages or r
 
 ## Graphics
 
-- `rendering/quality.ts` watches the frame rate and changes resolution, shadows and the number of trees. Players can also fix the level.
+- `rendering/quality.ts` watches the frame rate and changes resolution, shadows, the number of trees and the distance up to which things are drawn in full. Players can also fix the level.
+- Beyond that distance an aircraft is one simple piece instead of about fifteen, and woods consist of simple trees. `rendering/simplify.ts` makes both from the full models when they are first needed, so there are no extra files.
 - Ground and sea get their fine structure from one small noise texture made at start-up (`rendering/detail.ts`), so there are no images to download.
 - `rendering/haze.ts` replaces three's fog for all materials. Sea and land must use the same haze, or a seam shows at the horizon.
 - Panel lines, worn paint and camouflage of aircraft are drawn by the shader in `skinShader.ts`, so models need no textures. `AircraftSkin.ts` gives every aircraft its own damage and places of hits, with one shader program for all. The names of the GLB materials decide what is camouflaged or bare metal. An object called `Canopy` is see-through.

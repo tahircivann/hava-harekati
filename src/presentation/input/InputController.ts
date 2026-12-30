@@ -54,6 +54,7 @@ export class InputController {
   ) {
     this.touch.onPause = () => this.onPause();
     this.touch.onView = () => this.onView();
+    this.touch.onFlaps = () => (this.flaps = !this.flaps);
     window.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'touch') this.usesTouch = true;
     });
@@ -139,6 +140,7 @@ export class InputController {
     this.lookBack = this.keys.has('KeyC');
     const { x, y } = this.stick;
     const braking = this.touch.isHeld('brake');
+    this.touch.showFlaps(this.flaps);
     return {
       aim: this.aim,
       steerX: shape(x),
@@ -146,7 +148,7 @@ export class InputController {
       // There is no room for a throttle on a phone: full power unless the brake is held.
       throttle: this.usesTouch ? (braking ? -1 : 1) : this.axis('KeyS', 'KeyW'),
       roll: this.axis('KeyA', 'KeyD'),
-      rudder: this.axis('KeyQ', 'KeyE'),
+      rudder: clamp(this.axis('KeyQ', 'KeyE') + Number(this.touch.isHeld('rudder-right')) - Number(this.touch.isHeld('rudder-left')), -1, 1),
       airbrake: braking || this.keys.has('KeyX'),
       flaps: this.flaps,
       boost: this.touch.isHeld('boost') || this.keys.has('Space') || this.keys.has('ShiftLeft'),

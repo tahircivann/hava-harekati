@@ -26,7 +26,7 @@ Built with TypeScript, Three.js, Rapier and Vite. All models, sounds, missions a
 | Esc or P | Pause |
 | M | Sound on / off |
 
-On phones and tablets, steer with the left thumb and use the buttons on the right. The aircraft flies at full power unless you hold **Brake**.
+On phones and tablets, steer with the left thumb and use the buttons on the right. The aircraft flies at full power unless you hold **Brake**. The arrows are the rudder, and **Flaps** at the top left stays lit while the flaps are down.
 
 - **Steering with the mouse:** move the yellow ring to where you want to go. The aircraft rolls, pulls and follows. The white crosshair shows where the guns point. You can change **Mouse sensitivity** under **Controls and settings**.
 - **Steering with keys or thumb:** sideways banks and turns, and up pulls. Do both together for a tight turn, or hold up for a loop.

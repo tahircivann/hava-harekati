@@ -75,6 +75,8 @@ const TOUCH_KEYS: readonly (readonly [string, string])[] = [
   ['Fire, Rocket', 'Hold to shoot. Rockets fly to the white crosshair, those of the F-16 to a locked target'],
   ['Smoke', 'Hides you and shakes off rockets'],
   ['Boost, Brake', 'Hold. Otherwise you fly at full power'],
+  ['← →', 'Rudder: swing the nose left or right, for small corrections'],
+  ['Flaps', 'Down for tighter turns, but slower. Tap again to raise them'],
   ['View', 'Change view'],
   ['Menu', 'Pause'],
 ];

@@ -5,15 +5,17 @@ export interface QualityLevel {
   readonly shadows: boolean;
   /** Share of the trees that are drawn. */
   readonly trees: number;
+  /** Metres up to which aircraft are drawn with all their parts, and trees with all their leaves. */
+  readonly near: number;
 }
 
 const LEVELS: readonly QualityLevel[] = [
-  { pixelRatio: 2, shadows: true, trees: 1 },
-  { pixelRatio: 1.5, shadows: true, trees: 1 },
-  { pixelRatio: 1.25, shadows: true, trees: 0.85 },
-  { pixelRatio: 1, shadows: true, trees: 0.7 },
-  { pixelRatio: 0.85, shadows: false, trees: 0.5 },
-  { pixelRatio: 0.65, shadows: false, trees: 0.35 },
+  { pixelRatio: 2, shadows: true, trees: 1, near: 420 },
+  { pixelRatio: 1.5, shadows: true, trees: 1, near: 360 },
+  { pixelRatio: 1.25, shadows: true, trees: 0.85, near: 300 },
+  { pixelRatio: 1, shadows: true, trees: 0.7, near: 190 },
+  { pixelRatio: 0.85, shadows: false, trees: 0.5, near: 130 },
+  { pixelRatio: 0.65, shadows: false, trees: 0.35, near: 90 },
 ];
 const FIXED: Readonly<Record<Exclude<Quality, 'auto'>, number>> = { high: 0, medium: 3, low: 5 };
 

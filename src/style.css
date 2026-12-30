@@ -832,7 +832,8 @@ button.primary:disabled {
 .touch-button:hover {
   background: rgb(9 38 47 / 0.62);
 }
-.touch-button.held {
+.touch-button.held,
+.touch-button.down {
   background: var(--yellow);
   color: #1d2215;
 }
@@ -868,7 +869,21 @@ button.primary:disabled {
   width: 64px;
   height: 64px;
 }
+.touch-button.rudder-left,
+.touch-button.rudder-right {
+  bottom: 176px;
+  width: 54px;
+  height: 54px;
+  font-size: 24px;
+}
+.touch-button.rudder-left {
+  right: calc(212px + env(safe-area-inset-right));
+}
+.touch-button.rudder-right {
+  right: calc(151px + env(safe-area-inset-right));
+}
 .touch-button.pause,
+.touch-button.flaps,
 .touch-button.look {
   top: 12px;
   width: 62px;
@@ -877,6 +892,9 @@ button.primary:disabled {
 }
 .touch-button.pause {
   right: calc(14px + env(safe-area-inset-right));
+}
+.touch-button.flaps {
+  left: calc(120px + env(safe-area-inset-left));
 }
 .touch-button.look {
   right: calc(84px + env(safe-area-inset-right));
@@ -954,7 +972,7 @@ button.primary:disabled {
   }
   .objective {
     top: 10px;
-    max-width: calc(100% - 330px);
+    max-width: calc(100% - 380px);
   }
   .objective p {
     font-size: 17px;
@@ -999,8 +1017,15 @@ button.primary:disabled {
 @media (orientation: portrait) {
   /* Further left the thumb steers. */
   .touch-button.smoke {
-    right: calc(100px + env(safe-area-inset-right));
+    right: auto;
+    left: calc(65px + env(safe-area-inset-left));
     bottom: 180px;
+  }
+  .touch-button.rudder-left {
+    right: calc(155px + env(safe-area-inset-right));
+  }
+  .touch-button.rudder-right {
+    right: calc(95px + env(safe-area-inset-right));
   }
   .hud:has(+ .touch:not([hidden])) {
     .objective {

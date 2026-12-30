@@ -2,7 +2,7 @@ import { h } from '../dom';
 
 const STICK_REACH = 58;
 
-type Hold = 'fire' | 'rocket' | 'boost' | 'brake' | 'smoke';
+type Hold = 'fire' | 'rocket' | 'boost' | 'brake' | 'smoke' | 'rudder-left' | 'rudder-right';
 
 /**
  * On-screen controls for phones and tablets. The left half of the screen is a stick that appears
@@ -13,8 +13,10 @@ export class TouchControls {
   readonly stick = { x: 0, y: 0 };
   onPause: () => void = () => {};
   onView: () => void = () => {};
+  onFlaps: () => void = () => {};
   readonly root: HTMLElement;
   private readonly held = new Set<Hold>();
+  private readonly flaps = tapButton('flaps', 'Flaps', () => this.onFlaps());
   private readonly knob = h('i');
   private readonly base = h('div', { className: 'touch-stick' }, this.knob);
   private stickPointer: number | null = null;
@@ -36,6 +38,9 @@ export class TouchControls {
       this.holdButton('smoke', 'Smoke'),
       this.holdButton('boost', 'Boost'),
       this.holdButton('brake', 'Brake'),
+      this.holdButton('rudder-left', '←', 'Rudder left'),
+      this.holdButton('rudder-right', '→', 'Rudder right'),
+      this.flaps,
       tapButton('pause', 'Menu', () => this.onPause()),
       tapButton('look', 'View', () => this.onView()),
       h('p', { className: 'rotate' }, 'Turn your phone sideways for a wider view.'),
@@ -47,6 +52,11 @@ export class TouchControls {
 
   isHeld(control: Hold): boolean {
     return this.held.has(control);
+  }
+
+  /** The button stays lit while the flaps are down. */
+  showFlaps(down: boolean): void {
+    this.flaps.classList.toggle('down', down);
   }
 
   show(visible: boolean): void {
@@ -86,8 +96,8 @@ export class TouchControls {
     this.base.classList.remove('held');
   }
 
-  private holdButton(control: Hold, label: string): HTMLButtonElement {
-    const button = h('button', { type: 'button', className: `touch-button ${control}` }, label);
+  private holdButton(control: Hold, label: string, spoken = label): HTMLButtonElement {
+    const button = h('button', { type: 'button', className: `touch-button ${control}`, ariaLabel: spoken }, label);
     button.addEventListener('pointerdown', (e) => {
       button.setPointerCapture(e.pointerId);
       button.classList.add('held');

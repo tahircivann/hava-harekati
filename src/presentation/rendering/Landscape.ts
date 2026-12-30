@@ -1,4 +1,5 @@
 import {
+  type Box3,
   BufferGeometry,
   CanvasTexture,
   Color,
@@ -21,22 +22,37 @@ import type { Runway, WorldMap } from '../../domain/world/maps/WorldMap';
 import type { Terrain } from '../../domain/world/Terrain';
 import type { Atmosphere } from './atmosphere';
 import { Buildings } from './Buildings';
+import { simplify } from './simplify';
 import type { ModelLibrary } from './ModelLibrary';
 
 /** Sea floor below this is never visible and not worth drawing. */
 const VISIBLE_DEPTH = -16;
 const TREE_COUNT = 5200;
 const TREE_CHUNK = 1000;
+/** Size in metres of what may get lost on a distant tree. */
+const DISTANT_LEAVES = 2.8;
 const CROWN_CENTRE = new Vector3(0, 2.5, 0);
+
+/** Trees of one kind in one square of the map. */
+interface Wood {
+  readonly mesh: InstancedMesh;
+  readonly planted: number;
+  /** Corner of the square. */
+  readonly left: number;
+  readonly top: number;
+  readonly full: BufferGeometry;
+  readonly simple: BufferGeometry;
+}
 
 /** Ground, trees, buildings and the runway of one map. Static, built once. */
 export class Landscape {
   readonly group = new Group();
   private readonly buildings: Buildings;
-  private readonly trees: readonly { readonly mesh: InstancedMesh; readonly planted: number }[];
+  private readonly trees: readonly Wood[];
+  private near = 0;
 
   constructor(terrain: Terrain, models: ModelLibrary, detail: Texture) {
-    this.trees = createTrees(terrain, models).map((mesh) => ({ mesh, planted: mesh.count }));
+    this.trees = createTrees(terrain, models);
     this.buildings = new Buildings(terrain.buildings);
     this.group.add(
       ...createGround(terrain, detail),
@@ -56,9 +72,18 @@ export class Landscape {
     this.buildings.apply(atmosphere);
   }
 
-  /** Thins out the woods. `share` is 0..1. */
-  showTrees(share: number): void {
+  /** Thins out the woods. `share` is 0..1. Beyond `near` metres simple trees are enough. */
+  showTrees(share: number, near: number): void {
+    this.near = near;
     for (const { mesh, planted } of this.trees) mesh.count = Math.ceil(planted * share);
+  }
+
+  update({ x, y, z }: Vector3): void {
+    for (const { mesh, left, top, full, simple } of this.trees) {
+      const aside = Math.max(left - x, x - left - TREE_CHUNK, 0);
+      const ahead = Math.max(top - z, z - top - TREE_CHUNK, 0);
+      mesh.geometry = Math.hypot(aside, ahead, y) < this.near ? full : simple;
+    }
   }
 }
 
@@ -275,7 +300,7 @@ const createRunway = ({ x, z, yaw, height, halfWidth, halfLength }: Runway): Mes
 };
 
 /** Instanced trees, grouped into chunks so that islands out of view cost nothing. */
-const createTrees = (terrain: Terrain, models: ModelLibrary): InstancedMesh[] => {
+const createTrees = (terrain: Terrain, models: ModelLibrary): Wood[] => {
   const random = createRandom(77);
   const chunks = new Map<string, Matrix4[]>();
   const up = new Vector3(0, 1, 0);
@@ -307,6 +332,7 @@ const createTrees = (terrain: Terrain, models: ModelLibrary): InstancedMesh[] =>
     planted += 1;
   }
   const leaves = { pine: softened(models.geometry('pine')), broadleaf: softened(models.geometry('broadleaf')) };
+  const fromAfar = { pine: fromFarAway(leaves.pine), broadleaf: fromFarAway(leaves.broadleaf) };
   const material = new MeshLambertMaterial({ vertexColors: true });
   const tint = new Color();
   return [...chunks].map(([key, matrices]) => {
@@ -320,8 +346,20 @@ const createTrees = (terrain: Terrain, models: ModelLibrary): InstancedMesh[] =>
     });
     mesh.castShadow = true;
     mesh.computeBoundingSphere();
-    return mesh;
+    const [left, top] = key.split('/').slice(1).map((square) => Number(square) * TREE_CHUNK) as [number, number];
+    return { mesh, planted: matrices.length, left, top, full: leaves[kind], simple: fromAfar[kind] };
   });
+};
+
+/** Fewer corners cut off the edges of a crown, so it is stretched to its old size again. */
+const fromFarAway = (full: BufferGeometry): BufferGeometry => {
+  const simple = simplify(full, DISTANT_LEAVES);
+  const [before, after] = [full, simple].map((geometry) => {
+    geometry.computeBoundingBox();
+    return geometry.boundingBox!;
+  }) as [Box3, Box3];
+  const size = before.getSize(new Vector3()).divide(after.getSize(new Vector3()));
+  return simple.scale(size.x, size.y, size.z).translate(0, before.min.y - after.min.y * size.y, 0);
 };
 
 /** Normals that point away from the trunk light a crown as one soft volume instead of single facets. */
