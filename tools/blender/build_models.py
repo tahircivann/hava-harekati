@@ -21,6 +21,7 @@ Conventions the game relies on:
 
 import math
 import pathlib
+import random
 import sys
 
 import bpy
@@ -1642,25 +1643,125 @@ def f16():
 
 
 # ---- KAAN ----
-PALETTE.update({"Falcon": "#66727b", "FalconEdge": "#87929a", "FalconBelly": "#9aa5aa", "Flag": "#d01c22", "FlagWhite": "#f4f2ec"})
+PALETTE.update({"Falcon": "#8a97a4", "FalconFront": "#66717b", "FalconEdge": "#2f3338", "FalconPale": "#a3adb7", "FalconBelly": "#434a51", "FalconSide": "#5b646d", "Duct": "#8d949b", "Amber": "#d79a2b", "Flag": "#d01c22", "FlagWhite": "#f4f2ec", "LampFire": "#ff8a1c"})
+UNDERSIDE["Falcon"] = "FalconBelly"
+UNDERSIDE["FalconFront"] = "FalconBelly"
 # Leans outwards, but is no underside.
 PALETTE["FalconFin"] = PALETTE["Falcon"]
-UNDERSIDE.update({"Falcon": "FalconBelly", "FalconEdge": "FalconBelly"})
 
 
-class Nacelle(Hull):
-    """Side of the fuselage from the intake to the engine. Its lip is swept like the wing, and its outer wall leans."""
+def intake(p, side):
+    """Four-cornered intake beside the cockpit, swept back outwards. Its upper corners carry the edge of the body."""
+    # Corners: above outside, above inside, below inside, below outside, as (x, y, z).
+    lip = ((1.99, 4.84, 0.02), (0.87, 5.96, 0.24), (0.6, 5.82, -0.76), (1.56, 4.74, -0.78))
+    back = ((2.06, 3.2, 0.02), (0.87, 3.2, 0.3), (0.6, 3.2, -0.84), (1.56, 3.2, -0.86))
+    end = ((2.2, 1.6, 0.04), (0.7, 1.6, 0.2), (0.6, 1.6, -0.86), (1.55, 1.6, -0.88))
+    middle = [sum(c[k] for c in lip) / 4 for k in range(3)]
+    inner = [tuple(c[k] + (middle[k] - c[k]) * (0.0 if k == 1 else 0.09) - (0.02 if k == 1 else 0) for k in range(3)) for c in lip]
+    deep = [(1.25 + (x - 1.25) * 0.75, 3.7, -0.3 + (z + 0.3) * 0.75) for x, _, z in back]
+    # Little radius above outside, more below.
+    round_off = (0.03, 0.05, 0.09, 0.16)
 
-    def __init__(self, sections, side):
-        super().__init__(sections, 1.42, steps=3)
-        self.side = side
+    def ring(corners):
+        points = []
+        for i, c in enumerate(corners):
+            c, before, after = Vector(c), Vector(corners[i - 1]), Vector(corners[(i + 1) % 4])
+            a, b = c + (before - c).normalized() * round_off[i], c + (after - c).normalized() * round_off[i]
+            points += [a.lerp(c, t).lerp(c.lerp(b, t), t) for t in (0, 0.33, 0.67, 1)]
+        if side < 0:
+            points = [Vector((-v.x, v.y, v.z)) for v in reversed(points)]
+        return [p.bm.verts.new(v) for v in points]
 
-    def around(self, row, angle, lift=0.0):
-        # Turned the other way round for the left side, so that faces still look outwards.
-        v = super().around(row, angle if self.side > 0 else math.pi - angle, lift)
-        front = max(0.0, min(1.0, (row[0] - 1.0) / 3.0))
-        above, out = v.z + 0.2, v.x - 1.42
-        return Vector((self.side * (v.x + 0.22 * above * min(1.0, max(0.0, (row[0] + 6) / 3))), v.y + front * (0.55 * above - 0.5 * out), v.z))
+    rings = [ring(c) for c in (end, back, lip, inner, deep)]
+    n = len(rings[0])
+    # Stretch between the first two corners
+    above = {3, 4} if side > 0 else {n - 5, n - 4}
+    for k, (a, b) in enumerate(zip(rings, rings[1:])):
+        for i in range(n):
+            j = (i + 1) % n
+            colour = ("FalconFront" if i in above else "FalconBelly") if k < 2 else ("FalconPale", "Duct")[k - 2]
+            p.settled.add(p._face((a[j], a[i], b[i], b[j]), colour))
+    p._face(rings[-1], "Dark")
+
+
+class Shell:
+    """The broad flat body between the wings: a low hump in the middle, one over each engine, and a sharp edge at the sides.
+
+    Rows are (y, half width, height of the edge, of the shoulders, of the spine, engine humps, bottom, half width of the bottom).
+    """
+
+    ENGINE = 1.09
+
+    def __init__(self, rows, steps=4):
+        self.rows = [row for _, row in ease(rows, steps)]
+
+    def at(self, y):
+        for a, b in zip(self.rows, self.rows[1:]):
+            if min(a[0], b[0]) <= y <= max(a[0], b[0]) and a[0] != b[0]:
+                t = (y - a[0]) / (b[0] - a[0])
+                return tuple(p + (q - p) * t for p, q in zip(a, b))
+        return min(self.rows, key=lambda row: abs(row[0] - y))
+
+    def top(self, x, row, lift=0.0):
+        y, wide, edge, shoulder, spine, engines, _, _ = row
+        far = min(1.0, abs(x) / wide)
+        fade = 1 - far**6
+        z = edge + (shoulder - edge) * (1 - far**2.6) + fade * ((spine - shoulder) * math.exp(-((x / 0.62) ** 2)) + engines * math.exp(-(((abs(x) - self.ENGINE) / 0.5) ** 2)))
+        return Vector((x, y, z + lift))
+
+    def below(self, side, z, y, lift=0.01):
+        """On the leaning wall under the edge."""
+        _, wide, edge, _, _, _, bottom, narrow = self.at(y)
+        down = min(1.0, max(0.0, (edge - z) / (edge - bottom)))
+        reach = math.sqrt(1 - down**4.5) ** (2 / 4.5)
+        return Vector((side * (reach * (wide + (narrow - wide) * min(1.0, down * 1.6)) + lift), y, z))
+
+    def build(self, p, upper, front, change, lower, across=30, below=18):
+        rings = []
+        for row in self.rows:
+            y, wide, edge, _, _, _, bottom, narrow = row
+            ring = [self.top(wide * math.sin(math.pi / 2 * (1 - 2 * i / across)), row) for i in range(across + 1)]
+            for i in range(1, below):
+                a = math.pi * i / below
+                c, down = math.cos(a), math.sin(a) ** (2 / 4.5)
+                x = math.copysign(abs(c) ** (2 / 4.5), c) * (wide + (narrow - wide) * min(1.0, down * 1.6))
+                ring.append(Vector((-x, y, edge + (bottom - edge) * down)))
+            rings.append([p.bm.verts.new(v) for v in ring])
+        for a, b in zip(rings, rings[1:]):
+            paint = front if b[0].co.y >= change else upper
+            for i in range(len(a)):
+                j = (i + 1) % len(a)
+                p.settled.add(p._face((a[i], a[j], b[j], b[i]), paint if i < across else lower))
+        p._face(list(reversed(rings[0])), lower)
+        p._face(rings[-1], "FalconEdge")
+
+
+def trim(p, wing, side, rows, colour, ups=(1, -1), lift=0.009):
+    """Painted band on a wing, tailplane or fin. `rows` are (distance, y of its front, y of its back)."""
+    shares = (0, 0.03, 0.12, 0.35, 0.7, 1)
+    for up in ups:
+        lines = [[p.bm.verts.new(wing.skin(side, far, front + (back - front) * k, up, lift)) for k in shares] for far, front, back in rows]
+        for a, b in zip(lines, lines[1:]):
+            for i in range(len(shares) - 1):
+                p.faces_to((a[i], a[i + 1], b[i + 1], b[i]), colour, (0, 0, up) if wing.fin is None else (up, 0, 0))
+
+
+def crescent_and_star(p, at, direction, r=1.0, shift=(0, 0)):
+    """White, through `at`(along, across) for points around the middle, as on the flag."""
+    # Crescent: between a circle and a smaller one that is moved direction the star
+    r0, r1, move = 0.25, 0.2, 0.0625
+    meet = math.acos((r0 * r0 - r1 * r1 + move * move) / (2 * r0 * move))
+    steps = 14
+    outer = [meet + (2 * math.pi - 2 * meet) * i / steps for i in range(steps + 1)]
+    inner_meet = math.atan2(r0 * math.sin(meet), r0 * math.cos(meet) - move)
+    inner = [inner_meet + (2 * math.pi - 2 * inner_meet) * i / steps for i in range(steps + 1)]
+    ring = [((-0.25 + r0 * math.cos(o), r0 * math.sin(o)), (-0.25 + move + r1 * math.cos(q), r1 * math.sin(q))) for o, q in zip(outer, inner)]
+    for i, ((o0, q0), (o1, q1)) in enumerate(zip(ring, ring[1:])):
+        corners = [o0, o1, q1] if i == 0 else [o0, o1, q0] if i == steps - 1 else [o0, o1, q1, q0]
+        p.faces_to([at(c[0] * r + shift[0], c[1] * r + shift[1]) for c in corners], "FlagWhite", direction)
+    star = [(0.085 + math.cos(math.pi + math.pi * k / 5) * r, math.sin(math.pi + math.pi * k / 5) * r) for k in range(10) for r in ((0.125 if k % 2 == 0 else 0.048),)]
+    for k in range(0, 10, 2):
+        p.faces_to([at(c[0] * r + shift[0], c[1] * r + shift[1]) for c in ((0.085, 0), star[k - 1], star[k], star[(k + 1) % 10])], "FlagWhite", direction)
 
 
 def turkish_flag(p, fin, z, y, height, up):
@@ -1674,108 +1775,166 @@ def turkish_flag(p, fin, z, y, height, up):
             a0, a1 = (-0.75 + 1.5 * k / n for k in (i, i + 1))
             b0, b1 = (-0.5 + k / 3 for k in (j, j + 1))
             p.faces_to([at(a0, b0, 0.014), at(a1, b0, 0.014), at(a1, b1, 0.014), at(a0, b1, 0.014)], "Flag", towards)
-    # Crescent: between a circle and a smaller one that is moved towards the star
-    r0, r1, move = 0.25, 0.2, 0.0625
-    meet = math.acos((r0 * r0 - r1 * r1 + move * move) / (2 * r0 * move))
-    steps = 14
-    outer = [meet + (2 * math.pi - 2 * meet) * i / steps for i in range(steps + 1)]
-    inner_meet = math.atan2(r0 * math.sin(meet), r0 * math.cos(meet) - move)
-    inner = [inner_meet + (2 * math.pi - 2 * inner_meet) * i / steps for i in range(steps + 1)]
-    ring = [((-0.25 + r0 * math.cos(o), r0 * math.sin(o)), (-0.25 + move + r1 * math.cos(q), r1 * math.sin(q))) for o, q in zip(outer, inner)]
-    for i, ((o0, q0), (o1, q1)) in enumerate(zip(ring, ring[1:])):
-        corners = [o0, o1, q1] if i == 0 else [o0, o1, q0] if i == steps - 1 else [o0, o1, q1, q0]
-        p.faces_to([at(*c, 0.024) for c in corners], "FlagWhite", towards)
-    star = [(0.085 + math.cos(math.pi + math.pi * k / 5) * r, math.sin(math.pi + math.pi * k / 5) * r) for k in range(10) for r in ((0.125 if k % 2 == 0 else 0.048),)]
-    for k in range(0, 10, 2):
-        p.faces_to([at(*c, 0.024) for c in ((0.085, 0), star[k - 1], star[k], star[(k + 1) % 10])], "FlagWhite", towards)
+    crescent_and_star(p, lambda a, b: at(a, b, 0.024), towards)
+
+
+def white_roundel(p, wing, side, up, far, y, r):
+    """The crescent and star in a ring, as the prototypes wear it."""
+    at = lambda a, b: p.bm.verts.new(wing.skin(side, far + side * b * 1.0, y - a, up, 0.012))
+    n = 28
+    rings = [[at(math.cos(2 * math.pi * i / n) * r * k, math.sin(2 * math.pi * i / n) * r * k) for i in range(n)] for k in (1, 0.86)]
+    for i in range(n):
+        j = (i + 1) % n
+        p.faces_to((rings[0][i], rings[0][j], rings[1][j], rings[1][i]), "FlagWhite", (0, 0, up))
+    crescent_and_star(p, at, (0, 0, up), r * 1.9, (0.12 * r, 0))
 
 
 def kaan():
-    """Twin-engined stealth fighter in the proportions of the real one: 20.3 m long, 13.4 m wide, everything carried inside."""
+    """Twin-engined stealth fighter: 20.1 m long, 13.4 m wide. Measured from pictures of the prototype from above, ahead and beside."""
     p = Part("Body")
     p.painted = True
-    # Nose with a sharp edge along its sides, and the spine
-    body = Hull(
+    # Nose with an edge along its sides. Behind the canopy it goes on as the spine.
+    nose = Hull(
         [
-            (10.2, -0.14, -0.08, 0.03),
-            (9.4, -0.36, 0.13, 0.36, 0.5, 1.55),
-            (8.2, -0.58, 0.38, 0.72, 0.5, 1.45),
-            (6.8, -0.76, 0.58, 0.98, 0.5, 1.45),
-            (5.2, -0.88, 0.78, 1.14, 0.52, 1.55),
-            (3.4, -0.98, 1.0, 1.24, 0.52, 1.8),
-            (0.8, -1.02, 1.1, 1.3, 0.52, 2.2),
-            (-2.6, -1.0, 0.98, 1.3, 0.52, 2.2),
-            (-5.6, -0.72, 0.74, 1.0, 0.52, 2.2),
-            (-7.2, -0.34, 0.36, 0.42, 0.5, 2.4),
-            (-8.3, -0.08, 0.1, 0.36, 0.5, 3),
+            (10.2, -0.04, 0.05, 0.03, 0.55, 1.8),
+            (9.7, -0.2, 0.17, 0.25, 0.56, 1.7),
+            (9.1, -0.36, 0.29, 0.47, 0.57, 1.6),
+            (8.0, -0.59, 0.46, 0.74, 0.58, 1.5),
+            (7.2, -0.7, 0.6, 0.83, 0.58, 1.5),
+            (6.1, -0.79, 0.9, 0.88, 0.54, 1.55),
+            (5.3, -0.84, 1.15, 0.9, 0.48, 1.65),
+            (4.7, -0.86, 1.5, 0.92, 0.42, 1.8),
+            (3.4, -0.86, 1.4, 0.98, 0.42, 1.8),
+            (1.4, -0.84, 1.16, 0.86, 0.44, 1.8),
+            (-1.0, -0.8, 0.98, 0.5, 0.44, 1.8),
         ]
     )
-    p.skin(body, "Falcon", 28, colours=["FalconEdge", *["Falcon"] * 9])
-    # Canopy with one frame behind the pilot, and the infrared sensor in front of it
-    glass = Hull([(7.5, 0.3, 0.47, 0.08), (7.0, 0.3, 0.86, 0.34), (6.3, 0.34, 1.24, 0.5), (5.5, 0.4, 1.46, 0.56), (4.7, 0.5, 1.46, 0.53), (3.9, 0.6, 1.34, 0.42), (3.1, 0.7, 1.19, 0.25), (2.5, 0.8, 1.09, 0.06)])
-    canopy_over(p, glass, (4.5,), sills=((0.68, 7.0, 3.6),), radius=0.024)
-    p.cockpit(5.6, 0.76, 0.46, 2.3, sink=0.02)
-    p.cylinder((0, 8.2, 0.24), (0, 8.2, 0.52), 0.17, 0.12, "Falcon", 8)
-    p.cylinder((0, 8.24, 0.42), (0, 8.4, 0.42), 0.09, 0.05, "Glass", 8)
+    p.skin(nose, "FalconFront", 32, colours=[*["FalconFin"] * 3, *["FalconFront"] * 5, "FalconFront", "Falcon"])
+    glass = Hull([(7.35, 0.42, 0.57, 0.05), (6.95, 0.42, 0.98, 0.36), (6.4, 0.46, 1.36, 0.53), (5.85, 0.55, 1.6, 0.62), (5.3, 0.65, 1.66, 0.64), (4.9, 0.75, 1.6, 0.58), (4.6, 0.85, 1.5, 0.36)])
+    canopy_over(p, glass, (6.35,), radius=0.03)
+    # Pale rim around the glass
     for side in (1, -1):
-        p.skin(
-            Nacelle(
-                [
-                    (-7.0, -0.5, 0.42, 0.42, 0.5, 2.6),
-                    (-5.0, -0.86, 0.5, 0.76, 0.5, 2.8),
-                    (-2.0, -1.06, 0.56, 0.86, 0.5, 3.2),
-                    (1.4, -1.1, 0.56, 0.82, 0.5, 3.6),
-                    (4.0, -1.04, 0.5, 0.66, 0.5, 4.2),
-                    (4.7, -1.0, 0.46, 0.6, 0.5, 4.6),
-                    (4.66, -0.94, 0.4, 0.54, 0.5, 4.6),
-                    (3.4, -0.9, 0.34, 0.5, 0.5, 4.2),
-                ],
-                side,
-            ),
-            "Falcon",
-            28,
-            [*["Falcon"] * 4, "FalconEdge", "FalconEdge", "Dark"],
-        )
-        # Engine, and the boom outside of it that carries the tail
-        p.skin(Hull([(-3.4, -0.7, 0.62, 0.6), (-5.4, -0.68, 0.74, 0.74), (-7.1, -0.6, 0.66, 0.66)], side * 1.05, 3), "Falcon", 24)
-        p.skin(Hull([(-3.0, -0.2, 0.42, 0.5, 0.5, 2.6), (-5.2, -0.3, 0.42, 0.46, 0.5, 2.8), (-7.4, -0.2, 0.28, 0.36, 0.5, 3), (-8.7, -0.06, 0.12, 0.2, 0.5, 3)], side * 2.05, 3), "Falcon", 16)
+        rim = [(7.33, 0.03, 0.02), (6.95, 0.36, 0.0), (6.4, 0.55, 0.0), (5.85, 0.65, 0.0), (5.3, 0.67, 0.0), (4.85, 0.6, 0.0)]
+        p.wire([Vector((side * x, y, nose.around(nose.at(y), math.acos(min(1.0, (x / nose.at(y)[3]) ** (nose.at(y)[5] / 2)))).z + 0.02)) for y, x, _ in rim], 0.045, "FalconPale")
+    p.cockpit(6.05, 0.82, 0.46, 1.9)
+    # Infrared sensor ahead of the canopy, and the one below the nose
+    for z, up, y, wide in ((0.45, 1, 7.72, 0.19), (-0.6, -1, 7.5, 0.24)):
+        base = [(-wide, y + 0.12), (0, y + 0.24), (wide, y + 0.12), (wide * 0.9, y - 0.35), (-wide * 0.9, y - 0.35)]
+        low = [p.bm.verts.new((x, at, z - up * 0.12)) for x, at in base]
+        high = [p.bm.verts.new((x * 0.62, at - (0.12 if at > y else 0), z + up * 0.17)) for x, at in base]
+        for i, colour in enumerate(("Amber", "Amber", "FalconEdge", "FalconFront", "FalconEdge")):
+            j = (i + 1) % 5
+            middle = (base[i][0] + base[j][0], base[i][1] + base[j][1] - 2 * y, 0)
+            p.faces_to((low[i], low[j], high[j], high[i]), colour, middle)
+        p.faces_to(high, "FalconEdge", (0, 0, up))
+    rows = [
+        (5.75, 0.94, 0.22, 0.34, 0.4, 0, 0.1, 0.8),
+        (4.84, 1.9, 0.05, 0.5, 0.8, 0, -0.05, 1.3),
+        (3.9, 2.05, 0.05, 0.62, 1.05, 0, -0.1, 1.4),
+        (3.3, 2.1, 0.06, 0.66, 1.12, 0, -0.86, 1.5),
+        (1.0, 2.34, 0.1, 0.72, 1.08, 0.02, -0.92, 1.55),
+        (-1.5, 2.4, 0.12, 0.64, 0.98, 0.14, -0.92, 1.58),
+        (-3.5, 2.36, 0.12, 0.52, 0.84, 0.25, -0.88, 1.58),
+        (-5.2, 2.2, 0.1, 0.44, 0.7, 0.3, -0.76, 1.55),
+        (-6.4, 2.0, 0.06, 0.42, 0.56, 0.32, -0.66, 1.5),
+        (-7.05, 1.86, 0.04, 0.46, 0.5, 0.3, -0.6, 1.45),
+    ]
+    shell = Shell(rows)
+    change = 1.0
+    shell.build(p, "Falcon", "FalconFront", change, "FalconBelly")
+
+    def on_top(x, y):
+        v, spine = shell.top(x, shell.at(y), 0.016), nose.at(y)
+        if y > -1 and abs(x) < spine[3]:
+            v.z = max(v.z, nose.around(spine, math.acos((abs(x) / spine[3]) ** (spine[5] / 2))).z + 0.016)
+        return p.bm.verts.new(v)
+
+    patch = lambda x, y0, y1, half, colour: [p.faces_to([on_top(x - half, a), on_top(x + half, a), on_top(x + half, b), on_top(x - half, b)], colour, (0, 0, 1)) for a, b in zip([y0 + (y1 - y0) * i / 2 for i in range(3)], [y0 + (y1 - y0) * i / 2 for i in range(1, 3)])]
+    # The two greys run into each other in dashes.
+    noise = random.Random(20)
+    for k in range(-14, 15):
+        x = k * 0.155
+        for y, near, colour in ((change, 1, "Falcon"), (change, -1, "FalconFront")):
+            long = noise.uniform(0.35, 0.95)
+            patch(x if near > 0 else x + 0.078, y, y + near * long, 0.036, colour)
+            if noise.random() < 0.75:
+                start = y + near * (long + 0.14)
+                patch(x if near > 0 else x + 0.078, start, start + near * noise.uniform(0.15, 0.5), 0.036, colour)
+    for side in (1, -1):
+        intake(p, side)
+        for k in range(5):
+            z = -0.1 - 0.13 * k
+            y = 2.2 - noise.uniform(0, 0.4)
+            while y > -1.3:
+                long = noise.uniform(0.25, 0.8)
+                wall = lambda y, z: p.bm.verts.new(shell.below(side, z, y))
+                p.faces_to([wall(y, z), wall(y - long, z), wall(y - long, z - 0.06), wall(y, z - 0.06)], "FalconSide", (side, 0, -0.3))
+                y -= long + noise.uniform(0.1, 0.45)
+        # Boom beside the engine that carries the tail
+        p.skin(Hull([(-4.6, -0.3, 0.2, 0.36, 0.55, 2.6), (-6.2, -0.34, 0.26, 0.36, 0.55, 2.8), (-7.6, -0.22, 0.2, 0.24, 0.55, 2.8), (-8.6, -0.06, 0.1, 0.04, 0.5, 2.4)], side * 1.86, 3), "Falcon", 16)
+        # Fairings below the wing, over its joint and the drives of the flaps
+        p.skin(Hull([(0.0, -0.05, 0.05, 0.05), (-0.9, -0.3, 0.08, 0.24, 0.5, 2.6), (-3.6, -0.34, 0.08, 0.28, 0.5, 2.6), (-5.6, -0.12, 0.08, 0.1)], side * 2.42, 3), "FalconBelly", 14)
+        for x, y in ((3.5, -4.3), (5.3, -4.0)):
+            p.skin(Hull([(y + 0.7, 0.0, 0.08, 0.02), (y + 0.2, -0.1, 0.08, 0.06), (y - 0.5, -0.1, 0.08, 0.06), (y - 1.0, 0.0, 0.06, 0.02)], side * x, 2), "FalconBelly", 8)
         n = 36
         rings = [
-            [p.bm.verts.new((side * 1.05 + math.cos(2 * math.pi * i / n) * r * (1 - ribs * (i % 2)), y, 0.03 + math.sin(2 * math.pi * i / n) * r * (1 - ribs * (i % 2)))) for i in range(n)]
-            for y, r, ribs in ((-7.0, 0.62, 0), (-7.25, 0.62, 0), (-7.27, 0.605, 0.045), (-7.75, 0.58, 0.05), (-8.3, 0.47, 0.06), (-8.3, 0.43, 0.0), (-7.7, 0.47, 0.0), (-7.4, 0.45, 0.0))
+            [p.bm.verts.new((side * 1.09 + math.cos(2 * math.pi * i / n) * r * (1 - ribs * (i % 2)), y, 0.03 + math.sin(2 * math.pi * i / n) * r * (1 - ribs * (i % 2)))) for i in range(n)]
+            for y, r, ribs in ((-6.9, 0.45, 0), (-7.04, 0.53, 0), (-7.12, 0.57, 0), (-7.14, 0.55, 0.05), (-7.55, 0.545, 0.05), (-7.98, 0.48, 0.06), (-7.98, 0.44, 0.0), (-7.65, 0.46, 0.0), (-7.56, 0.42, 0.0), (-7.54, 0.3, 0.0))
         ]
-        for a, b, colour in zip(rings, rings[1:], ("Metal", "Metal", "Soot", "Soot", "Metal", "Dark", "Dark")):
+        for a, b, colour in zip(rings, rings[1:], ("Metal", "Metal", "Soot", "Dark", "Dark", "Soot", "Dark", "Dark", "LampFire")):
             for i in range(n):
                 j = (i + 1) % n
                 p._face((a[i], a[j], b[j], b[i]), colour)
-        p._face(rings[-1], "Dark")
-    # Edge from the intake to the wing
-    Wing([(1.5, 4.55, -1.0, 0.3, 0.3), (1.95, 4.05, -1.0, 0.28, 0.16), (2.3, 3.0, -1.0, 0.25, 0.12), (2.6, 1.9, -1.0, 0.22, 0.12)]).build(p, "Falcon")
-    wing = Wing([(1.8, 2.5, -5.2, 0.22, 0.36), (6.2, -1.75, -4.1, 0.1, 0.09), (6.7, -2.55, -3.95, 0.09, 0.05)])
-    wing.build(p, [(0, "Falcon"), (6.2, "Livery")], [("Flap", 2.62, 4.4, (0.82, 0.78), "Falcon"), ("Aileron", 4.44, 6.0, (0.78, 0.72), "Falcon")])
-    wing.fillet(p, "Falcon", 2.0, 0.7, thicker=0.5, back=0.2)
-    wing.roundel(p, 4.5, -2.0, 0.56)
-    # Fins that lean outwards
+        p._face(rings[-1], "Soot")
+        # Vent beside the cockpit
+        p.faces_to([on_top(side * x, y) for x, y in ((1.0, 4.62), (1.12, 4.5), (1.12, 4.2), (1.0, 4.32))], "Dark", (0, 0, 1))
+    # The long tail cone between the engines
+    p.skin(Hull([(-4.6, -0.5, 0.7, 0.44), (-6.2, -0.38, 0.58, 0.42), (-7.2, -0.2, 0.44, 0.34), (-8.3, -0.02, 0.28, 0.18), (-8.95, 0.1, 0.16, 0.02)], 0, 3), "Falcon", 16)
+    # Lamps on the back
+    for y in (-1.05, -1.6):
+        p._blob([(y + 0.08, shell.top(0, shell.at(y)).z, 0.02, 0.01), (y + 0.04, shell.top(0, shell.at(y)).z, 0.07, 0.05), (y - 0.04, shell.top(0, shell.at(y)).z, 0.07, 0.05), (y - 0.08, shell.top(0, shell.at(y)).z, 0.02, 0.01)], "Dark", 8)
+    wing = Wing([(1.9, 0.85, -5.97, 0.1, 0.3), (6.65, -3.13, -4.82, 0.1, 0.09), (6.7, -3.3, -4.81, 0.1, 0.05)])
+    flap, aileron = (0.825, 0.73), (0.73, 0.66)
+    wing.build(p, "Falcon", [("Flap", 2.8, 4.74, flap, "Falcon"), ("Aileron", 4.78, 6.3, aileron, "Falcon")])
+    lead = lambda w, far: w.at(far)[1]
+    share = lambda far, t: lead(wing, far) + (wing.at(far)[2] - lead(wing, far)) * t
+    for side in (1, -1):
+        # Joints of the slats, the flaps and the ailerons
+        trim(p, wing, side, [(far, lead(wing, far) - 0.45, lead(wing, far) - 0.51) for far in (2.45, 3.4, 4.4, 5.4, 6.5)], "FalconEdge")
+        for start, end, (t0, t1) in ((2.8, 4.74, flap), (4.78, 6.3, aileron)):
+            ends = share(start, t0), share(end, t1)
+            trim(p, wing, side, [(start + (end - start) * k, ends[0] + (ends[1] - ends[0]) * k + 0.085, ends[0] + (ends[1] - ends[0]) * k + 0.025) for k in (0, 0.5, 1)], "FalconEdge")
+        for far, t in ((2.74, flap[0]), (6.31, aileron[1])):
+            trim(p, wing, side, [(far, share(far, t) + 0.085, wing.at(far)[2] + 0.02), (far + 0.05, share(far, t) + 0.085, wing.at(far)[2] + 0.02)], "FalconEdge")
+    # Upper right and lower left
+    white_roundel(p, wing, 1, 1, 4.75, -2.95, 0.46)
+    white_roundel(p, wing, -1, -1, 4.75, -2.95, 0.46)
+    # Fins that lean outwards and back
     for side, name in ((1, "RudderRight"), (-1, "RudderLeft")):
-        lean = lambda z: side * (z - 0.3) * 0.5
-        fin = Wing([(0.3, -3.0, -7.15, lean(0.3), 0.2), (3.05, -5.5, -7.6, lean(3.05), 0.08), (3.35, -6.0, -7.55, lean(3.35), 0.05)], fin=side * 2.05)
-        fin.build(p, [(0, "FalconFin"), (2.8, "Livery")], [(name, 0.75, 2.76, (0.74, 0.7), "FalconFin")])
+        lean = lambda z: side * (z - 0.3) * 0.48
+        fin = Wing([(0.3, -3.75, -6.35, lean(0.3), 0.2), (2.85, -5.7, -7.9, lean(2.85), 0.07)], fin=side * 1.34)
+        fin.build(p, [(0, "FalconFin"), (2.6, "Livery")], [(name, 0.85, 2.56, (0.64, 0.64), "FalconFin")])
+        hinge = lambda z: fin.at(z)[1] + (fin.at(z)[2] - fin.at(z)[1]) * 0.64
+        trim(p, fin, 1, [(z, hinge(z) + 0.085, hinge(z) + 0.025) for z in (0.85, 1.7, 2.56)], "FalconEdge")
         for up in (1, -1):
-            turkish_flag(p, fin, 2.0, -5.62, 0.62, up)
+            turkish_flag(p, fin, 1.75, -5.45, 0.5, up)
     # Doors of the weapon bays
-    for x in (0.12, 0.98):
+    for x in (0.12, 1.0):
         for side in (1, -1):
-            p.box((side * x, 0.6, -1.065 if x < 0.5 else -1.085), (0.018, 5.0, 0.05), "Dark")
-    for y in (3.1, -1.9):
+            p.box((side * x, 0.4, -0.905), (0.018, 4.4, 0.05), "Dark")
+    for y in (2.6, -1.8):
         for side in (1, -1):
-            p.box((side * 0.55, y, -1.07), (0.86, 0.018, 0.05), "Dark")
+            p.box((side * 0.56, y, -0.9), (0.88, 0.018, 0.06), "Dark")
     # Port of the gun on the right shoulder
-    p.box((1.62, 2.6, 0.56), (0.12, 0.8, 0.1), "Dark")
-    p.fittings((0, 0.4, 1.02, 0.16), (-0.5, 8.0, -0.3), (6.72, -3.2, 0.09))
+    p.faces_to([on_top(x, y) for x, y in ((1.3, 3.15), (1.4, 3.0), (1.4, 2.4), (1.3, 2.55))], "Dark", (0, 0, 1))
+    p.fittings((0, -2.2, 0.95, 0.14), (-0.5, 8.6, -0.4), (6.7, -3.5, 0.1))
     p.finish()
-    tail = Wing([(2.3, -5.7, -8.9, 0.02, 0.16), (4.75, -8.0, -9.95, -0.04, 0.06), (5.05, -8.6, -9.9, -0.05, 0.04)])
+    tail = Wing([(2.0, -5.3, -9.97, 0.02, 0.15), (4.9, -7.3, -9.18, 0.02, 0.06), (4.95, -7.45, -9.16, 0.02, 0.03)])
     for side, name in ((1, "ElevatorRight"), (-1, "ElevatorLeft")):
-        moving_tail(name, tail, side, (2.3, -7.4, 0.02), "Falcon")
+        t = Part(name, (side * 2.0, -7.3, 0.02))
+        t.painted = True
+        tail._strip(t, side, [s[0] for s in tail.stations], ["Falcon", "Falcon"], None)
+        t.finish()
 
 
 def rocket():

@@ -408,6 +408,24 @@ describe('team battle', () => {
     }
   });
 
+  it('has a clear place of its own for each of eight players, even all in one team', () => {
+    for (const definition of ALL_MISSIONS) {
+      const terrain = terrainOf(definition.map);
+      const simulation = new GameSimulation(definition, terrain, new RapierCollisionWorld(terrain), 3);
+      const team = definition.mode === 'teams' ? 'gold' : undefined;
+      for (let i = 0; i < 8; i++) simulation.addPilot({ id: `p${i}`, callsign: `P${i}`, model: 'kaan', team });
+      const players = [...simulation.world.aircraft].filter(({ id }) => /^p\d$/.test(id));
+      expect(players).toHaveLength(8);
+      for (const a of players) {
+        for (let t = 0; t <= 5; t++) {
+          const { x, y, z } = addScaled(a.position, a.velocity, t);
+          expect(y - terrain.skylineAt(x, z)).toBeGreaterThan(definition.mode === 'coop' ? 15 : 60);
+        }
+        for (const b of players) if (a !== b) expect(distance(a.position, b.position)).toBeGreaterThan(definition.mode === 'coop' ? 27 : 150);
+      }
+    }
+  });
+
   it('starts new aircraft away from the enemy and clear of the ground', () => {
     for (const definition of BATTLES) {
       const { world } = createSimulation(definition);

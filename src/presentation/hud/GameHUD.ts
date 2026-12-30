@@ -16,6 +16,7 @@ import { Radar } from './Radar';
 import { GStrain } from './strain';
 
 const MESSAGE_SECONDS = 4;
+const SHORT_LIST = 4;
 const SVG = 'http://www.w3.org/2000/svg';
 const DIAL_RADIUS = 52;
 /** The dials are open at the bottom. */
@@ -289,8 +290,11 @@ export class GameHUD {
       const ranked = text ? [...mission.pilots].sort((a, b) => scoreOf(b) - scoreOf(a)) : [];
       const row = (name: string, score: number | string, livery: string, className = ''): HTMLElement =>
         h('li', { className, style: `--livery:${livery}` }, h('span', {}, name), h('b', {}, String(score)));
+      // Small screens have room for four: the best, and always the own one.
+      const place = ranked.findIndex((p) => p.id === ownId);
+      const short = (p: PilotRecord): boolean => ranked.indexOf(p) < (place < SHORT_LIST ? SHORT_LIST : SHORT_LIST - 1) || p.id === ownId;
       const rowsOf = (pilots: typeof ranked): HTMLElement[] =>
-        pilots.map((p) => row(p.callsign, ladder ? shortRung(ladder, p.points) : scoreOf(p), liveryOf(p.id, mission.pilots)));
+        pilots.map((p) => row(p.callsign, ladder ? shortRung(ladder, p.points) : scoreOf(p), liveryOf(p.id, mission.pilots), short(p) ? '' : 'rest'));
       this.scores.replaceChildren(
         ...mission.teams.flatMap(({ team, points }) => [
           row(TEAM_NAMES[team], points, TEAM_COLOURS[team], 'team'),

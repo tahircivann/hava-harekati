@@ -5,7 +5,7 @@ import { GuestSession } from '../src/application/GuestSession';
 import { HostRoom, MAX_PILOTS } from '../src/application/HostRoom';
 import { HostSession } from '../src/application/HostSession';
 import type { GuestNetwork, HostNetwork, VoiceLine } from '../src/application/network';
-import { decodeGuestMessage, encode, packInput, PROTOCOL_VERSION, unpackInput } from '../src/application/protocol';
+import { decodeGuestMessage, decodeHostMessage, encode, packInput, PROTOCOL_VERSION, unpackInput, type Snapshot } from '../src/application/protocol';
 import { HOMING_ROCKET, type PlayerModel } from '../src/domain/aircraft/AircraftSpec';
 import { NEUTRAL_INPUT, type ControlInput } from '../src/domain/flight/ControlInput';
 import { CAMPAIGN, campaignIndex, DOGFIGHT, findMission, STANDARD_RULES, TEAM_BATTLE, TOURNAMENT, withRules, type BattleRules } from '../src/domain/mission/missions';
@@ -117,6 +117,20 @@ describe('protocol', () => {
     expect(hello).toMatchObject({ callsign: 'x'.repeat(14), model: 'swift' });
   });
 
+  it('packs aircraft without losing anything', () => {
+    const terrain = terrainOf('bay');
+    const sent: Snapshot[] = [];
+    const session = new HostSession(TEAM_BATTLE, terrain, new RapierCollisionWorld(terrain), 3, { id: 'host', callsign: 'Host', model: 'kaan', team: 'gold' }, (_id, snapshot) => sent.push(snapshot));
+    session.addGuest({ id: 'guest', callsign: 'Guest', model: 'f16', team: 'blue' });
+    for (let i = 0; i < 90; i++) session.advance(TICK, { ...NEUTRAL_INPUT, steerX: 0.7, steerY: 0.4, boost: true, airbrake: i > 60, flaps: true });
+    for (const snapshot of sent) {
+      const received = decodeHostMessage(encode(snapshot)) as Snapshot;
+      expect(received.aircraft).toEqual(JSON.parse(JSON.stringify(snapshot.aircraft, (_key, value: unknown) => (typeof value === 'number' ? Math.round(value * 1000) / 1000 : value))));
+    }
+    expect(sent[0]!.mission).not.toBeNull();
+    expect(sent.some(({ mission }) => mission === null)).toBe(true);
+  });
+
   it('packs inputs without losing buttons', () => {
     const input: ControlInput = {
       aim: null,
@@ -140,15 +154,16 @@ describe('protocol', () => {
 });
 
 describe('rooms', () => {
-  it('admits friends, announces them and turns away the fifth pilot', () => {
+  it('admits friends, announces them and turns away whoever comes when it is full', () => {
     const internet = new FakeInternet(0.05, 0);
     const room = openHostRoom(internet);
-    const guests = ['a', 'b', 'c', 'd'].map((id) => joinAs(internet, id, 'Ace'));
+    const guests = Array.from({ length: MAX_PILOTS }, (_, i) => joinAs(internet, `g${i}`, 'Ace'));
     internet.pass(1);
     internet.pass(1);
     expect(room.pilots).toHaveLength(MAX_PILOTS);
-    expect(guests[0]!.joined.roster).toEqual(['Host', 'Ace', 'Ace 2', 'Ace 3']);
-    expect(guests[3]!.joined.closed).toContain('full');
+    expect(guests[0]!.joined.roster).toEqual(['Host', 'Ace', ...Array.from({ length: MAX_PILOTS - 2 }, (_, i) => `Ace ${i + 2}`)]);
+    for (const team of ['gold', 'blue']) expect(room.pilots.filter((p) => p.team === team)).toHaveLength(MAX_PILOTS / 2);
+    expect(guests.at(-1)!.joined.closed).toContain('full');
   });
 
   it('refuses a different version of the game', () => {

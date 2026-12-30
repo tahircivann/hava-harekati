@@ -1,6 +1,6 @@
 # Hava Harekatı
 
-An arcade flight combat game for the browser. Defend an island bay, Istanbul or Warsaw against raiders, or fight among the high Kaçkar mountains, alone or with up to three friends.
+An arcade flight combat game for the browser. Defend an island bay, Istanbul or Warsaw against raiders, or fight among the high Kaçkar mountains, alone or with up to seven friends.
 
 ![A Kestrel fighter flying towards an island with raiders ahead](docs/screenshot.jpg)
 
@@ -72,7 +72,7 @@ There are four missions on the island bay, played in order, and two on each city
 1. Choose **Fly with friends**, enter your name, then **Open a room**.
 2. Send your friends the invite link or the five-character code.
 3. Everyone chooses an aircraft in the lobby.
-4. Pick a map (Island bay, Istanbul, Warsaw or the Kaçkar mountains, which only have battles), then a mission (you fly together), **Dogfight** (first to 10 points), **Team battle** (first team to 10 points) or **Kartal Turnuvası** (5 kills with every aircraft). For a team battle the host decides who flies for Gold or Blue and how many computer pilots each team gets, with up to four aircraft in a team. You can also choose the time of day: dawn, day, sunset or night.
+4. Pick a map (Island bay, Istanbul, Warsaw or the Kaçkar mountains, which only have battles), then a mission (you fly together), **Dogfight** (first to 10 points), **Team battle** (first team to 10 points) or **Kartal Turnuvası** (5 kills with every aircraft). For a team battle the host decides who flies for Gold or Blue and how many computer pilots each team gets. You can also choose the time of day: dawn, day, sunset or night.
 5. Your friends press **Ready**. When everyone is ready, choose **Take off together**. You can also start without waiting.
 
 **Voice chat:** choose **Turn on voice chat** in the room or in the flight menu and allow the microphone. Friends hear you only while you hold Space (on a phone: tap **Talk** to start and again to stop). Listening needs no microphone.

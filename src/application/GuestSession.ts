@@ -78,7 +78,7 @@ export class GuestSession implements GameSession {
     this.silence = 0;
     if (this.snapshots.length === 0) this.playhead = snapshot.tick - INTERPOLATION_TICKS;
     this.snapshots.push(snapshot);
-    this.mission = snapshot.mission;
+    this.mission = snapshot.mission ?? this.mission;
 
     for (const [id, health] of snapshot.structures) {
       this.world.findStructure(id)?.synchronize(health);

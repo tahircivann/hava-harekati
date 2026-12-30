@@ -24,11 +24,14 @@ export const TICK_RATE = 60;
 export const TICK = 1 / TICK_RATE;
 
 const SERVICE_PER_SECOND = 0.4;
-const LAUNCH_SLOTS = 4;
+/** In a dogfight, eighths of the circle around the arena. The first four pilots are as far apart as possible. */
+const ARENA_SLOTS = [0, 2, 4, 6, 1, 3, 5, 7];
 /** In battles between players there are no spares to run out of. Instead the next aircraft needs a repair first. AI pilots cannot repair, so they are spared this. */
 const BATTLE_RELAUNCH_HEALTH = 0.5;
 /** Radians between the places where a team appears, on its own side of the map. */
 const TEAM_SPREAD = 0.2;
+/** Places of a team, from the middle outwards. All eight are only taken if everybody flies on one side. */
+const TEAM_SLOTS = [-0.5, 0.5, -1.5, 1.5, -2.5, 2.5, -3.5, 3.5];
 /** Where AI pilots look for a fight: around the middle of the map. */
 const ARENA_ROUTE = [vec3(0, 420, -500), vec3(500, 420, 0), vec3(0, 420, 500), vec3(-500, 420, 0)];
 
@@ -324,10 +327,9 @@ export class GameSimulation {
     const queue = mode === 'teams' ? faction : '';
     const launched = this.launches.get(queue) ?? 0;
     this.launches.set(queue, launched + 1);
-    const slot = launched % LAUNCH_SLOTS;
-    if (mode === 'coop') return this.world.runwayLaunch(slot);
-    if (mode === 'versus') return this.world.arenaLaunch((slot / LAUNCH_SLOTS) * Math.PI * 2);
+    if (mode === 'coop') return this.world.runwayLaunch(launched % ARENA_SLOTS.length);
+    if (mode === 'versus') return this.world.arenaLaunch((ARENA_SLOTS[launched % ARENA_SLOTS.length]! / ARENA_SLOTS.length) * Math.PI * 2);
     const side = faction === 'blue' ? Math.PI : 0;
-    return this.world.arenaLaunch(side + (slot - (LAUNCH_SLOTS - 1) / 2) * TEAM_SPREAD);
+    return this.world.arenaLaunch(side + TEAM_SLOTS[launched % TEAM_SLOTS.length]! * TEAM_SPREAD);
   }
 }

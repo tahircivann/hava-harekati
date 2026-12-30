@@ -1108,6 +1108,9 @@ button.primary:disabled {
     top: 92px;
   }
   /* Four pilots fit above the buttons. */
+  .scores .rest {
+    display: none;
+  }
   .scores li {
     margin-bottom: 2px;
     padding: 0 10px;

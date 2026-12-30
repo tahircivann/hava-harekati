@@ -207,7 +207,7 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
       roundsPerSecond: 18,
       muzzleSpeed: 500,
       spread: 0.0045,
-      muzzles: [vec3(1.62, 0.56, -3.1)],
+      muzzles: [vec3(1.35, 0.56, -3.2)],
     },
     // Two engines make it the fastest of all, but it is large: easy to hit, and slower to roll than the F-16.
     flight: {

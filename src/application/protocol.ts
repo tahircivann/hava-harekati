@@ -11,7 +11,7 @@ import type { Faction } from '../domain/shared/Faction';
 import type { Pilot } from './GameSimulation';
 
 /** Raise whenever messages or game rules change, so old and new builds do not meet in one room. */
-export const PROTOCOL_VERSION = 20;
+export const PROTOCOL_VERSION = 21;
 
 export interface AircraftState {
   readonly id: string;
@@ -30,7 +30,8 @@ export interface Snapshot {
   readonly aircraft: readonly AircraftState[];
   readonly rockets: readonly RocketState[];
   readonly structures: readonly (readonly [id: string, health: number])[];
-  readonly mission: MissionStatus;
+  /** Null while nothing but the clock has changed: it is large, and guests keep the last one. */
+  readonly mission: MissionStatus | null;
   readonly events: readonly GameEvent[];
 }
 
@@ -115,9 +116,45 @@ export const unpackInput = (packed: PackedInput): ControlInput =>
     smoke: (packed[5] & 32) !== 0,
   });
 
+/** An aircraft without the names of its fields. They would be most of what a host has to send. */
+type PackedAircraft = readonly [
+  id: string,
+  callsign: string,
+  /** Empty when the pilot flies for themselves: then it is the id. */
+  faction: string,
+  model: AircraftModel,
+  flight: readonly (number | boolean)[],
+  loadout: readonly number[],
+];
+
+const packAircraft = ({ id, callsign, faction, model, flight: f, loadout: l }: AircraftState): PackedAircraft => [
+  id,
+  callsign,
+  faction === id ? '' : faction,
+  model,
+  [f.position.x, f.position.y, f.position.z, f.attitude.yaw, f.attitude.pitch, f.attitude.bank, f.speed, f.load, f.rollRate, f.swing, f.throttle, f.boostCharge, f.boosting, f.flaps, f.braking],
+  [l.health, l.ammo, l.bombs, l.rockets, l.smoke, l.smokeTime],
+];
+
+const unpackAircraft = ([id, callsign, faction, model, flight, loadout]: PackedAircraft): AircraftState => {
+  const [x, y, z, yaw, pitch, bank, speed, load, rollRate, swing, throttle, boostCharge, boosting, flaps, braking] = flight as readonly number[] as FlightNumbers;
+  const [health, ammo, bombs, rockets, smoke, smokeTime] = loadout as LoadoutNumbers;
+  return {
+    id,
+    callsign,
+    faction: faction || id,
+    model,
+    flight: { position: { x, y, z }, attitude: { yaw, pitch, bank }, speed, load, rollRate, swing, throttle, boostCharge, boosting: Boolean(boosting), flaps, braking: Boolean(braking) },
+    loadout: { health, ammo, bombs, rockets, smoke, smokeTime },
+  };
+};
+type N = number;
+type FlightNumbers = readonly [N, N, N, N, N, N, N, N, N, N, N, N, N, N, N];
+type LoadoutNumbers = readonly [N, N, N, N, N, N];
+
 /** Text for the wire. Three decimals are millimetres and milliradians, more would be wasted. */
 export const encode = (message: HostMessage | GuestMessage): string =>
-  JSON.stringify(message, (_key, value: unknown) =>
+  JSON.stringify(message.type === 'snapshot' ? { ...message, aircraft: message.aircraft.map(packAircraft) } : message, (_key, value: unknown) =>
     typeof value === 'number' && !Number.isInteger(value) ? Math.round(value * 1000) / 1000 : value,
   );
 
@@ -170,5 +207,7 @@ const HOST_MESSAGE_TYPES = new Set(['welcome', 'refused', 'roster', 'start', 'lo
 /** Guests trust the host they chose to join and only check that the message is one of ours. */
 export const decodeHostMessage = (text: string): HostMessage | null => {
   const raw = parse(text);
-  return raw && HOST_MESSAGE_TYPES.has(String(raw.type)) ? (raw as unknown as HostMessage) : null;
+  if (!raw || !HOST_MESSAGE_TYPES.has(String(raw.type))) return null;
+  if (raw.type === 'snapshot') return { ...(raw as unknown as Snapshot), aircraft: (raw.aircraft as PackedAircraft[]).map(unpackAircraft) };
+  return raw as unknown as HostMessage;
 };

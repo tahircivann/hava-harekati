@@ -8,7 +8,7 @@ import { HostSession } from './HostSession';
 import type { HostNetwork, VoiceLine } from './network';
 import { decodeGuestMessage, encode, PROTOCOL_VERSION, type GuestMessage, type HostMessage, type Snapshot } from './protocol';
 
-export const MAX_PILOTS = 4;
+export const MAX_PILOTS = 8;
 
 type Hello = Extract<GuestMessage, { type: 'hello' }>;
 

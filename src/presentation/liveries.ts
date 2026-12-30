@@ -1,6 +1,7 @@
 import type { Team } from '../domain/shared/Faction';
 
-const LIVERIES = ['#f2b632', '#e2613e', '#4aa7dc', '#9ac64f'] as const;
+/** One for every pilot in a full room. */
+const LIVERIES = ['#f2b632', '#e2613e', '#4aa7dc', '#9ac64f', '#b58af0', '#f58fbf', '#3fd0b6', '#f6f3ea'] as const;
 const WINGMAN = '#e8e0cc';
 
 export const TEAM_COLOURS: Readonly<Record<Team, string>> = { gold: LIVERIES[0], blue: LIVERIES[2] };

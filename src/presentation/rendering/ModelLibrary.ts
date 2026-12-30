@@ -69,6 +69,9 @@ const PAINT_ROUGHNESS = 0.4;
 /** Slightly different values tell the shader what kind of skin it paints. */
 const BARE_METAL_ROUGHNESS = 0.3;
 const CAMOUFLAGE_ROUGHNESS = 0.46;
+/** The smooth coat of a stealth aircraft, whose GLB materials all begin with this. */
+const COATED = 'Falcon';
+const COATED_ROUGHNESS = 0.49;
 /** GLB materials of aircraft that get a camouflage pattern, and those that are not painted at all. */
 const CAMOUFLAGED: ReadonlySet<string> = new Set(['Drab', 'Slate', 'Maroon', 'Olive', 'Earth']);
 const BARE: ReadonlySet<string> = new Set(['Silver', 'Steel']);
@@ -115,7 +118,7 @@ const canopyMaterial = new MeshStandardMaterial({ color: '#9fc4cc', transparent:
 /** Where the jets leave the engines. Aircraft that are not in here have exhaust pipes. */
 const NOZZLES: Readonly<Partial<Record<AircraftModel, readonly Vector3[]>>> = {
   f16: [new Vector3(0, 0.1, 6.6)],
-  kaan: [new Vector3(-1.05, 0.03, 8), new Vector3(1.05, 0.03, 8)],
+  kaan: [new Vector3(-1.09, 0.03, 7.6), new Vector3(1.09, 0.03, 7.6)],
 };
 export const isJet = (model: AircraftModel): boolean => model in NOZZLES;
 /** Pipes closer together than this belong to one row. */
@@ -340,7 +343,7 @@ const bakeColours = (node: Object3D, livery: Color | null, polished: boolean, fl
     for (let i = 0; i < colours.length; i += 3) colour.toArray(colours, i);
     geometry.setAttribute('color', new BufferAttribute(colours, 3));
     const glass = material.roughness < 0.5;
-    const skin = SOFT.has(material.name) ? SOFT_ROUGHNESS : SOLID.has(material.name) ? SOLID_ROUGHNESS : CAMOUFLAGED.has(material.name) ? CAMOUFLAGE_ROUGHNESS : BARE.has(material.name) ? BARE_METAL_ROUGHNESS : PAINT_ROUGHNESS;
+    const skin = SOFT.has(material.name) ? SOFT_ROUGHNESS : SOLID.has(material.name) ? SOLID_ROUGHNESS : CAMOUFLAGED.has(material.name) ? CAMOUFLAGE_ROUGHNESS : BARE.has(material.name) ? BARE_METAL_ROUGHNESS : material.name.startsWith(COATED) ? COATED_ROUGHNESS : PAINT_ROUGHNESS;
     const roughness = glass ? GLASS_ROUGHNESS : polished ? skin : BUILDING_ROUGHNESS;
     const glow = material.name.startsWith(LAMP) ? 1 : floodlight;
     const finish = Float32Array.from({ length: (colours.length / 3) * 2 }, (_, i) => (i % 2 === 0 ? roughness : glow));

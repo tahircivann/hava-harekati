@@ -86,7 +86,7 @@ A mission with `mode: 'versus'` makes every pilot a faction of their own. `rival
 With `mode: 'teams'` the faction of a pilot is their team, `gold` or `blue`. Everything that asks for friend or foe therefore works without knowing about teams.
 
 - `HostRoom` puts everybody who joins on the smaller side. The host moves pilots (`assignTeam`) and sets the number of AI pilots (`planBots`).
-- `domain/mission/teams.ts` turns that plan into numbers, for the lobby and for the simulation alike: at most four aircraft in a team and never none.
+- `domain/mission/teams.ts` turns that plan into numbers, for the lobby and for the simulation alike: AI pilots fill a team up to four aircraft, and it is never empty. Players may be more.
 - `GameSimulation.balanceTeams` applies it at the start and whenever somebody joins or leaves. The AI pilots come from `rivals`.
 - `MissionManager` counts the score of a team apart from its pilots, so it stays when a pilot leaves.
 
@@ -104,7 +104,7 @@ An aircraft in smoke is `hidden`: no lock, no aim assist, no marker or radar for
 
 ## Multiplayer
 
-- The host's browser runs the only real simulation and sends its state 20 times per second.
+- The host's browser runs the only real simulation and sends its state 20 times per second. A room holds eight pilots (`MAX_PILOTS`). What the host has to upload grows with the square of the pilots, so `protocol.ts` sends aircraft without field names, and the scores only when something has happened or every fifth of a second.
 - Guests send only their control input. They cannot claim hits or positions.
 - A guest's own aircraft reacts immediately: the guest predicts it with the same `FlightController`, then replays the inputs the host has not confirmed yet.
 - All other aircraft are drawn about 0.12 seconds in the past, so their movement stays smooth.

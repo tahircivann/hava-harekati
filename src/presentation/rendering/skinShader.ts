@@ -58,7 +58,8 @@ const TOOLS = /* glsl */ `
 const SKIN = /* glsl */ `
   float painted = step(0.25, vFinish.x) * step(vFinish.x, 0.5);
   float bare = painted * step(vFinish.x, 0.35);
-  float camouflage = painted * step(0.43, vFinish.x);
+  float coated = painted * step(0.475, vFinish.x);
+  float camouflage = painted * step(0.43, vFinish.x) - coated;
   vec3 facing = abs(vFace);
   bool level = facing.y > max(facing.x, facing.z);
   bool upright = !level && facing.x > facing.z;
@@ -79,6 +80,8 @@ const SKIN = /* glsl */ `
   vec2 seam = abs(fract(skin / PANEL - 0.5) - 0.5) * PANEL;
   float toSeam = min(seam.x, seam.y);
   float panels = (1.0 - smoothstep(0.004, 0.004 + pixel * 0.7, toSeam)) * clamp(0.035 / pixel, 0.0, 1.0);
+  // Radar must not find an edge: the plates are filled and coated.
+  panels *= 1.0 - coated * 0.72;
   float dirt = smoothstep(0.46, 0.74, wear.r) * 0.2 + (0.5 - fine.g) * 0.22;
 
   // Two tones with a soft sprayed edge, not on the pale underside.
@@ -86,7 +89,7 @@ const SKIN = /* glsl */ `
   vec3 dark = diffuseColor.rgb * vec3(0.45, 0.52, 0.52);
   diffuseColor.rgb = mix(diffuseColor.rgb, dark, camouflage * smoothstep(0.485, 0.515, patch_));
   // No two plates have seen the same sun.
-  diffuseColor.rgb *= 1.0 + painted * (plateLuck - 0.5) * 0.09;
+  diffuseColor.rgb *= 1.0 + painted * (plateLuck - 0.5) * 0.09 * (1.0 - coated * 0.7);
   diffuseColor.rgb *= 1.0 - mix(dirt * 1.1, dirt + panels * 0.3, painted);
 
   #ifdef FINE_SKIN
@@ -95,13 +98,13 @@ const SKIN = /* glsl */ `
     if (close > 0.0) {
       vec2 along = (fract(skin / 0.09) - 0.5) * 0.09;
       float rivet = min(length(vec2(seam.x - 0.035, along.y)), length(vec2(seam.y - 0.035, along.x)));
-      diffuseColor.rgb *= 1.0 - painted * close * 0.35 * (1.0 - smoothstep(0.006, 0.006 + pixel, rivet));
+      diffuseColor.rgb *= 1.0 - (painted - coated) * close * 0.35 * (1.0 - smoothstep(0.006, 0.006 + pixel, rivet));
     }
   #endif
 
   // Wind and boots take the paint off where the skin meets the air and around the seams.
   float worn = fine.r * 0.7 + wear.g * 0.3 + smoothstep(0.4, 0.95, -vFace.z) * 0.11 + (1.0 - smoothstep(0.0, 0.08, toSeam)) * 0.09;
-  float bared = painted * (1.0 - bare) * smoothstep(0.725, 0.755, worn);
+  float bared = painted * (1.0 - bare) * (1.0 - coated) * smoothstep(0.725, 0.755, worn);
 
   // Around the hull without a jump, unlike the projection above.
   float around = abs(vPlace.x) - vPlace.y;

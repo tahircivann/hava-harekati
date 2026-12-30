@@ -8,7 +8,7 @@ import { CAMPAIGN, missionsOn, nextMission, withRules, type BattleRules } from '
 import { WORLD_MAPS } from '../../domain/world/maps';
 import { MAP_IDS } from '../../domain/world/maps/WorldMap';
 import { h, setText } from '../dom';
-import { computerPilots, MAX_TEAM_SIZE, type BotPlan } from '../../domain/mission/teams';
+import { computerPilots, type BotPlan } from '../../domain/mission/teams';
 import { TEAMS, type Team } from '../../domain/shared/Faction';
 import { liveryOf, TEAM_COLOURS, TEAM_NAMES } from '../liveries';
 import { shortRung } from '../ladder';
@@ -190,7 +190,7 @@ export class Menu {
       h('h2', {}, 'Fly with friends'),
       problem,
       name,
-      h('p', {}, 'Open a room and send the link to up to three friends. You choose the missions, and the game runs in your browser, so keep this tab open.'),
+      h('p', {}, 'Open a room and send the link to up to seven friends. You choose the missions, and the game runs in your browser, so keep this tab open.'),
       button('Open a room', () => named() && this.actions.openRoom(), code ? '' : 'primary'),
       h('p', {}, 'Got a code from a friend?'),
       h(
@@ -298,7 +298,7 @@ export class Menu {
       return h(
         'section',
         { style: `--livery:${TEAM_COLOURS[team]}` },
-        h('h3', {}, `${TEAM_NAMES[team]} team`, h('small', {}, `${players[team] + counts[team]} of ${MAX_TEAM_SIZE}`)),
+        h('h3', {}, `${TEAM_NAMES[team]} team`, h('small', {}, `${players[team] + counts[team]} aircraft`)),
         ...playersIn(team).map(({ id, callsign }) => {
           const move = button(`To ${other}`, () => this.actions.assignTeam(id, team === 'gold' ? 'blue' : 'gold'));
           move.id = `move-${id}`;

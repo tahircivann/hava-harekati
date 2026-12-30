@@ -11,6 +11,10 @@ import { GameSimulation, TICK, type Pilot } from './GameSimulation';
 import { describeAircraft, unpackInput, type GuestMessage, type Snapshot } from './protocol';
 
 const TICKS_PER_SNAPSHOT = 3;
+/** The scores go out this often, and at once when something has happened. */
+const TICKS_PER_STATUS = 12;
+/** Events that never change a score. */
+const CHATTER: ReadonlySet<GameEvent['type']> = new Set(['gunFired', 'aircraftHit', 'structureHit']);
 /** Inputs waiting beyond this are skipped, so a guest who lagged does not stay behind forever. */
 const MAX_WAITING_INPUTS = 10;
 
@@ -133,13 +137,16 @@ export class HostSession implements GameSession {
 
   private publish(): void {
     const { world, mission, tick } = this.simulation;
+    const status = mission.status();
+    // Places to fly to move with the enemy, so they have to be fresh.
+    const news = tick % TICKS_PER_STATUS === 0 || status.markers.length > 0 || this.guestEvents.some(({ type }) => !CHATTER.has(type));
     const shared = {
       type: 'snapshot',
       tick,
       aircraft: [...world.aircraft].map(describeAircraft),
       rockets: this.simulation.projectiles.rockets,
       structures: [...world.structures].map((s) => [s.id, s.health] as const),
-      mission: mission.status(),
+      mission: news ? status : null,
       events: this.guestEvents,
     } as const;
     this.guestEvents = [];
