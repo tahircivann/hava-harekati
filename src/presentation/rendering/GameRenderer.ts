@@ -33,6 +33,7 @@ import type { Terrain } from '../../domain/world/Terrain';
 import { SERVICE_HEIGHT, SERVICE_RADIUS } from '../../domain/world/WorldManager';
 import { liveryOf } from '../liveries';
 import type { Quality } from '../settings';
+import { markHits, skinDetail, type AircraftSkin } from './AircraftSkin';
 import { ATMOSPHERES } from './atmosphere';
 import { BodyMotion, roughAir, seedOf } from './BodyMotion';
 import { SurfaceRig } from './ControlSurfaces';
@@ -60,6 +61,7 @@ const WING_TIP: Readonly<Record<AircraftFrame['model'], number>> = { kestrel: 5.
 
 interface AircraftView {
   readonly object: Object3D;
+  readonly skin: AircraftSkin;
   readonly propellers: readonly Propeller[];
   readonly motion: BodyMotion;
   readonly rig: SurfaceRig;
@@ -122,6 +124,7 @@ export class GameRenderer {
     installHaze();
     this.detail = createDetailTexture();
     modelDetail.value = this.detail;
+    skinDetail.fine = !weakDevice;
     this.sky = new Sky(this.scene, this.webgl, weakDevice, this.detail);
     this.terrain = terrain;
     this.scenery = this.sceneryOf(terrain);
@@ -207,6 +210,7 @@ export class GameRenderer {
   render(frame: Frame, events: readonly GameEvent[], camera: PerspectiveCamera, hideOwn: boolean, dt: number, still = false): void {
     this.time += dt;
     if (this.quality.observe(dt)) this.applyQuality();
+    markHits(events, frame.aircraft, (id) => this.aircraft.get(id)?.skin);
     for (const event of events) this.show(event);
     this.drawAircraft(frame, dt, still);
     const own = frame.own && this.aircraft.get(frame.own.aircraft.id);
@@ -297,6 +301,7 @@ export class GameRenderer {
       view.object.rotateX(clamp(aircraft.load * 0.016 * (80 / aircraft.speed) ** 2, -0.08, 0.17) - surfaces.flaps * 0.05);
       view.object.rotateY(-surfaces.rudder * 0.09);
       view.rig.move(surfaces);
+      view.skin.setDamage(1 - aircraft.health);
       view.rockets.forEach((rocket, i) => (rocket.visible = i < Math.ceil((aircraft.rockets / AIRCRAFT_SPECS[aircraft.model].maxRockets) * view.rockets.length)));
       for (const propeller of view.propellers) propeller.run(aircraft.speed, dt);
       this.trail(aircraft, view, own, dt);
@@ -313,7 +318,9 @@ export class GameRenderer {
     const propellers = object.children.filter((child) => child.name.startsWith('Prop')).map((blades) => new Propeller(blades));
     const rockets = object.children.filter((child) => child.name.startsWith('Rocket')).sort((a, b) => a.name.localeCompare(b.name));
     const smoke = new Color('#c9cccb').lerp(new Color(liveryOf(aircraft.id, pilots)), 0.72);
-    return { object, rig: new SurfaceRig(object), propellers, motion: new BodyMotion(aircraft.model, seedOf(aircraft.id)), rockets, smoke };
+    const skin = object.userData.skin as AircraftSkin;
+    skin.start(1 - aircraft.health);
+    return { object, skin, rig: new SurfaceRig(object), propellers, motion: new BodyMotion(aircraft.model, seedOf(aircraft.id)), rockets, smoke };
   }
 
   private trail(aircraft: AircraftFrame, view: AircraftView, own: boolean, dt: number): void {
@@ -425,7 +432,13 @@ export class GameRenderer {
 
   private addWreck(id: string, position: Vec3): void {
     const last = this.lastFrame?.aircraft.find((a) => a.id === id);
-    if (last) this.wrecks.add(last, this.models.create(last.model, liveryOf(id, this.lastFrame?.mission.pilots ?? [])), position);
+    if (!last) return;
+    const object = this.models.create(last.model, liveryOf(id, this.lastFrame?.mission.pilots ?? []));
+    // A wreck looks like the aircraft it was a moment ago, only worse.
+    const skin = object.userData.skin as AircraftSkin;
+    skin.start(1 - last.health, this.aircraft.get(id)?.skin);
+    skin.setDamage(1);
+    this.wrecks.add(last, object, position);
   }
 }
 
