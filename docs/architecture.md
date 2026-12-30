@@ -109,6 +109,7 @@ Raise `PROTOCOL_VERSION` in `src/application/protocol.ts` whenever messages or r
 - Panel lines, worn paint and camouflage of aircraft are drawn by the shader in `skinShader.ts`, so models need no textures. `AircraftSkin.ts` gives every aircraft its own damage and places of hits, with one shader program for all. The names of the GLB materials decide what is camouflaged or bare metal. An object called `Canopy` is see-through.
 - `rendering/BodyMotion.ts` rocks and shakes the drawn body of an aircraft by a degree or two. Guns, crosshair, camera and collisions use the true pose and must keep doing so. The camera distance does not change with speed either, the own aircraft pulls ahead a little instead.
 - `rendering/Wrecks.ts` lets shot-down aircraft fall in one of three ways (`fall.ts`). `breakWing.ts` cuts the wings off the normal model, so new aircraft need nothing extra.
+- `rendering/Gunfire.ts` draws tracers, muzzle flashes, sparks and spurts as streaks of one draw call (`Tracers.ts`). Every third bullet is a bright tracer. The smoke and dust around them are sprites of `Effects.ts`.
 - Shores: two surfaces at almost the same height flicker. `Terrain` therefore keeps every grid point at least 2 m away from sea level, and the water fades out at the water line. Keep both when changing the islands.
 
 ## Common changes

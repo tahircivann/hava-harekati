@@ -1,15 +1,12 @@
 import {
   AdditiveBlending,
-  BoxGeometry,
   Color,
   CylinderGeometry,
   DoubleSide,
-  DynamicDrawUsage,
   Group,
   InstancedMesh,
   Matrix4,
   Mesh,
-  MeshBasicMaterial,
   MeshStandardMaterial,
   ACESFilmicToneMapping,
   PCFShadowMap,
@@ -39,6 +36,7 @@ import { BodyMotion, roughAir, seedOf } from './BodyMotion';
 import { SurfaceRig } from './ControlSurfaces';
 import { Effects } from './Effects';
 import { createDetailTexture } from './detail';
+import { Gunfire } from './Gunfire';
 import { Landscape } from './Landscape';
 import { installHaze } from './haze';
 import { modelDetail, modelGlow, type ModelLibrary } from './ModelLibrary';
@@ -48,15 +46,11 @@ import { Sea } from './Sea';
 import { FOG_FAR, FOG_NEAR, Sky } from './Sky';
 import { Wrecks } from './Wrecks';
 
-const MAX_TRACERS = 500;
-const TRACER_LENGTH = 11;
 /** Per second. */
 const SMOKE_PUFFS = 42;
 const SHROUD_PUFFS = 26;
 /** Metres between two puffs behind a rocket. */
 const ROCKET_PUFF_GAP = 3;
-const GUARD_TRACER = new Color('#ffe48a');
-const RAIDER_TRACER = new Color('#ff6a3d');
 const WING_TIP: Readonly<Record<AircraftFrame['model'], number>> = { kestrel: 5.4, swift: 5, heron: 7.7, f16: 4.7, shrike: 5, pelican: 10.4 };
 
 interface AircraftView {
@@ -89,8 +83,8 @@ export class GameRenderer {
   private readonly scene = new Scene();
   private readonly sky: Sky;
   private readonly effects = new Effects();
+  private readonly gunfire = new Gunfire(this.effects);
   private readonly battle = new Group();
-  private readonly tracers: InstancedMesh;
   private readonly bombs: InstancedMesh;
   private readonly rockets: InstancedMesh;
   private readonly detail: Texture;
@@ -129,14 +123,6 @@ export class GameRenderer {
     this.terrain = terrain;
     this.scenery = this.sceneryOf(terrain);
     this.wrecks = new Wrecks(this.battle, this.effects, terrain);
-    this.tracers = new InstancedMesh(
-      new BoxGeometry(1, 1, 1),
-      new MeshBasicMaterial({ blending: AdditiveBlending, transparent: true, depthWrite: false, fog: false }),
-      MAX_TRACERS,
-    );
-    this.tracers.instanceMatrix.setUsage(DynamicDrawUsage);
-    this.tracers.frustumCulled = false;
-    this.tracers.setColorAt(0, GUARD_TRACER);
     this.bombs = new InstancedMesh(models.geometry('bomb'), new MeshStandardMaterial({ vertexColors: true }), 32);
     this.bombs.frustumCulled = false;
     this.rockets = new InstancedMesh(models.geometry('rocket'), new MeshStandardMaterial({ vertexColors: true }), 64);
@@ -147,7 +133,7 @@ export class GameRenderer {
       this.sky.group,
       this.place,
       this.battle,
-      this.tracers,
+      this.gunfire.object,
       this.bombs,
       this.rockets,
       this.landingZone,
@@ -179,6 +165,7 @@ export class GameRenderer {
     modelGlow.value = atmosphere.lamps;
     this.effects.setFog(this.sky.horizon, FOG_NEAR, FOG_FAR);
     this.effects.setBrightness(atmosphere.brightness);
+    this.gunfire.begin(atmosphere.brightness, FOG_NEAR, FOG_FAR);
     this.effects.clear();
     this.battle.clear();
     this.aircraft.clear();
@@ -211,12 +198,12 @@ export class GameRenderer {
     this.time += dt;
     if (this.quality.observe(dt)) this.applyQuality();
     markHits(events, frame.aircraft, (id) => this.aircraft.get(id)?.skin);
-    for (const event of events) this.show(event);
+    for (const event of events) this.show(event, frame);
     this.drawAircraft(frame, dt, still);
     const own = frame.own && this.aircraft.get(frame.own.aircraft.id);
     if (own) own.object.visible = !hideOwn;
     this.drawStructures(frame, dt);
-    this.drawProjectiles(frame, dt, camera);
+    this.drawProjectiles(frame, dt);
     this.wrecks.step(still ? 0 : dt);
     this.landingZone.visible = frame.mission.kind === 'returnToBase' && frame.mission.phase === 'active';
     this.landingZone.material.uniforms.uTime!.value = this.time;
@@ -241,19 +228,15 @@ export class GameRenderer {
     this.webgl.setSize(window.innerWidth, window.innerHeight, false);
   }
 
-  private show(event: GameEvent): void {
+  private show(event: GameEvent, frame: Frame): void {
     const { effects } = this;
     switch (event.type) {
-      case 'gunFired': {
-        const shooter = this.lastFrame?.aircraft.find((a) => a.id === event.by);
-        effects.muzzleFlash(event.origin, shooter?.velocity ?? vec3(0, 0, 0));
+      case 'gunFired':
+        this.gunfire.fire(event.by, event.origin, event.velocity, frame.aircraft.find((a) => a.id === event.by));
         this.aircraft.get(event.by)?.motion.kick();
         break;
-      }
       case 'bulletImpact':
-        if (event.surface === 'water') effects.splash(event.position, 0.35);
-        else if (event.surface === 'ground') effects.dust(event.position, 0.7);
-        else effects.sparks(event.position);
+        this.gunfire.hit(event.position, event.surface, this.lastFrame);
         break;
       case 'bombExploded':
         effects.explosion(event.position, 1.25);
@@ -386,26 +369,24 @@ export class GameRenderer {
     }
   }
 
-  private drawProjectiles(frame: Frame, dt: number, camera: PerspectiveCamera): void {
+  private drawProjectiles(frame: Frame, dt: number): void {
     const matrix = new Matrix4();
     const position = new Vector3();
     const direction = new Vector3();
     const rotation = new Quaternion();
     const size = new Vector3();
     const forward = new Vector3(0, 0, -1);
-    const side = frame.own?.aircraft.faction ?? GUARD;
-    const raiders = new Set(frame.aircraft.filter((a) => a.faction !== side).map((a) => a.id));
-    let tracers = 0;
     let bombs = 0;
     let rockets = 0;
-    for (const { kind, ownerId, homing, position: at, velocity } of frame.projectiles) {
+    for (const { kind, homing, position: at, velocity } of frame.projectiles) {
+      if (kind === 'bullet') continue;
       position.set(at.x, at.y, at.z);
       rotation.setFromUnitVectors(forward, direction.set(velocity.x, velocity.y, velocity.z).normalize());
       if (kind === 'bomb') {
         if (bombs < this.bombs.instanceMatrix.count) {
           this.bombs.setMatrixAt(bombs++, matrix.compose(position, rotation, size.setScalar(1.3)));
         }
-      } else if (kind === 'rocket') {
+      } else {
         if (rockets < this.rockets.instanceMatrix.count) {
           this.rockets.setMatrixAt(rockets++, matrix.compose(position, rotation, size.setScalar(homing ? 1.3 : 0.9)));
         }
@@ -413,17 +394,9 @@ export class GameRenderer {
         const behind = (metres: number): Vec3 => addScaled(at, velocity, -metres / speed);
         this.effects.flame(behind(2.4), velocity, 1.6);
         for (let gone = Math.random() * ROCKET_PUFF_GAP; gone < speed * dt; gone += ROCKET_PUFF_GAP) this.effects.rocketTrail(behind(3 + gone));
-      } else if (tracers < MAX_TRACERS) {
-        // Never thinner than about a pixel, or distant tracers flicker.
-        const width = Math.max(0.16, camera.position.distanceTo(position) * 0.0011);
-        this.tracers.setMatrixAt(tracers, matrix.compose(position, rotation, size.set(width, width, TRACER_LENGTH)));
-        const hostile = raiders.has(ownerId) || !frame.aircraft.some((a) => a.id === ownerId);
-        this.tracers.setColorAt(tracers++, hostile ? RAIDER_TRACER : GUARD_TRACER);
       }
     }
-    this.tracers.count = tracers;
-    this.tracers.instanceMatrix.needsUpdate = true;
-    if (this.tracers.instanceColor) this.tracers.instanceColor.needsUpdate = true;
+    this.gunfire.draw(frame, frame.own?.aircraft.faction ?? GUARD, dt);
     this.bombs.count = bombs;
     this.bombs.instanceMatrix.needsUpdate = true;
     this.rockets.count = rockets;
