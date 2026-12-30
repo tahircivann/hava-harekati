@@ -40,6 +40,7 @@ export class CameraController {
   private settled = false;
   /** Seconds since the own aircraft was lost. */
   private lost = 0;
+  private crashed = false;
   private view: (typeof VIEWS)[number] = 'chase';
   private chasing = false;
   private spectatedId: string | null = null;
@@ -156,9 +157,15 @@ export class CameraController {
   /** After a crash: stay where the camera is. After being shot down: glide on and watch the wreck fall. */
   private watch({ position, velocity }: AircraftFrame, wreck: Vec3 | null, dt: number): void {
     const { camera, terrain } = this;
+    // A wreck that lies on the ground from the start did not fall: that was a crash.
+    if (this.lost === 0) this.crashed = !wreck || wreck.y - terrain.surfaceAt(wreck.x, wreck.z) < 2;
     this.lost += dt;
-    if (wreck) {
-      camera.position.addScaledVector(toVector(velocity), 0.85 * Math.exp(-0.5 * this.lost) * dt);
+    if (wreck && !this.crashed) {
+      const way = toVector(velocity);
+      const ahead = camera.position.clone().addScaledVector(way, 0.4);
+      // Not into the side of a mountain.
+      const free = terrain.skylineAt(ahead.x, ahead.z) < camera.position.y;
+      if (free) camera.position.addScaledVector(way, 0.85 * Math.exp(-0.5 * this.lost) * dt);
       // A steep dive would soon be a dot, so the camera goes after it.
       const target = toVector(wreck);
       const beyond = Math.max(0, 1 - WATCH_DISTANCE / camera.position.distanceTo(target));
@@ -166,6 +173,7 @@ export class CameraController {
       const room = terrain.skylineAt(camera.position.x, camera.position.z) + 8;
       if (camera.position.y < room) camera.position.y = damp(camera.position.y, room, 3, dt);
     }
+    camera.position.y = Math.max(camera.position.y, terrain.surfaceAt(camera.position.x, camera.position.z) + 3);
     this.look.lerp(toVector(wreck ?? position).sub(camera.position).normalize(), 1 - Math.exp(-7 * dt)).normalize();
     camera.lookAt(camera.position.clone().add(this.look));
   }

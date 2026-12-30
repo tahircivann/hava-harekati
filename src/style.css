@@ -507,6 +507,47 @@ button.primary:disabled {
   display: none;
 }
 
+/* Full screen: next to the sheet of the menu, and in its corner where the sheet fills the screen */
+
+.full-screen {
+  position: fixed;
+  z-index: 1;
+  top: calc(14px + env(safe-area-inset-top));
+  left: 562px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  clip-path: none;
+}
+.full-screen i {
+  width: 18px;
+  height: 18px;
+  /* Four corners, turned inwards while the game fills the screen. */
+  --c: currentColor;
+  background:
+    linear-gradient(var(--c) 0 0) 0 0 / 7px 3px, linear-gradient(var(--c) 0 0) 0 0 / 3px 7px,
+    linear-gradient(var(--c) 0 0) 100% 0 / 7px 3px, linear-gradient(var(--c) 0 0) 100% 0 / 3px 7px,
+    linear-gradient(var(--c) 0 0) 0 100% / 7px 3px, linear-gradient(var(--c) 0 0) 0 100% / 3px 7px,
+    linear-gradient(var(--c) 0 0) 100% 100% / 7px 3px, linear-gradient(var(--c) 0 0) 100% 100% / 3px 7px;
+  background-repeat: no-repeat;
+}
+.full-screen.active i {
+  scale: 0.7;
+}
+.menu[hidden] ~ .full-screen {
+  display: none;
+}
+@media (max-width: 800px) {
+  .full-screen {
+    left: auto;
+    right: calc(12px + env(safe-area-inset-right));
+    padding: 9px 14px;
+  }
+  .full-screen span {
+    display: none;
+  }
+}
+
 /* Speed and reports */
 
 .speed {

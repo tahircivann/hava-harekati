@@ -124,8 +124,7 @@ export class InputController {
     this.letGo();
     this.touch.show(this.usesTouch);
     this.refusals = 0;
-    if (this.usesTouch) void goFullScreen();
-    else this.lockPointer();
+    if (!this.usesTouch) this.lockPointer();
   }
 
   /** Keeps the mouse from leaving the window. If the browser refuses, steering works without it. */
@@ -322,15 +321,4 @@ const keySpeed = (from: number, to: number): number => (to === 0 || from * to < 
 const shape = (v: number): number => {
   const strength = clamp((Math.abs(v) - DEAD_ZONE) / (1 - DEAD_ZONE), 0, 1);
   return Math.sign(v) * strength ** RESPONSE;
-};
-
-/** Phones only: hides the address bar and turns the picture sideways where the browser allows it. */
-const goFullScreen = async (): Promise<void> => {
-  try {
-    await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' });
-    const orientation = screen.orientation as ScreenOrientation & { lock?: (to: string) => Promise<void> };
-    await orientation.lock?.('landscape');
-  } catch {
-    // The game works in a normal window as well.
-  }
 };

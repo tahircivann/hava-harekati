@@ -140,7 +140,7 @@ export class GuestSession implements GameSession {
     this.triggerReleasedFor = input.fire ? 0 : this.triggerReleasedFor + TICK;
     if (own?.alive) {
       this.previousOwn = own.flight;
-      own.fly(keepInAirspace(own.flight, input), TICK);
+      this.predict(own, input);
       // Rockets and smoke come from the host. Only the seeker works here, for the marker on the screen.
       const predicted = { ...input, bomb: false, smoke: false };
       this.weapons.update(own, predicted, AIM_ASSIST.local, TICK);
@@ -158,6 +158,12 @@ export class GuestSession implements GameSession {
     }
   }
 
+  /** Whoever hits a mountain stays there until the host says what happened, instead of flying on inside it. */
+  private predict(own: Aircraft, input: ControlInput): void {
+    const { x, y, z } = own.position;
+    if (y > this.world.terrain.surfaceAt(x, z)) own.fly(keepInAirspace(own.flight, input), TICK);
+  }
+
   /** Rewinds the own aircraft to the host's state and replays the inputs the host has not seen yet. */
   private reconcile(state: AircraftState, acknowledged: number): void {
     this.unacknowledged = this.unacknowledged.filter((entry) => entry.sequence > acknowledged);
@@ -173,7 +179,7 @@ export class GuestSession implements GameSession {
       ammo: trusted ? local.ammo : state.loadout.ammo,
     });
     for (const { input } of this.unacknowledged) {
-      own.fly(keepInAirspace(own.flight, input), TICK);
+      this.predict(own, input);
     }
 
     const error = subtract(shown, own.position);

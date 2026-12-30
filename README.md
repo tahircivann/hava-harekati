@@ -28,6 +28,8 @@ Built with TypeScript, Three.js, Rapier and Vite. All models, sounds, missions a
 | M | Sound on / off |
 | I | Frames per second on / off |
 
+The **Full screen** button is next to the menu. Pressing Esc in flight opens the menu and also ends full screen, and **Back to the cockpit** brings it back. Safari on the iPhone does not offer full screen to web pages: use **Share**, then **Add to Home Screen**, and start the game from there.
+
 On phones and tablets, steer with the left thumb and use the buttons on the right. The aircraft flies at full power unless you hold **Brake**. The arrows are the rudder, and **Flaps** at the top left stays lit while the flaps are down.
 
 - **Steering with the mouse:** move the yellow ring to where you want to go. The aircraft rolls, pulls and follows. The white crosshair shows where the guns point. You can change **Mouse sensitivity** under **Controls and settings**.

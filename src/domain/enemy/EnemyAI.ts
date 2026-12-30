@@ -19,6 +19,7 @@ import {
 } from '../shared/math';
 import { between, type Random } from '../shared/random';
 import type { WorldManager } from '../world/WorldManager';
+import { levelTurn, wayAround } from './groundSense';
 
 export type Behaviour = 'patrol' | 'pursue' | 'attack' | 'evade' | 'strike' | 'withdraw';
 export type SkillLevel = 'rookie' | 'regular' | 'veteran';
@@ -62,6 +63,8 @@ interface PilotMind {
   evadeSide: number;
   burstClock: number;
   nextRocketAt: number;
+  /** The side on which it is flying around a mountain, 1 or -1, or 0. */
+  detourSide: number;
   /** When it will lay smoke, or null. */
   smokeAt: number | null;
   /** Bombers fly on after a pass before they turn back. */
@@ -106,6 +109,7 @@ export class EnemyAI {
       evadeSide: 1,
       burstClock: 0,
       nextRocketAt: FIRST_ROCKET,
+      detourSide: 0,
       smokeAt: null,
       runningOut: false,
     });
@@ -152,7 +156,7 @@ export class EnemyAI {
     const input = mind.orders.strikeGroup
       ? this.flyBomber(self, mind, mind.orders.strikeGroup)
       : this.flyFighter(self, mind, dt);
-    return this.avoidGround(self, this.useSpecials(self, mind, input.fire ? input : this.keepApart(self, input)));
+    return this.avoidGround(self, mind, this.useSpecials(self, mind, input.fire ? input : this.keepApart(self, input)));
   }
 
   private useSpecials(self: Aircraft, mind: PilotMind, input: ControlInput): ControlInput {
@@ -303,8 +307,14 @@ export class EnemyAI {
       : { ...input, steerX: clamp(input.steerX + push, -1, 1) };
   }
 
-  private avoidGround(self: Aircraft, input: ControlInput): ControlInput {
+  private avoidGround(self: Aircraft, mind: PilotMind, planned: ControlInput): ControlInput {
     const { position, velocity } = self;
+    const { terrain } = this.world;
+    const input = planned.aim ? { ...planned, aim: levelTurn(self, planned.aim, terrain) } : planned;
+    const heading = headingOf(velocity).yaw;
+    const detour = wayAround(self, input.aim ?? { yaw: heading - input.steerX, pitch: 0 }, mind.detourSide, terrain);
+    mind.detourSide = detour?.side ?? 0;
+    if (detour) return { ...input, aim: { yaw: detour.yaw, pitch: detour.pitch }, boost: false };
     let pull = 0;
     for (const seconds of [0.6, 1.4, 2.4, 3.6]) {
       const ahead = add(position, vec3(velocity.x * seconds, velocity.y * seconds, velocity.z * seconds));

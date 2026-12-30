@@ -321,6 +321,17 @@ describe('flying together over a slow connection', () => {
     expect(distance(shown.position, actual.position)).toBeLessThan(35);
   });
 
+  it('stops a guest at the mountain, although the host says so only later', () => {
+    let deepest = 0;
+    const { hostEvents } = fly(40, () => ({ ...NEUTRAL_INPUT, steerY: 0 }), findMission('dogfight-kackar')!, (_t, _host, guest) => {
+      const own = guest.frame().own?.aircraft;
+      const terrain = terrainOf('kackar');
+      if (own?.alive) deepest = Math.max(deepest, terrain.surfaceAt(own.position.x, own.position.z) - own.position.y);
+    });
+    expect(hostEvents.some((e) => e.type === 'aircraftDestroyed' && e.id === 'guest')).toBe(true);
+    expect(deepest).toBeLessThan(12);
+  });
+
   it('shows the same aircraft, mission and score on both sides', () => {
     const { host, guest } = fly(8, weave);
     const hostFrame = host.frame();

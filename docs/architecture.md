@@ -55,6 +55,8 @@ In battles a `Frame` marks enemies behind a mountain as `concealed`. `Sightings`
 
 `Diagnostics` watches the drawn frames, the link to the host and the steering. It keeps one line per second for the last minute, and only the player can copy the report out.
 
+The ground is an exception: `RapierCollisionWorld` checks hulls against `Terrain` itself, because Rapier's height field is a thin sheet and misses most boxes on steep slopes. Shots still use Rapier. Computer pilots look for a way around walls in `groundSense.ts`.
+
 Rapier only answers questions: what does this shot hit, and what does this aircraft touch. Flight is not a rigid-body simulation, because its own small model is easier to tune.
 
 ## Flight model

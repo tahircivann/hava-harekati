@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { CollisionWorld, Hit } from '../../domain/combat/CollisionWorld';
 import type { ImpactSurface } from '../../domain/shared/events';
-import { addScaled, distance, scale, subtract, vec3, type Attitude, type Vec3 } from '../../domain/shared/math';
+import { add, addScaled, distance, rotateByAttitude, scale, subtract, vec3, type Attitude, type Vec3 } from '../../domain/shared/math';
 import type { Terrain } from '../../domain/world/Terrain';
 
 interface Placed {
@@ -25,6 +25,12 @@ const attitudeToQuaternion = ({ yaw, pitch, bank }: Attitude): RAPIER.Quaternion
   );
 };
 
+/** Middle, nose, tail, wing tips and corners of a hull, as shares of its half extents. */
+const HULL_POINTS: readonly Vec3[] = [
+  ...[-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [-1, 1].map((z) => vec3(x, y, z)))),
+  ...[vec3(0, 0, 0), vec3(1, 0, 0), vec3(-1, 0, 0), vec3(0, 0, 1), vec3(0, 0, -1)],
+];
+
 /**
  * Collision queries backed by Rapier. Movement is arcade style and lives in the domain; Rapier
  * answers what a bullet, bomb or hull touches, against exact terrain and rotated boxes.
@@ -33,8 +39,11 @@ export class RapierCollisionWorld implements CollisionWorld {
   private readonly world = new RAPIER.World({ x: 0, y: 0, z: 0 });
   private readonly colliders = new Map<string, RAPIER.Collider>();
   private readonly placed = new Map<number, Placed>();
+  private readonly attitudes = new Map<string, Attitude>();
+  /** Ground and sea. Shots ask Rapier for them, hulls do not. */
+  private readonly surfaces = new Set<number>();
 
-  constructor(terrain: Terrain) {
+  constructor(private readonly terrain: Terrain) {
     const n = terrain.segments;
     // Rapier stores heights column by column.
     const heights = new Float32Array(terrain.heights.length);
@@ -44,10 +53,10 @@ export class RapierCollisionWorld implements CollisionWorld {
       }
     }
     const land = RAPIER.ColliderDesc.heightfield(n, n, heights, new RAPIER.Vector3(terrain.size, 1, terrain.size));
-    this.placed.set(this.world.createCollider(land).handle, { surface: 'ground', id: null });
+    this.placeSurface(land, 'ground');
 
     const sea = RAPIER.ColliderDesc.cuboid(terrain.size * 2, 10, terrain.size * 2).setTranslation(0, -10, 0);
-    this.placed.set(this.world.createCollider(sea).handle, { surface: 'water', id: null });
+    this.placeSurface(sea, 'water');
 
     for (const { x, y, z, yaw, width, height, depth } of terrain.blocks) {
       const block = RAPIER.ColliderDesc.cuboid(width / 2, height / 2, depth / 2)
@@ -59,6 +68,7 @@ export class RapierCollisionWorld implements CollisionWorld {
   }
 
   placeAircraft(id: string, hull: Vec3, position: Vec3, attitude: Attitude): void {
+    this.attitudes.set(id, attitude);
     this.place(id, 'aircraft', hull, position, attitudeToQuaternion(attitude));
   }
 
@@ -73,6 +83,7 @@ export class RapierCollisionWorld implements CollisionWorld {
     if (!collider) return;
     this.placed.delete(collider.handle);
     this.colliders.delete(id);
+    this.attitudes.delete(id);
     this.world.removeCollider(collider, false);
   }
 
@@ -114,7 +125,7 @@ export class RapierCollisionWorld implements CollisionWorld {
       collider.rotation(),
       slim,
       (other) => {
-        const target = this.placed.get(other.handle);
+        const target = this.surfaces.has(other.handle) ? undefined : this.placed.get(other.handle);
         if (target) contacts.push({ ...target, point: vec3(point.x, point.y, point.z) });
         return true;
       },
@@ -122,7 +133,29 @@ export class RapierCollisionWorld implements CollisionWorld {
       undefined,
       collider,
     );
+    const attitude = this.attitudes.get(aircraftId);
+    const surface = attitude && this.surfaceUnder(slim.halfExtents, point, attitude);
+    if (surface) contacts.push({ surface, id: null, point: vec3(point.x, point.y, point.z) });
     return contacts;
+  }
+
+  /**
+   * What the hull has sunk into. Rapier's height field is a thin sheet, and it misses most boxes that
+   * go through steep parts of it. Here everything below the surface is solid.
+   */
+  private surfaceUnder(half: RAPIER.Vector, centre: RAPIER.Vector, attitude: Attitude): ImpactSurface | null {
+    for (const { x, y, z } of HULL_POINTS) {
+      const at = add(centre, rotateByAttitude(attitude, vec3(x * half.x, y * half.y, z * half.z)));
+      const ground = this.terrain.heightAt(at.x, at.z);
+      if (at.y < Math.max(0, ground)) return ground < 0 ? 'water' : 'ground';
+    }
+    return null;
+  }
+
+  private placeSurface(shape: RAPIER.ColliderDesc, surface: ImpactSurface): void {
+    const { handle } = this.world.createCollider(shape);
+    this.placed.set(handle, { surface, id: null });
+    this.surfaces.add(handle);
   }
 
   dispose(): void {

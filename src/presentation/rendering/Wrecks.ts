@@ -1,14 +1,16 @@
 import { Mesh, Object3D, Quaternion, Vector3, type BufferGeometry } from 'three';
 import type { AircraftFrame } from '../../application/Frame';
-import { add, rotateByAttitude, scale, vec3, type Vec3 } from '../../domain/shared/math';
+import { add, addScaled, rotateByAttitude, scale, vec3, type Vec3 } from '../../domain/shared/math';
 import type { Terrain } from '../../domain/world/Terrain';
 import { breakWing } from './breakWing';
 import type { Effects } from './Effects';
 import { FALL_KINDS, stepFall, type Fall, type FallKind } from './fall';
 import { Propeller } from './Propeller';
 
-/** Lower than this there is no time to fall. */
-const LEAST_HEIGHT = 6;
+/** Closer to the ground or to a wall than this there is no time to fall. */
+const LEAST_ROOM = 6;
+/** Metres between the points that tell how steep the ground is. */
+const SLOPE_STEP = 4;
 const MOST_WRECKS = 5;
 const MOST_PIECES = 24;
 /** A wreck that is still in the air by then blows up. */
@@ -17,6 +19,8 @@ const LONGEST_FALL = 18;
 const BURN_SECONDS = 3.2;
 const SMALL_PARTS = /^(Aileron|Flap|Elevator|Rudder)/;
 const GRAVITY = 15;
+/** Upward part of the normal below which nothing stays lying. */
+const STEEP = 0.75;
 
 interface Wreck {
   readonly id: string;
@@ -49,6 +53,7 @@ interface Piece {
 
 const turn = new Quaternion();
 const spot = new Vector3();
+const normal = new Vector3();
 
 /**
  * Shot-down aircraft on their way to the ground, and everything that comes off them. Visual only.
@@ -83,7 +88,7 @@ export class Wrecks {
   /** `object` is a new instance of the model. `kind` is left to chance unless given. */
   add(aircraft: AircraftFrame, object: Object3D, position: Vec3, kind: FallKind = FALL_KINDS[Math.floor(Math.random() * FALL_KINDS.length)]!): void {
     const body = object.children.find((part): part is Mesh => part.name === 'Body' && part instanceof Mesh);
-    if (!body || position.y - this.terrain.surfaceAt(position.x, position.z) < LEAST_HEIGHT) return;
+    if (!body) return;
     if (this.wrecks.length >= MOST_WRECKS) this.blowUp(this.wrecks[0]!);
     // The rockets are gone with the explosion.
     for (const part of object.children) if (part.name.startsWith('Rocket')) part.visible = false;
@@ -108,7 +113,8 @@ export class Wrecks {
     this.wrecks.push(wreck);
     this.place.add(object);
     this.hold(wreck);
-    if (kind === 'wing') this.loseWing(wreck, wreck.fall.side);
+    if (this.roomAround(position) < LEAST_ROOM) this.crash(wreck);
+    else if (kind === 'wing') this.loseWing(wreck, wreck.fall.side);
   }
 
   step(dt: number): void {
@@ -138,8 +144,7 @@ export class Wrecks {
       // Leave some of them for the end.
       if (parts.length > 3) this.shed(wreck, parts[Math.floor(Math.random() * parts.length)]!, 6);
     }
-    const ground = this.terrain.heightAt(position.x, position.z);
-    if (position.y <= Math.max(0, ground)) this.crash(wreck, ground);
+    if (position.y <= this.terrain.surfaceAt(position.x, position.z)) this.crash(wreck);
     else if (age > LONGEST_FALL) this.blowUp(wreck);
   }
 
@@ -163,10 +168,25 @@ export class Wrecks {
     }
   }
 
-  private crash(wreck: Wreck, ground: number): void {
+  /** Direction away from the ground. */
+  private normalAt(x: number, z: number): Vector3 {
+    const rise = (dx: number, dz: number): number => this.terrain.surfaceAt(x - dx, z - dz) - this.terrain.surfaceAt(x + dx, z + dz);
+    return normal.set(rise(SLOPE_STEP, 0), SLOPE_STEP * 2, rise(0, SLOPE_STEP)).normalize();
+  }
+
+  /** Metres to the nearest ground, also to the side. Below 0 inside of it. */
+  private roomAround({ x, y, z }: Vec3): number {
+    return (y - this.terrain.surfaceAt(x, z)) * this.normalAt(x, z).y;
+  }
+
+  private crash(wreck: Wreck): void {
     const { position } = wreck.fall;
-    const onLand = ground >= 0;
-    const at = { ...position, y: Math.max(0, ground) };
+    const onLand = this.terrain.heightAt(position.x, position.z) >= 0;
+    // Out of the ground on the shortest way. Straight up would be far too high on a steep wall.
+    const out = -this.roomAround(position);
+    const at = onLand ? addScaled(position, this.normalAt(position.x, position.z), out) : { ...position, y: 0 };
+    wreck.fall = { ...wreck.fall, position: at };
+    this.hold(wreck);
     if (onLand) {
       this.effects.explosion({ ...at, y: at.y + 2 }, 1.1);
       this.effects.dust(at, 2.6);
@@ -202,7 +222,14 @@ export class Wrecks {
     for (const piece of this.pieces.slice(-small - 2)) {
       // The ground throws them up and onwards.
       piece.velocity.set(velocity.x * 0.3 + spread(17), 10 + Math.random() * 15, velocity.z * 0.3 + spread(17));
+      this.bounce(piece, 1.5);
     }
+  }
+
+  /** Turns a piece that flies into a slope away from it. */
+  private bounce({ object, velocity }: Piece, strength: number): void {
+    const away = this.normalAt(object.position.x, object.position.z);
+    velocity.addScaledVector(away, -Math.min(0, velocity.dot(away)) * strength);
   }
 
   private loseWing({ object, body, whole, fall }: Wreck, side: 1 | -1): void {
@@ -264,6 +291,13 @@ export class Wrecks {
         this.effects.splash({ x, y: 0, z }, 0.7);
         this.place.remove(object);
         return false;
+      }
+      const away = this.normalAt(x, z);
+      if (away.y < STEEP) {
+        // It tumbles down the wall.
+        object.position.addScaledVector(away, (ground + piece.radius - y) * away.y);
+        this.bounce(piece, 1.35);
+        return true;
       }
       object.position.y = ground + piece.radius;
       if (!piece.landed) {

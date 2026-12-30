@@ -24,6 +24,7 @@ import type { ScreenPoint } from './hud/MarkerLayer';
 import { InputController } from './input/InputController';
 import { Menu, type FlightContext, type MenuActions } from './menu/Menu';
 import { Diagnostics } from './Diagnostics';
+import { FullScreen } from './FullScreen';
 import { Radio } from './Radio';
 import { GameRenderer } from './rendering/GameRenderer';
 import type { ModelLibrary } from './rendering/ModelLibrary';
@@ -48,6 +49,7 @@ export class App implements MenuActions {
   private readonly menu: Menu;
   private readonly radio: Radio;
   private readonly diagnostics: Diagnostics;
+  private readonly fullScreen = new FullScreen();
   /** What the player's hands did last. */
   private hands: ControlInput = NEUTRAL_INPUT;
 
@@ -90,7 +92,7 @@ export class App implements MenuActions {
     });
     this.input.touch.onTalk = () => this.radio.toggle();
     this.menu = new Menu(settings, this, this.radio.panel);
-    stage.replaceChildren(canvas, this.hud.root, this.input.touch.root, this.menu.root, this.radio.talkers, this.diagnostics.root);
+    stage.replaceChildren(canvas, this.hud.root, this.input.touch.root, this.menu.root, this.fullScreen.button, this.radio.talkers, this.diagnostics.root);
 
     this.input.onPause = () => this.pause();
     this.input.onSpeed = () => {
@@ -245,6 +247,7 @@ export class App implements MenuActions {
   resume(): void {
     this.paused = false;
     this.menu.hide();
+    this.fullScreen.resume(this.input.usesTouch);
     this.input.engage();
   }
 
@@ -336,6 +339,7 @@ export class App implements MenuActions {
     this.hud.begin(WORLD_MAPS[session.definition.map]);
     this.hud.root.hidden = false;
     this.diagnostics.begin();
+    this.fullScreen.resume(this.input.usesTouch);
     this.showSpeed();
     this.input.engage();
   }

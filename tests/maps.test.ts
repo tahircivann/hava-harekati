@@ -1,5 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { vec3 } from '../src/domain/shared/math';
+import { AIRCRAFT_SPECS } from '../src/domain/aircraft/AircraftSpec';
+import { addScaled, forwardOf, vec3 } from '../src/domain/shared/math';
+import { createRandom } from '../src/domain/shared/random';
 import { MAP_IDS } from '../src/domain/world/maps/WorldMap';
 import { Terrain } from '../src/domain/world/Terrain';
 import { WorldManager } from '../src/domain/world/WorldManager';
@@ -37,6 +39,29 @@ describe.each(MAP_IDS)('map %s', (id) => {
         expect(position.y - terrain.skylineAt(x, z), `slot ${slot} after ${d} m`).toBeGreaterThan(25);
       }
     }
+  });
+
+  it('is solid: no aircraft gets into the ground, however fast or steep', () => {
+    const collision = new RapierCollisionWorld(terrain);
+    const random = createRandom(5);
+    const { hull } = AIRCRAFT_SPECS.kestrel;
+    let crashes = 0;
+    while (crashes < 60) {
+      const attitude = { yaw: random() * Math.PI * 2, pitch: (random() - 0.7) * 0.8, bank: (random() - 0.5) * 3 };
+      let position = vec3((random() - 0.5) * 5000, 60 + random() * 400, (random() - 0.5) * 5000);
+      if (position.y < terrain.skylineAt(position.x, position.z) + 30) continue;
+      for (let tick = 0; tick < 600 && position.y < 1100; tick++) {
+        position = addScaled(position, forwardOf(attitude), 170 / 60);
+        // Without a refresh only the ground counts, and that is what this is about.
+        collision.placeAircraft('a', hull, position, attitude);
+        const touches = collision.contactsOf('a').some(({ surface }) => surface === 'ground' || surface === 'water');
+        if (position.y < terrain.surfaceAt(position.x, position.z)) expect(touches).toBe(true);
+        if (!touches) continue;
+        crashes += 1;
+        break;
+      }
+    }
+    collision.dispose();
   });
 
   it('stands all buildings on dry land', () => {
