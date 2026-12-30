@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { GameSimulation, TICK } from '../src/application/GameSimulation';
 import type { Aircraft } from '../src/domain/aircraft/Aircraft';
+import type { PlayerModel } from '../src/domain/aircraft/AircraftSpec';
 import { NEUTRAL_INPUT, type ControlInput } from '../src/domain/flight/ControlInput';
 import type { MissionDefinition } from '../src/domain/mission/MissionDefinition';
 import { ALL_MISSIONS, CAMPAIGN, DOGFIGHT, missionsOn, nextMission, TEAM_BATTLE } from '../src/domain/mission/missions';
@@ -26,10 +27,10 @@ import { terrainOf } from './helpers';
 
 beforeAll(loadRapier);
 
-const createSimulation = (definition: MissionDefinition, pilots = 1, seed = 5): GameSimulation => {
+const createSimulation = (definition: MissionDefinition, pilots = 1, seed = 5, model: PlayerModel = 'kestrel'): GameSimulation => {
   const terrain = terrainOf(definition.map);
   const simulation = new GameSimulation(definition, terrain, new RapierCollisionWorld(terrain), seed);
-  for (let i = 1; i <= pilots; i++) simulation.addPilot({ id: `p${i}`, callsign: `Pilot ${i}`, model: 'kestrel' });
+  for (let i = 1; i <= pilots; i++) simulation.addPilot({ id: `p${i}`, callsign: `Pilot ${i}`, model });
   return simulation;
 };
 
@@ -124,6 +125,12 @@ describe('missions', () => {
     },
     60_000,
   );
+
+  it('against targets on the ground can be won in a Spitfire, although it carries only two rockets', () => {
+    const simulation = createSimulation(CAMPAIGN[1]!, 1, 5, 'spitfire');
+    run(simulation, 900, (id) => autopilot(simulation, id), () => simulation.mission.status().phase !== 'active');
+    expect(simulation.mission.status()).toMatchObject({ phase: 'completed' });
+  }, 60_000);
 });
 
 describe('MissionManager', () => {

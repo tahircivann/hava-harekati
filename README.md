@@ -34,12 +34,12 @@ On phones and tablets, steer with the left thumb and use the buttons on the righ
 - **Rudder (Q / E):** swings the nose sideways with the wings nearly level, and the yellow ring goes along. Good for small aiming corrections. It costs some speed.
 - **Flaps (G):** lower them for slow, tight turns and raise them to go fast. You can see them move on the wings and in the **Flaps** gauge. Above about 300 km/h the air pushes them back up.
 - **Aiming:** shoot at the yellow circle ahead of a raider, not at the raider.
-- **Plain rockets (Kestrel, Swift, Heron):** they fly straight to where the nose points. Dive at a target on the ground, and fire when the ring around the crosshair turns yellow. Hold the button for a salvo.
+- **Plain rockets (Kestrel, Swift, Heron, Spitfire):** they fly straight to where the nose points. Dive at a target on the ground, and fire when the ring around the crosshair turns yellow. Hold the button for a salvo.
 - **Homing rockets (F-16):** keep an enemy near the crosshair until the diamond turns red and says **Locked**, then fire. The rocket follows its target. Without a lock it flies straight ahead. It cannot lock through hills or smoke. In missions it also locks on buildings and ships.
 - **Smoke (R):** for four seconds nobody can aim at you, you vanish from enemy radar, and rockets lose you. Use it when you see **Rocket!**, not before.
 - **Repair and rearm:** fly low over your own runway. You do not need to land.
 
-You can choose between four aircraft:
+You can choose between five aircraft:
 
 | Aircraft | Character |
 | --- | --- |
@@ -47,6 +47,7 @@ You can choose between four aircraft:
 | Swift | Fast and nimble, but fragile, 4 plain rockets |
 | Heron | Tough and slow to turn, 16 plain rockets |
 | F-16 | Fast jet with four homing rockets. Light armour, and it turns wide |
+| Spitfire | Turns tightest of all and its cannon hit hard. Light armour, little ammunition, 2 plain rockets |
 
 The graphics adapt to the speed of your device. You can set a fixed level under **Controls and settings**.
 

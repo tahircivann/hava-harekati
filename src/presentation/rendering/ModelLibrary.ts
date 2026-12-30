@@ -20,6 +20,7 @@ const MODEL_NAMES: readonly ModelName[] = [
   'swift',
   'heron',
   'f16',
+  'spitfire',
   'shrike',
   'pelican',
   'hangar',
@@ -60,7 +61,7 @@ const PAINT_ROUGHNESS = 0.4;
 const BARE_METAL_ROUGHNESS = 0.3;
 const CAMOUFLAGE_ROUGHNESS = 0.46;
 /** GLB materials of aircraft that get a camouflage pattern, and those that are not painted at all. */
-const CAMOUFLAGED: ReadonlySet<string> = new Set(['Drab', 'Slate', 'Maroon', 'Olive']);
+const CAMOUFLAGED: ReadonlySet<string> = new Set(['Drab', 'Slate', 'Maroon', 'Olive', 'Earth']);
 const BARE: ReadonlySet<string> = new Set(['Silver', 'Steel']);
 
 /** 0..1, how brightly lamps shine. */
