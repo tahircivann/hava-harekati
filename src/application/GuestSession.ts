@@ -14,7 +14,7 @@ import { keepInAirspace } from '../domain/world/airspace';
 import type { Terrain } from '../domain/world/Terrain';
 import { WorldManager } from '../domain/world/WorldManager';
 import { buildFrame, type Frame } from './Frame';
-import { MAX_CATCH_UP, type GameSession } from './GameSession';
+import { MAX_CATCH_UP, type GameSession, type Link } from './GameSession';
 import { TICK } from './GameSimulation';
 import { packInput, unpackInput, type AircraftState, type PackedInput, type Snapshot } from './protocol';
 
@@ -49,6 +49,7 @@ export class GuestSession implements GameSession {
   private triggerReleasedFor = 10;
   /** Offset between what was shown and what the host says, faded out over a moment. */
   private correction: Vec3 = ZERO;
+  private silence = 0;
 
   constructor(
     readonly definition: MissionDefinition,
@@ -68,7 +69,13 @@ export class GuestSession implements GameSession {
     }
   }
 
+  get link(): Link {
+    // Inputs without an answer, one per tick.
+    return { delay: this.unacknowledged.length * TICK, silence: this.silence };
+  }
+
   receive(snapshot: Snapshot): void {
+    this.silence = 0;
     if (this.snapshots.length === 0) this.playhead = snapshot.tick - INTERPOLATION_TICKS;
     this.snapshots.push(snapshot);
     this.mission = snapshot.mission;
@@ -84,6 +91,7 @@ export class GuestSession implements GameSession {
   advance(seconds: number, input: ControlInput): void {
     const elapsed = Math.min(seconds, MAX_CATCH_UP);
     this.accumulator += elapsed;
+    this.silence += seconds;
     this.correction = scale(this.correction, damp(1, 0, 7, elapsed));
     while (this.accumulator >= TICK) {
       this.accumulator -= TICK;

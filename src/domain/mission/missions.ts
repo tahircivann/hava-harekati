@@ -382,6 +382,7 @@ const PLACES: readonly (readonly [map: MapId, suffix: string, place: string])[] 
   ['bay', '', 'the bay'],
   ['istanbul', '-istanbul', 'the Bosphorus'],
   ['warsaw', '-warsaw', 'the Vistula'],
+  ['kackar', '-kackar', 'the Kaçkar mountains, where valleys and gorges give cover from homing rockets'],
 ];
 
 const createTeamBattle = (map: MapId, id: string, place: string, rules = STANDARD_RULES): MissionDefinition => ({
@@ -442,6 +443,7 @@ const DEMO_CENTRE: Readonly<Record<MapId, Vec3>> = {
   bay: vec3(-150, 330, 250),
   istanbul: vec3(250, 330, -50),
   warsaw: vec3(800, 330, -300),
+  kackar: vec3(60, 420, 20),
 };
 
 /** AI pilots fighting each other behind the main menu. Never ends by itself. */

@@ -2,7 +2,7 @@ import type { Noise } from '../noise';
 import type { District } from '../city';
 import type { Landmark } from '../landmarks';
 
-export const MAP_IDS = ['bay', 'istanbul', 'warsaw'] as const;
+export const MAP_IDS = ['bay', 'istanbul', 'warsaw', 'kackar'] as const;
 export type MapId = (typeof MAP_IDS)[number];
 
 /** All maps are squares of this size, in metres, around the origin. North is -z, east is +x. */
@@ -48,6 +48,10 @@ export interface WorldMap {
   readonly anchorages: readonly Anchorage[];
   /** Natural height of the ground, before the runway and the sites are levelled. */
   readonly createRelief: (noise: Noise) => (x: number, z: number) => number;
+  /** Above this height only rock is left. */
+  readonly treeLine?: number;
+  /** Snow lies from about this height on. Maps without it have none. */
+  readonly snowLine?: number;
   readonly districts: readonly District[];
   readonly landmarks: readonly Landmark[];
 }

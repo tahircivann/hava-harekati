@@ -1,7 +1,7 @@
 import type { Aircraft } from '../aircraft/Aircraft';
 import { FlightController, type FlightState } from '../flight/FlightController';
 import type { Faction } from '../shared/Faction';
-import { addScaled, distance, forwardOf, horizontalDistance, lerpVec, vec3, type Vec3 } from '../shared/math';
+import { addScaled, distance, forwardOf, horizontalDistance, lerpVec, vec3, ZERO, type Vec3 } from '../shared/math';
 import { Structure, type StructurePlacement } from './Structure';
 import type { Terrain } from './Terrain';
 
@@ -11,6 +11,12 @@ const SIGHT_STEP = 25;
 export const ROCKET_SPLASH = 12;
 /** Rockets burn out not far beyond this. */
 const ROCKET_REACH = 1400;
+/** Where new aircraft appear in a battle, in metres: height, free way ahead, and free room around. */
+const START_HEIGHT = 420;
+const START_RUN = 700;
+const START_ROOM = 70;
+/** Among mountains this height is good enough. */
+const GOOD_START = 560;
 export const SERVICE_RADIUS = 380;
 export const SERVICE_HEIGHT = 130;
 
@@ -20,6 +26,7 @@ export class WorldManager {
   readonly runway: Vec3;
   private readonly aircraftById = new Map<string, Aircraft>();
   private readonly structuresById = new Map<string, Structure>();
+  private readonly starts = new Map<number, FlightState>();
 
   constructor(readonly terrain: Terrain) {
     const { x, z, height } = terrain.map.runway;
@@ -125,9 +132,44 @@ export class WorldManager {
     return places.reduce((best, place) => (place.gap > best.gap ? place : best)).start;
   }
 
-  /** On a circle around the middle of the map, facing inwards. */
+  /** On a circle around the middle of the map, facing inwards. Among high mountains in the nearest valley instead. */
   arenaLaunch(angle: number): FlightState {
-    const position = vec3(Math.sin(angle) * 1300, 420, Math.cos(angle) * 1300);
-    return FlightController.launch(position, angle, 90);
+    const known = this.starts.get(angle);
+    if (known) return known;
+    const start = this.findStart(angle);
+    this.starts.set(angle, start);
+    return start;
+  }
+
+  private findStart(angle: number): FlightState {
+    let best = { height: Infinity, position: ZERO, yaw: 0 };
+    // First only a little aside, so that friends do not start on top of each other. Farther only if there is a mountain in the way.
+    for (const aside of [0, 0.03, -0.03, 0.25, -0.25, 0.4, -0.4]) {
+      if (Math.abs(aside) > 0.03 && best.height < GOOD_START) break;
+      for (const radius of [1300, 1450, 1600, 1750, 1900, 2050]) {
+        const [x, z] = [Math.sin(angle + aside) * radius, Math.cos(angle + aside) * radius];
+        for (const turn of [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.2, -1.2]) {
+          const yaw = angle + aside + turn;
+          const height = this.heightToClear(x, z, yaw);
+          if (height < best.height) best = { height, position: vec3(x, Math.max(START_HEIGHT, height), z), yaw };
+          if (height <= START_HEIGHT) return FlightController.launch(best.position, best.yaw, 90);
+        }
+      }
+    }
+    return FlightController.launch(best.position, best.yaw, 90);
+  }
+
+  /** How high one has to be to fly straight on for a while without touching anything. */
+  private heightToClear(x: number, z: number, yaw: number): number {
+    let highest = 0;
+    for (let ahead = -START_ROOM; ahead <= START_RUN; ahead += SIGHT_STEP) {
+      // Room for the wings and for a first turn.
+      for (const side of [-START_ROOM, 0, START_ROOM]) {
+        const px = x - Math.sin(yaw) * ahead + Math.cos(yaw) * side;
+        const pz = z - Math.cos(yaw) * ahead - Math.sin(yaw) * side;
+        highest = Math.max(highest, this.terrain.skylineAt(px, pz));
+      }
+    }
+    return highest + START_ROOM;
   }
 }

@@ -2,6 +2,9 @@ import { h } from '../dom';
 
 const STICK_REACH = 58;
 
+/** Some systems take a touch away without a word, for example for a notification. Then only the capture ends. */
+const LETTING_GO = ['pointerup', 'pointercancel', 'lostpointercapture'] as const;
+
 type Hold = 'fire' | 'rocket' | 'boost' | 'brake' | 'smoke' | 'rudder-left' | 'rudder-right';
 
 /**
@@ -28,7 +31,7 @@ export class TouchControls {
     const zone = h('div', { className: 'touch-zone' }, this.base);
     zone.addEventListener('pointerdown', (e) => this.grab(e, zone));
     zone.addEventListener('pointermove', (e) => e.pointerId === this.stickPointer && this.move(e));
-    for (const end of ['pointerup', 'pointercancel'] as const) {
+    for (const end of LETTING_GO) {
       zone.addEventListener(end, (e) => e.pointerId === this.stickPointer && this.letGoOfStick());
     }
     this.root = h(
@@ -77,7 +80,8 @@ export class TouchControls {
   }
 
   private grab(event: PointerEvent, zone: HTMLElement): void {
-    if (this.stickPointer !== null) return;
+    // The first finger on the glass always gets the stick, in case the end of the last touch got lost.
+    if (this.stickPointer !== null && !event.isPrimary) return;
     this.stickPointer = event.pointerId;
     zone.setPointerCapture(event.pointerId);
     this.centre = { x: event.clientX, y: event.clientY };
@@ -113,7 +117,7 @@ export class TouchControls {
       button.classList.add('held');
       this.held.add(control);
     });
-    for (const end of ['pointerup', 'pointercancel'] as const) {
+    for (const end of LETTING_GO) {
       button.addEventListener(end, () => {
         button.classList.remove('held');
         this.held.delete(control);

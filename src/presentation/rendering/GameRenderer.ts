@@ -152,6 +152,16 @@ export class GameRenderer {
     window.addEventListener('resize', () => this.resize());
   }
 
+  get context(): WebGLRenderingContext | WebGL2RenderingContext {
+    return this.webgl.getContext();
+  }
+
+  /** For reports. */
+  get levelName(): string {
+    const { pixelRatio, shadows } = this.quality.level;
+    return `${pixelRatio}x${shadows ? '' : ' without shadows'}`;
+  }
+
   chooseQuality(quality: Quality): void {
     this.quality.choose(quality);
     this.applyQuality();

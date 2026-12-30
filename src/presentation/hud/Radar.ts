@@ -3,6 +3,7 @@ import type { Vec3 } from '../../domain/shared/math';
 import type { Runway } from '../../domain/world/maps/WorldMap';
 import { h } from '../dom';
 import { liveryOf } from '../liveries';
+import { Sightings } from './Sightings';
 
 const SIZE = 164;
 const RANGE = 2200;
@@ -12,7 +13,10 @@ export class Radar {
   readonly canvas = h('canvas', { className: 'radar', width: SIZE * 2, height: SIZE * 2 });
   private readonly g = this.canvas.getContext('2d')!;
 
-  draw(frame: Frame, base: Runway): void {
+  private readonly sightings = new Sightings();
+
+  draw(frame: Frame, base: Runway, dt: number): void {
+    this.sightings.update(frame, dt);
     const { g } = this;
     const own = frame.own?.aircraft;
     g.setTransform(2, 0, 0, 2, SIZE, SIZE);
@@ -70,10 +74,19 @@ export class Radar {
     }
     for (const other of frame.aircraft) {
       if (other.id === own.id || !other.alive) continue;
-      const p = place(other.position);
-      if ((p.outside || other.smoking) && other.faction !== own.faction) continue;
-      g.fillStyle = other.faction === own.faction ? liveryOf(other.id, frame.mission.pilots) : '#ff6a4d';
-      this.arrow(p.x, p.y, yaw - other.attitude.yaw, 4.5);
+      if (other.faction === own.faction) {
+        const p = place(other.position);
+        g.fillStyle = liveryOf(other.id, frame.mission.pilots);
+        this.arrow(p.x, p.y, yaw - other.attitude.yaw, 4.5);
+        continue;
+      }
+      const sighting = other.smoking ? null : this.sightings.of(other);
+      const p = sighting && place(sighting.position);
+      if (!sighting || !p || p.outside) continue;
+      g.fillStyle = '#ff6a4d';
+      g.globalAlpha = sighting.strength;
+      this.arrow(p.x, p.y, yaw - sighting.yaw, 4.5);
+      g.globalAlpha = 1;
     }
     g.fillStyle = liveryOf(own.id, frame.mission.pilots);
     this.arrow(0, 0, 0, 6);

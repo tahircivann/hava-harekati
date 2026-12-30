@@ -23,6 +23,7 @@ const flying = (change: Partial<AircraftFrame> = {}): AircraftFrame => ({
   alive: true,
   health: 1,
   smoking: false,
+  concealed: false,
   rockets: 0,
   ...change,
 });

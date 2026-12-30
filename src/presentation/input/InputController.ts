@@ -14,14 +14,23 @@ const AIM_REACH = 1.5;
 /** Looking out over the nose there is less to see to the sides. */
 const AIM_REACH_NOSE = 0.42;
 /** Mouse travel in pixels that is taken for an accident. */
-const NUDGE = 4;
+const NUDGE = 12;
+/** Seconds after which earlier travel no longer counts. */
+const NUDGE_MEMORY = 0.3;
+/** Without the pointer lock the mouse stops at the edge of the window. From this share of the window on, the aim goes on by itself, in radians per second. */
+const EDGE = 0.06;
+const EDGE_SPEED = 1.7;
+/** Browsers refuse the lock for a moment after Escape. */
+const LOCK_AGAIN = 1400;
+const MOST_REFUSALS = 4;
 /** Stick travel per second with the arrow keys: a tap is a small correction, holding is a full turn. */
 const KEY_PUSH = 2;
 const KEY_RETURN = 3.5;
 const ARROW_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] as const;
+const FLIGHT_KEYS: ReadonlySet<string> = new Set([...ARROW_KEYS, 'KeyA', 'KeyD', 'KeyW', 'KeyS']);
 
 /**
- * The mouse moves an aim point through the world and the aircraft flies there. Arrow keys and touch
+ * The mouse moves an aim point through the world and the aircraft flies there. Arrow keys, A and D, and touch
  * move a control stick instead. While flying the pointer is locked if the browser allows it; the
  * mouse works without the lock as well.
  */
@@ -34,6 +43,8 @@ export class InputController {
   onPause: () => void = () => {};
   onToggleSound: () => void = () => {};
   onView: () => void = () => {};
+  /** Shows or hides the frames per second. */
+  onSpeed: () => void = () => {};
   readonly touch = new TouchControls();
   /** True on phones and tablets, and from the first touch on machines that have both. */
   usesTouch = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
@@ -50,6 +61,13 @@ export class InputController {
   private steersWithKeys = false;
   private lastSample = 0;
   private wasLocked = false;
+  /** How often the browser has refused to lock the pointer in this flight. */
+  private refusals = 0;
+  /** Recent mouse travel in pixels while something else steers. */
+  private travel = 0;
+  private travelledAt = 0;
+  /** Where the free mouse pushes against the edge of the window. x right, y up. */
+  private push = { x: 0, y: 0 };
 
   constructor(
     private readonly surface: HTMLElement,
@@ -58,11 +76,16 @@ export class InputController {
     this.touch.onPause = () => this.onPause();
     this.touch.onView = () => this.onView();
     this.touch.onFlaps = () => (this.flaps = !this.flaps);
-    window.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'touch') this.usesTouch = true;
+    window.addEventListener('pointerdown', (e) => e.pointerType === 'touch' && this.useTouch(true));
+    // Many laptops have a touch screen as well. Touching it once must not turn the mouse off for good.
+    window.addEventListener('pointermove', (e) => {
+      if (this.engaged && this.usesTouch && e.pointerType === 'mouse' && this.travels(e)) this.useTouch(false);
     });
     window.addEventListener('mousemove', (e) => this.moveStick(e));
-    window.addEventListener('mousedown', (e) => this.setButton(e.button, true));
+    window.addEventListener('mousedown', (e) => {
+      this.setButton(e.button, true);
+      this.lockPointer();
+    });
     window.addEventListener('mouseup', (e) => this.setButton(e.button, false));
     window.addEventListener('contextmenu', (e) => this.engaged && e.preventDefault());
     window.addEventListener('keydown', (e) => this.press(e));
@@ -73,6 +96,17 @@ export class InputController {
       if (this.engaged && !this.locked && this.wasLocked) this.onPause();
       this.wasLocked = this.locked;
     });
+  }
+
+  /** For the player and for reports: what steers right now. */
+  get steering(): 'touch' | 'keys' | 'mouse' | 'mouse without lock' {
+    if (this.usesTouch) return 'touch';
+    if (this.steersWithKeys) return 'keys';
+    return this.locked ? 'mouse' : 'mouse without lock';
+  }
+
+  get lockRefusals(): number {
+    return this.refusals;
   }
 
   private get locked(): boolean {
@@ -89,16 +123,42 @@ export class InputController {
     this.steersWithKeys = false;
     this.letGo();
     this.touch.show(this.usesTouch);
-    if (this.usesTouch) {
-      void goFullScreen();
-      return;
-    }
+    this.refusals = 0;
+    if (this.usesTouch) void goFullScreen();
+    else this.lockPointer();
+  }
+
+  /** Keeps the mouse from leaving the window. If the browser refuses, steering works without it. */
+  private lockPointer(): void {
+    if (!this.engaged || this.usesTouch || this.locked || this.refusals >= MOST_REFUSALS) return;
+    const refused = (): void => {
+      this.refusals += 1;
+      setTimeout(() => this.lockPointer(), LOCK_AGAIN);
+    };
     try {
       // Older browsers return nothing instead of a promise.
-      void Promise.resolve(this.surface.requestPointerLock?.()).catch(() => {});
+      Promise.resolve(this.surface.requestPointerLock?.()).catch(refused);
     } catch {
-      // Steering works without the lock too.
+      refused();
     }
+  }
+
+  private useTouch(touch: boolean): void {
+    if (this.usesTouch === touch) return;
+    this.usesTouch = touch;
+    this.stick.x = 0;
+    this.stick.y = 0;
+    this.steersWithKeys = false;
+    if (this.engaged) this.touch.show(touch);
+  }
+
+  /** True once the mouse has really been moved, and not only nudged. */
+  private travels(event: MouseEvent): boolean {
+    const now = performance.now();
+    if (now - this.travelledAt > NUDGE_MEMORY * 1000) this.travel = 0;
+    this.travelledAt = now;
+    this.travel += Math.hypot(event.movementX, event.movementY);
+    return this.travel >= NUDGE;
   }
 
   release(): void {
@@ -122,6 +182,8 @@ export class InputController {
     const { attitude, swing } = own;
     const nose = forwardOf(attitude);
     if (!this.aim) this.aim = aimAlong(nose);
+    const pushed = !this.locked && (this.push.x !== 0 || this.push.y !== 0);
+    if (pushed) this.moveAim(this.push.x * EDGE_SPEED * dt, this.push.y * EDGE_SPEED * dt);
     if (this.axis('KeyQ', 'KeyE') !== 0) {
       // The rudder takes the aim point along. Otherwise the aircraft would fight its own rudder to get back there.
       const right = rotateByAttitude(attitude, vec3(1, 0, 0));
@@ -130,7 +192,11 @@ export class InputController {
     const wanted = forwardOf({ ...this.aim, bank: 0 });
     const angle = Math.acos(clamp(dot(wanted, nose), -1, 1));
     const reach = fromNose ? AIM_REACH_NOSE : AIM_REACH;
-    if (angle > reach) this.aim = aimAlong(lerpVec(nose, wanted, reach / angle));
+    if (angle <= reach) return;
+    const { pitch } = this.aim;
+    this.aim = aimAlong(lerpVec(nose, wanted, reach / angle));
+    // Somebody who only pushes sideways wants a level turn. Without this the ring would sink with the nose.
+    if (pushed && this.push.y === 0) this.aim = { yaw: this.aim.yaw, pitch };
   }
 
   sample(): ControlInput {
@@ -150,7 +216,7 @@ export class InputController {
       steerY: shape(this.settings.invertY ? -y : y),
       // There is no room for a throttle on a phone: full power unless the brake is held.
       throttle: this.usesTouch ? (braking ? -1 : 1) : this.axis('KeyS', 'KeyW'),
-      roll: this.axis('KeyA', 'KeyD'),
+      roll: this.settings.keysRoll ? this.axis('KeyA', 'KeyD') : 0,
       rudder: clamp(this.axis('KeyQ', 'KeyE') + Number(this.touch.isHeld('rudder-right')) - Number(this.touch.isHeld('rudder-left')), -1, 1),
       airbrake: braking || this.keys.has('KeyX'),
       flaps: this.flaps,
@@ -166,31 +232,51 @@ export class InputController {
   }
 
   private moveStick(event: MouseEvent): void {
-    if (!this.engaged || (event.movementX === 0 && event.movementY === 0)) return;
+    this.push = this.edgeUnder(event);
+    if (!this.engaged || this.usesTouch || (event.movementX === 0 && event.movementY === 0)) return;
     // A nudge of the desk does not take the stick away from somebody who flies with the keys.
-    if (this.steersWithKeys && Math.hypot(event.movementX, event.movementY) < NUDGE) return;
+    if (this.steersWithKeys && (this.steeringKeyDown || !this.travels(event))) return;
     this.steersWithKeys = false;
     this.stick.x = 0;
     this.stick.y = 0;
     if (!this.aim) return;
     const step = MOUSE_STEP * this.settings.sensitivity;
-    const down = this.settings.invertY ? -event.movementY : event.movementY;
+    this.moveAim(event.movementX * step, -event.movementY * step);
+  }
+
+  /** In radians, to the right and up as the hand moves. */
+  private moveAim(right: number, up: number): void {
+    if (!this.aim) return;
     // Sideways the same travel covers the same distance on the screen, also when looking up or down.
     const spread = Math.min(3, 1 / Math.cos(this.aim.pitch));
     this.aim = {
-      yaw: wrapAngle(this.aim.yaw - event.movementX * step * spread),
-      pitch: clamp(this.aim.pitch - down * step, -AIM_STEEPEST, AIM_STEEPEST),
+      yaw: wrapAngle(this.aim.yaw - right * spread),
+      pitch: clamp(this.aim.pitch + (this.settings.invertY ? -up : up), -AIM_STEEPEST, AIM_STEEPEST),
     };
   }
 
+  private edgeUnder({ clientX, clientY }: MouseEvent): { x: number; y: number } {
+    const side = (at: number, size: number): number => (at < size * EDGE ? -1 : at > size * (1 - EDGE) ? 1 : 0);
+    return { x: side(clientX, window.innerWidth), y: -side(clientY, window.innerHeight) };
+  }
+
+  /** Sideways and lengthways, from the arrow keys and from A and D. */
+  private get keyStick(): { x: number; y: number } {
+    const turn = this.settings.keysRoll ? 0 : this.axis('KeyA', 'KeyD');
+    return { x: clamp(this.axis('ArrowLeft', 'ArrowRight') + turn, -1, 1), y: this.axis('ArrowDown', 'ArrowUp') };
+  }
+
+  private get steeringKeyDown(): boolean {
+    return ARROW_KEYS.some((key) => this.keys.has(key)) || (!this.settings.keysRoll && (this.keys.has('KeyA') || this.keys.has('KeyD')));
+  }
+
   private steerWithArrows(dt: number): void {
-    if (ARROW_KEYS.some((key) => this.keys.has(key))) {
+    if (this.steeringKeyDown) {
       this.steersWithKeys = true;
       this.aim = null;
     }
     if (!this.steersWithKeys) return;
-    const x = this.axis('ArrowLeft', 'ArrowRight');
-    const y = this.axis('ArrowDown', 'ArrowUp');
+    const { x, y } = this.keyStick;
     this.stick.x = approach(this.stick.x, x, dt * keySpeed(this.stick.x, x));
     this.stick.y = approach(this.stick.y, y, dt * keySpeed(this.stick.y, y));
   }
@@ -206,15 +292,21 @@ export class InputController {
     if (event.code === 'Escape' || event.code === 'KeyP') this.onPause();
     else if (event.code === 'KeyM' && !event.repeat) this.onToggleSound();
     else if (event.code === 'KeyV' && !event.repeat) this.onView();
+    else if (event.code === 'KeyI' && !event.repeat) this.onSpeed();
     else if (event.code === 'KeyG' && !event.repeat) this.flaps = !this.flaps;
-    else this.keys.add(event.code);
+    else {
+      // Somebody flies a tablet or a laptop with a touch screen by its keyboard.
+      if (this.engaged && FLIGHT_KEYS.has(event.code)) this.useTouch(false);
+      this.keys.add(event.code);
+    }
     if (event.code === 'Space' || event.code.startsWith('Arrow')) event.preventDefault();
-    if (event.code.startsWith('Arrow') && !event.repeat) this.lastSample = performance.now();
+    if (FLIGHT_KEYS.has(event.code) && !event.repeat) this.lastSample = performance.now();
   }
 
   private letGo(): void {
     this.fire = false;
     this.bomb = false;
+    this.push = { x: 0, y: 0 };
     this.keys.clear();
   }
 }

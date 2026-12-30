@@ -223,7 +223,7 @@ export class GameHUD {
     // The dark ring closes in. Scaling needs no new painting.
     this.dim.style.scale = (2.1 - 1.1 * this.strain.dimming).toFixed(3);
     this.markers.draw(frame, view, steering, dt);
-    if (this.base) this.radar.draw(frame, this.base);
+    if (this.base) this.radar.draw(frame, this.base, dt);
     this.updateMission(frame.mission);
     if (frame.own) this.updateInstruments(frame.own);
     this.alert.classList.toggle('danger', frame.own?.threat != null && !frame.own.aircraft.smoking);

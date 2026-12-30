@@ -1,0 +1,143 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AircraftFrame, Frame } from '../src/application/Frame';
+import { AIRCRAFT_SPECS } from '../src/domain/aircraft/AircraftSpec';
+import { FlightController } from '../src/domain/flight/FlightController';
+import { vec3, wrapAngle } from '../src/domain/shared/math';
+import { Sightings } from '../src/presentation/hud/Sightings';
+import { InputController } from '../src/presentation/input/InputController';
+import { DEFAULTS } from '../src/presentation/settings';
+
+vi.mock('../src/presentation/input/TouchControls', () => ({
+  TouchControls: class {
+    stick = { x: 0, y: 0 };
+    show = (): void => {};
+    showFlaps = (): void => {};
+    isHeld = (): boolean => false;
+  },
+}));
+
+const DT = 1 / 60;
+const fire = (type: string, fields: object = {}): void => void window.dispatchEvent(Object.assign(new Event(type), fields));
+const mouse = (movementX: number, clientX: number): void => fire('mousemove', { movementX, movementY: 0, clientX, clientY: 400 });
+
+/** Flies for some seconds. Degrees turned to the right, and metres climbed. */
+const fly = (input: InputController, seconds: number): { turned: number; climbed: number } => {
+  const controller = new FlightController(AIRCRAFT_SPECS.kestrel.flight);
+  let state = FlightController.launch(vec3(0, 900, 0), 0, 95);
+  let turned = 0;
+  for (let t = 0; t < seconds; t += DT) {
+    input.follow({ attitude: state.attitude, swing: 0 }, false, DT);
+    clock += DT * 1000;
+    const next = controller.step(state, input.sample(), DT);
+    turned -= wrapAngle(next.attitude.yaw - state.attitude.yaw);
+    state = next;
+  }
+  return { turned: (turned * 180) / Math.PI, climbed: state.position.y - 900 };
+};
+
+let clock = 0;
+const settings = { ...DEFAULTS };
+
+/** A window whose browser refuses to lock the mouse. */
+const start = (): InputController => {
+  const surface = { requestPointerLock: () => Promise.reject(new Error('refused')) };
+  const input = new InputController(surface as unknown as HTMLElement, settings);
+  input.engage();
+  return input;
+};
+
+beforeEach(() => {
+  Object.assign(settings, DEFAULTS);
+  vi.useFakeTimers({ toFake: ['setTimeout'] });
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { innerWidth: 1000, innerHeight: 800, matchMedia: () => ({ matches: false }) }));
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { pointerLockElement: null, exitPointerLock: () => {} }));
+  vi.spyOn(performance, 'now').mockImplementation(() => clock);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('steering', () => {
+  it('turns with A and D like with the arrow keys', () => {
+    const input = start();
+    fire('keydown', { code: 'KeyD' });
+    expect(fly(input, 4).turned).toBeGreaterThan(50);
+    fire('keyup', { code: 'KeyD' });
+    fire('keydown', { code: 'KeyA' });
+    expect(fly(input, 4).turned).toBeLessThan(-50);
+  });
+
+  it('rolls with A and D for those who want that', () => {
+    settings.keysRoll = true;
+    const input = start();
+    fire('keydown', { code: 'KeyD' });
+    expect(input.sample()).toMatchObject({ roll: 1, steerX: 0 });
+  });
+
+  it('gives the mouse the stick back after the keys, but not for a nudge', () => {
+    const input = start();
+    fire('keydown', { code: 'KeyD' });
+    fly(input, 0.1);
+    fire('keyup', { code: 'KeyD' });
+    mouse(3, 500);
+    expect(input.steering).toBe('keys');
+    // Fast mice report many small steps.
+    for (let i = 0; i < 6; i++) mouse(3, 500);
+    expect(input.steering).toBe('mouse without lock');
+  });
+
+  it('goes on turning, and level, when the free mouse is at the edge of the window', () => {
+    const input = start();
+    mouse(300, 995);
+    const { turned, climbed } = fly(input, 12);
+    expect(turned).toBeGreaterThan(180);
+    expect(Math.abs(climbed)).toBeLessThan(150);
+  });
+
+  it('stays with the thumbs when somebody types a name with an A on a phone', () => {
+    const input = start();
+    input.release();
+    fire('pointerdown', { pointerType: 'touch' });
+    fire('keydown', { code: 'KeyA' });
+    fire('keyup', { code: 'KeyA' });
+    input.engage();
+    expect(input.steering).toBe('touch');
+  });
+
+  it('does not lose mouse and keys after one touch on the screen of a laptop', () => {
+    const input = start();
+    const touch = (): void => fire('pointerdown', { pointerType: 'touch' });
+    touch();
+    expect(input.usesTouch).toBe(true);
+    fire('pointermove', { pointerType: 'mouse', movementX: 40, movementY: 0 });
+    expect(input.usesTouch).toBe(false);
+    touch();
+    fire('keydown', { code: 'KeyD' });
+    expect(fly(input, 4).turned).toBeGreaterThan(50);
+  });
+});
+
+describe('the radar in a battle', () => {
+  const frame = (concealed: boolean, x: number): Frame =>
+    ({
+      own: { aircraft: { id: 'me', faction: 'a' } },
+      aircraft: [{ id: 'foe', faction: 'b', alive: true, concealed, position: vec3(x, 0, 0), attitude: { yaw: 0, pitch: 0, bank: 0 } }],
+    }) as unknown as Frame;
+  const foe = (f: Frame): AircraftFrame => f.aircraft[0]!;
+
+  it('remembers for a moment where an enemy went behind a mountain', () => {
+    const sightings = new Sightings();
+    sightings.update(frame(false, 10), 0.1);
+    expect(sightings.of(foe(frame(false, 10)))).toMatchObject({ strength: 1, position: { x: 10 } });
+    const later = frame(true, 500);
+    sightings.update(later, 1);
+    expect(sightings.of(foe(later))).toMatchObject({ position: { x: 10 } });
+    sightings.update(later, 5);
+    expect(sightings.of(foe(later))).toBeNull();
+    // Nobody has to search forever.
+    sightings.update(later, 10);
+    expect(sightings.of(foe(later))).toMatchObject({ position: { x: 500 } });
+  });
+});

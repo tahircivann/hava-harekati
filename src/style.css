@@ -467,8 +467,10 @@ button:disabled {
   opacity: 0.35;
   cursor: default;
 }
+/* Opaque, because it stays in view above the text that scrolls below it. */
 button.primary:disabled {
-  opacity: 0.65;
+  opacity: 1;
+  background: #9c8449;
 }
 .chips {
   display: flex;
@@ -503,6 +505,30 @@ button.primary:disabled {
 }
 .rules[hidden] {
   display: none;
+}
+
+/* Speed and reports */
+
+.speed {
+  position: fixed;
+  left: 50%;
+  bottom: calc(2px + env(safe-area-inset-bottom));
+  translate: -50% 0;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  text-shadow: 0 1px 3px rgb(8 24 30);
+  pointer-events: none;
+}
+.report {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px;
+  border: 0;
+  background: #0a232c;
+  color: inherit;
+  font: 12px/1.45 ui-monospace, monospace;
+  white-space: pre;
 }
 
 /* Voice chat */

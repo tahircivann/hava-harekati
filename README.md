@@ -1,6 +1,6 @@
 # Hava Harekatı
 
-An arcade flight combat game for the browser. Defend an island bay, Istanbul or Warsaw against raiders, alone or with up to three friends.
+An arcade flight combat game for the browser. Defend an island bay, Istanbul or Warsaw against raiders, or fight among the high Kaçkar mountains, alone or with up to three friends.
 
 ![A Kestrel fighter flying towards an island with raiders ahead](docs/screenshot.jpg)
 
@@ -11,12 +11,12 @@ Built with TypeScript, Three.js, Rapier and Vite. All models, sounds, missions a
 | Control | Action |
 | --- | --- |
 | Mouse | Aim: the aircraft flies to the yellow ring |
+| A / D | Turn left / right |
 | Arrow keys | Stick: left and right turn, up climbs, down dives |
 | Left mouse button or F | Machine gun |
 | Right mouse button or B | Rocket: flies to the white crosshair, or to a locked target from the F-16 |
 | R | Smoke: hides you and shakes off rockets |
 | W / S | Throttle up / down |
-| A / D | Roll by hand |
 | Q / E | Rudder: swing the nose left / right |
 | Shift | Boost. When you fly alone, also Space |
 | Space | With friends: hold to talk |
@@ -26,6 +26,7 @@ Built with TypeScript, Three.js, Rapier and Vite. All models, sounds, missions a
 | C | Look back |
 | Esc or P | Pause |
 | M | Sound on / off |
+| I | Frames per second on / off |
 
 On phones and tablets, steer with the left thumb and use the buttons on the right. The aircraft flies at full power unless you hold **Brake**. The arrows are the rudder, and **Flaps** at the top left stays lit while the flaps are down.
 
@@ -38,7 +39,14 @@ On phones and tablets, steer with the left thumb and use the buttons on the righ
 - **Plain rockets (Kestrel, Swift, Heron, Spitfire):** they fly straight to where the nose points. Dive at a target on the ground, and fire when the ring around the crosshair turns yellow. Hold the button for a salvo.
 - **Homing rockets (F-16):** keep an enemy near the crosshair until the diamond turns red and says **Locked**, then fire. The rocket follows its target. Without a lock it flies straight ahead. It cannot lock through hills or smoke. In missions it also locks on buildings and ships.
 - **Smoke (R):** for four seconds nobody can aim at you, you vanish from enemy radar, and rockets lose you. Use it when you see **Rocket!**, not before.
+- **Hiding (Kaçkar mountains):** in battles you cannot see or lock enemies behind a mountain, and neither can they. The radar shows where you last saw them. If you have seen nobody for a while, it shows everybody again.
 - **Repair and rearm:** fly low over your own runway. You do not need to land.
+
+### If the aircraft does not turn, or the game stutters
+
+Pause and choose **Not turning, or stuttering?**. The page shows a short report about the last minute of flight: frames per second, delay to the host, how you steered and how far the aircraft turned. Copy it and send it to whoever looks after the game. Nothing is sent by itself.
+
+Press **I** to see the frames per second while you fly. If you aim with the mouse and want A and D to roll the aircraft, switch that on under **Controls and settings**.
 
 You can choose between five aircraft:
 
@@ -59,7 +67,7 @@ There are four missions on the island bay, played in order, and two on each city
 1. Choose **Fly with friends**, enter your name, then **Open a room**.
 2. Send your friends the invite link or the five-character code.
 3. Everyone chooses an aircraft in the lobby.
-4. Pick a map (Island bay, Istanbul or Warsaw), then a mission (you fly together), **Dogfight** (first to 10 points) or **Team battle** (first team to 10 points). For a team battle the host decides who flies for Gold or Blue and how many computer pilots each team gets, with up to four aircraft in a team. You can also choose the time of day: dawn, day, sunset or night.
+4. Pick a map (Island bay, Istanbul, Warsaw or the Kaçkar mountains, which only have battles), then a mission (you fly together), **Dogfight** (first to 10 points) or **Team battle** (first team to 10 points). For a team battle the host decides who flies for Gold or Blue and how many computer pilots each team gets, with up to four aircraft in a team. You can also choose the time of day: dawn, day, sunset or night.
 5. Your friends press **Ready**. When everyone is ready, choose **Take off together**. You can also start without waiting.
 
 **Voice chat:** choose **Turn on voice chat** in the room or in the flight menu and allow the microphone. Friends hear you only while you hold Space (on a phone: tap **Talk** to start and again to stop). Listening needs no microphone.

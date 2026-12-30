@@ -1,3 +1,4 @@
+import { NEUTRAL_INPUT, type ControlInput } from '../domain/flight/ControlInput';
 import { Vector3 } from 'three';
 import type { GameSession } from '../application/GameSession';
 import { GuestRoom } from '../application/GuestRoom';
@@ -22,6 +23,7 @@ import { GameHUD } from './hud/GameHUD';
 import type { ScreenPoint } from './hud/MarkerLayer';
 import { InputController } from './input/InputController';
 import { Menu, type FlightContext, type MenuActions } from './menu/Menu';
+import { Diagnostics } from './Diagnostics';
 import { Radio } from './Radio';
 import { GameRenderer } from './rendering/GameRenderer';
 import type { ModelLibrary } from './rendering/ModelLibrary';
@@ -45,6 +47,9 @@ export class App implements MenuActions {
   private readonly hud = new GameHUD();
   private readonly menu: Menu;
   private readonly radio: Radio;
+  private readonly diagnostics: Diagnostics;
+  /** What the player's hands did last. */
+  private hands: ControlInput = NEUTRAL_INPUT;
 
   private session: GameSession;
   private ownsSession = true;
@@ -74,6 +79,7 @@ export class App implements MenuActions {
     this.input = new InputController(canvas, settings);
     this.renderer = new GameRenderer(canvas, models, terrain, this.input.usesTouch);
     this.renderer.chooseQuality(settings.quality);
+    this.diagnostics = new Diagnostics(this.renderer.context, (text) => this.hud.say(text));
     this.sound = new SoundSystem(settings.volume);
     this.radio = new Radio({
       inCockpit: () => this.flying && !this.paused,
@@ -84,9 +90,13 @@ export class App implements MenuActions {
     });
     this.input.touch.onTalk = () => this.radio.toggle();
     this.menu = new Menu(settings, this, this.radio.panel);
-    stage.replaceChildren(canvas, this.hud.root, this.input.touch.root, this.menu.root, this.radio.talkers);
+    stage.replaceChildren(canvas, this.hud.root, this.input.touch.root, this.menu.root, this.radio.talkers, this.diagnostics.root);
 
     this.input.onPause = () => this.pause();
+    this.input.onSpeed = () => {
+      settings.showSpeed = !settings.showSpeed;
+      this.settingsChanged();
+    };
     this.input.onView = () => this.camera.nextView();
     this.input.onToggleSound = () => {
       this.muted = !this.muted;
@@ -114,6 +124,7 @@ export class App implements MenuActions {
     const flight = own?.aircraft.alive ? { attitude: own.aircraft.attitude, swing: own.swing } : null;
     this.input.follow(flight, this.camera.hidesOwnAircraft, seconds);
     const input = this.input.sample();
+    this.hands = input;
     if (this.paused && this.company.role === 'solo') return;
     this.session.advance(seconds, input);
     // Nobody sees or hears a background tab. Without this, events would pile up until it returns.
@@ -133,6 +144,10 @@ export class App implements MenuActions {
     if (this.flying) {
       this.hud.notice(events, frame, session.pilotId);
       this.hud.update(frame, this.project, this.input, still ? 0 : seconds);
+      if (!this.paused) {
+        const { steering } = this.input;
+        this.diagnostics.observe({ seconds, own: frame.own, input: this.hands, steering, link: session.link ?? null });
+      }
       this.sound.play(events, session.pilotId, this.camera.ears);
       this.watchForEnd(events);
     }
@@ -285,11 +300,28 @@ export class App implements MenuActions {
     saveSettings(this.settings);
   }
 
+  report(): string {
+    const { settings, session, renderer, input } = this;
+    return this.diagnostics.report({
+      version: import.meta.url.split('/').at(-1) ?? '',
+      playing: `${this.company.role} on ${session.definition.map} as ${settings.aircraft}`,
+      detail: `${settings.quality}, level ${renderer.levelName}`,
+      steering: input.steering,
+      mouse: `sensitivity ${settings.sensitivity}, inverted ${settings.invertY}, lock refused ${input.lockRefusals}x`,
+      'A and D': settings.keysRoll ? 'roll' : 'turn',
+    });
+  }
+
   settingsChanged(): void {
     this.muted = false;
+    this.showSpeed();
     this.renderer.chooseQuality(this.settings.quality);
     this.sound.setVolume(this.settings.volume);
     saveSettings(this.settings);
+  }
+
+  private showSpeed(): void {
+    this.diagnostics.root.hidden = !(this.settings.showSpeed && this.flying);
   }
 
   // Flying
@@ -303,6 +335,8 @@ export class App implements MenuActions {
     this.input.spaceTalks = this.radio.inRoom;
     this.hud.begin(WORLD_MAPS[session.definition.map]);
     this.hud.root.hidden = false;
+    this.diagnostics.begin();
+    this.showSpeed();
     this.input.engage();
   }
 
@@ -320,6 +354,7 @@ export class App implements MenuActions {
     this.paused = false;
     this.input.release();
     this.hud.root.hidden = true;
+    this.showSpeed();
     this.replaceSession(this.createDemo());
   }
 

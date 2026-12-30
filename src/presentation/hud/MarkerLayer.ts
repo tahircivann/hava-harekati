@@ -75,7 +75,7 @@ export class MarkerLayer {
       .sort((a, b) => a.range - b.range);
     for (const { other, range } of others) {
       if (other.faction === own.aircraft.faction) this.drawFriend(other, frame, view);
-      else if (!other.smoking) this.drawHostile(other, range, view);
+      else if (!other.smoking && !other.concealed) this.drawHostile(other, range, view);
     }
     this.drawLead(frame, own, view);
     this.drawRocketSight(own, view);
@@ -143,7 +143,7 @@ export class MarkerLayer {
   /** Where to shoot so that the bullets meet the closest target ahead. */
   private drawLead(frame: Frame, own: OwnFrame, view: ViewProjection): void {
     const nearest = frame.aircraft
-      .filter((a) => a.alive && !a.smoking && a.faction !== own.aircraft.faction)
+      .filter((a) => a.alive && !a.smoking && !a.concealed && a.faction !== own.aircraft.faction)
       .map((a) => ({ a, range: distance(a.position, own.aircraft.position) }))
       .filter(({ a, range }) => range < GUN_RANGE && view(a.position).inFront)
       .sort((x, y) => x.range - y.range)[0];

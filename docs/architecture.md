@@ -22,7 +22,7 @@ The game rules are plain TypeScript that knows nothing about Three.js, Rapier, t
 | Combat | `combat` | `WeaponSystem`, `ProjectileSystem`, `DamageResolver`, and the `CollisionWorld` port |
 | Enemy | `enemy` | `EnemyAI` (patrol, pursue, attack, evade, strike, withdraw), `TurretAI` |
 | Mission | `mission` | `MissionManager`, `PilotRoster`, and the missions as data in `missions.ts` |
-| World | `world` | `WorldManager`, `Terrain`, `Structure`, the maps (bay, Istanbul, Warsaw), `city` and `landmarks` |
+| World | `world` | `WorldManager`, `Terrain`, `Structure`, the maps (bay, Istanbul, Warsaw, Kaçkar), `city` and `landmarks` |
 
 Contexts report what happened as events (`src/domain/shared/events.ts`). Missions, sound, effects and the kill feed all react to the same events.
 
@@ -50,6 +50,10 @@ There are no audio files. `audio/synth.ts` computes every sound as plain numbers
 4. Aircraft over the base are serviced, and the mission checks its objectives.
 
 The presentation layer never touches this state. It reads a `Frame` from the current `GameSession` and draws it. Solo, host and guest sessions all provide the same `Frame`.
+
+In battles a `Frame` marks enemies behind a mountain as `concealed`. `Sightings` in the HUD remembers for a few seconds where they were last seen. This is display only: the seeker of a homing rocket checks the line of sight itself.
+
+`Diagnostics` watches the drawn frames, the link to the host and the steering. It keeps one line per second for the last minute, and only the player can copy the report out.
 
 Rapier only answers questions: what does this shot hit, and what does this aircraft touch. Flight is not a rigid-body simulation, because its own small model is easier to tune.
 

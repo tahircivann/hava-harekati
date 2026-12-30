@@ -21,6 +21,10 @@ export interface Settings {
   /** 0.4 .. 2 */
   sensitivity: number;
   invertY: boolean;
+  /** A and D roll the aircraft around its nose instead of turning it. For pilots who aim with the mouse. */
+  keysRoll: boolean;
+  /** Shows frames per second and the delay to the host. */
+  showSpeed: boolean;
   /** 0 .. 1 */
   volume: number;
   /** Number of campaign missions completed in a row from the start. */
@@ -32,7 +36,7 @@ export const BATTLE_MINUTES = [3, 5, 8, 12, 20] as const;
 export const BATTLE_POINTS = [5, 10, 20, null] as const;
 
 const KEY = 'hava-harekati';
-const DEFAULTS: Settings = {
+export const DEFAULTS: Settings = {
   callsign: '',
   aircraft: 'kestrel',
   quality: 'auto',
@@ -41,6 +45,8 @@ const DEFAULTS: Settings = {
   map: 'bay',
   sensitivity: 1,
   invertY: false,
+  keysRoll: false,
+  showSpeed: false,
   volume: 0.7,
   progress: 0,
 };

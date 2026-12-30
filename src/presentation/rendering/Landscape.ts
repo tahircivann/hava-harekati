@@ -18,6 +18,7 @@ import {
 } from 'three';
 import { clamp, smoothstep } from '../../domain/shared/math';
 import { createRandom } from '../../domain/shared/random';
+import { AIRSPACE_RADIUS } from '../../domain/world/airspace';
 import type { Runway, WorldMap } from '../../domain/world/maps/WorldMap';
 import type { Terrain } from '../../domain/world/Terrain';
 import type { Atmosphere } from './atmosphere';
@@ -29,6 +30,8 @@ import type { ModelLibrary } from './ModelLibrary';
 const VISIBLE_DEPTH = -16;
 const TREE_COUNT = 5200;
 const TREE_CHUNK = 1000;
+/** Unless the map says otherwise. */
+const TREE_LINE = 200;
 /** Size in metres of what may get lost on a distant tree. */
 const DISTANT_LEAVES = 2.8;
 const CROWN_CENTRE = new Vector3(0, 2.5, 0);
@@ -114,7 +117,7 @@ const createGround = (terrain: Terrain, detail: Texture): Mesh[] => {
     const c = Math.min(n, Math.max(0, column));
     return terrain.heights[r * (n + 1) + c]!;
   };
-  const material = createGroundMaterial(detail);
+  const material = createGroundMaterial(detail, terrain.map);
   const span = n / GROUND_CHUNKS;
   const meshes: Mesh[] = [];
   const normal = new Vector3();
@@ -205,10 +208,13 @@ const createOutskirts = (
 };
 
 /** Sand, grass, woods and rock, mixed per pixel by height and steepness. */
-const createGroundMaterial = (detail: Texture): MeshLambertMaterial => {
+const createGroundMaterial = (detail: Texture, { treeLine = TREE_LINE, snowLine }: WorldMap): MeshLambertMaterial => {
   const material = new MeshLambertMaterial();
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uDetail = { value: detail };
+    shader.uniforms.uTreeLine = { value: treeLine };
+    shader.uniforms.uSnowLine = { value: snowLine ?? 1e5 };
+    shader.uniforms.uHighWalls = { value: snowLine === undefined ? 0 : 1 };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec3 aLook;
@@ -222,6 +228,9 @@ const createGroundMaterial = (detail: Texture): MeshLambertMaterial => {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform sampler2D uDetail;
+        uniform float uTreeLine;
+        uniform float uSnowLine;
+        uniform float uHighWalls;
         varying vec3 vGround;
         varying vec3 vUp;
         varying vec3 vLook;`)
@@ -233,6 +242,9 @@ const createGroundMaterial = (detail: Texture): MeshLambertMaterial => {
         vec4 fine = (texture2D(uDetail, vGround.xz * 0.055) + texture2D(uDetail, turned * 0.031) - 1.0) * 0.72 + 0.5;
         // Cliffs are textured from the side, or the pattern would smear down the slope.
         vec4 cliff = texture2D(uDetail, vec2((vGround.x + vGround.z) * 0.007, vGround.y * 0.022));
+        // High walls would show the pattern again and again, so a second one, tilted and much larger, breaks it up.
+        vec4 strata = texture2D(uDetail, vec2((vGround.x - vGround.z) * 0.0023 + vGround.y * 0.0011, vGround.y * 0.0047 + (vGround.x + vGround.z) * 0.0006 + broad.g * 0.4));
+        cliff = mix(cliff, (cliff + strata * 2.0) / 3.0, uHighWalls);
         float y = vGround.y + (mid.r - 0.5) * 9.0;
         float up = normalize(vUp).y + (mid.g - 0.5) * 0.16;
 
@@ -251,7 +263,10 @@ const createGroundMaterial = (detail: Texture): MeshLambertMaterial => {
 
         vec3 ground = mix(grass, woods, smoothstep(38.0, 85.0, y) * 0.75);
         ground = mix(ground, lawn, vLook.y);
-        ground = mix(ground, rock, max(smoothstep(0.88, 0.76, up), smoothstep(190.0, 235.0, y)) * (1.0 - vLook.y));
+        ground = mix(ground, rock, max(smoothstep(0.88 - uHighWalls * 0.1, 0.76 - uHighWalls * 0.14, up), smoothstep(uTreeLine - 10.0, uTreeLine + 35.0, y)) * (1.0 - vLook.y));
+        // Snow stays where it is not too steep, and the wind leaves some rock bare.
+        float hold = smoothstep(0.42, 0.66, up + (cliff.r - 0.5) * 0.35);
+        ground = mix(ground, vec3(0.80, 0.84, 0.90) * (0.86 + fine.r * 0.24), smoothstep(-70.0, 90.0, y - uSnowLine + (broad.r - 0.5) * 160.0) * hold);
         ground = mix(sand, ground, smoothstep(4.0, 9.0, y));
         // Streets, yards and small gardens.
         vec3 paving = mix(vec3(0.21, 0.20, 0.19), vec3(0.36, 0.34, 0.31), smoothstep(0.35, 0.65, mid.g * 0.6 + fine.r * 0.4));
@@ -305,14 +320,20 @@ const createTrees = (terrain: Terrain, models: ModelLibrary): Wood[] => {
   const chunks = new Map<string, Matrix4[]>();
   const up = new Vector3(0, 1, 0);
   const sites = Object.values(terrain.map.sites);
+  const treeLine = terrain.map.treeLine ?? TREE_LINE;
+  const alpine = terrain.map.snowLine !== undefined;
+  /** Rise in metres over eight metres in both directions together. */
+  const steepest = alpine ? 13 : 8;
   let planted = 0;
   for (let tries = 0; tries < TREE_COUNT * 40 && planted < TREE_COUNT; tries++) {
     const x = (random() - 0.5) * terrain.size;
     const z = (random() - 0.5) * terrain.size;
+    // Woods in the mountains, not in the foothills where nobody flies.
+    if (alpine && Math.hypot(x, z) > AIRSPACE_RADIUS) continue;
     const y = terrain.heightAt(x, z);
-    if (y < 7 || y > 200) continue;
+    if (y < 7 || y > treeLine) continue;
     const slope = Math.abs(terrain.heightAt(x + 8, z) - y) + Math.abs(terrain.heightAt(x, z + 8) - y);
-    if (slope > 8 || distanceToRunway(terrain.map.runway, x, z) < 210) continue;
+    if (slope > steepest || distanceToRunway(terrain.map.runway, x, z) < 210) continue;
     if (sites.some((s) => Math.hypot(s.x - x, s.z - z) < 42)) continue;
     if (terrain.skylineAt(x, z) > y + 5) continue;
     // Clumps: dense woods with open meadows between them.

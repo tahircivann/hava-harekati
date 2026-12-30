@@ -13,6 +13,15 @@ export interface GameSession {
   /** Events since the last call, oldest first. */
   drainEvents(): GameEvent[];
   dispose(): void;
+  /** How well the host can be reached. Only guests have one. */
+  readonly link?: Link;
+}
+
+export interface Link {
+  /** Seconds until the host's answer to an input is here. */
+  readonly delay: number;
+  /** Seconds since the last word from the host. */
+  readonly silence: number;
 }
 
 /** Longest stretch simulated at once, so a stalled tab does not freeze while catching up. */

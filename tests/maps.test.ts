@@ -26,6 +26,19 @@ describe.each(MAP_IDS)('map %s', (id) => {
     for (const site of Object.values(terrain.map.sites)) expect(terrain.heightAt(site.x, site.z)).toBeGreaterThan(5);
   });
 
+  it('starts battles with a free way ahead', () => {
+    const world = new WorldManager(terrain);
+    for (let slot = 0; slot < 24; slot++) {
+      const { position, attitude } = world.arenaLaunch((slot / 24) * Math.PI * 2);
+      expect(position.y).toBeLessThan(700);
+      for (let d = 0; d < 700; d += 20) {
+        const x = position.x - Math.sin(attitude.yaw) * d;
+        const z = position.z - Math.cos(attitude.yaw) * d;
+        expect(position.y - terrain.skylineAt(x, z), `slot ${slot} after ${d} m`).toBeGreaterThan(25);
+      }
+    }
+  });
+
   it('stands all buildings on dry land', () => {
     for (const { x, z, y } of terrain.buildings) {
       expect(terrain.heightAt(x, z)).toBeGreaterThan(4);
@@ -35,6 +48,37 @@ describe.each(MAP_IDS)('map %s', (id) => {
 
   it('is the same for all players', () => {
     expect(new Terrain(terrain.map).blocks).toEqual(terrain.blocks);
+  });
+});
+
+describe('the mountains', () => {
+  const terrain = terrainOf('kackar');
+  const world = new WorldManager(terrain);
+
+  it('are high, and have valleys to fly in', () => {
+    const heights = [...terrain.heights].sort((a, b) => a - b);
+    expect(heights.at(-1)).toBeGreaterThan(900);
+    // Along the lake and the valley of the airfield.
+    for (const [x, z] of [[0, 0], [1450, -1180], [-1500, 1520], [-2300, 2150]] as const) expect(terrain.heightAt(x, z)).toBeLessThan(150);
+  });
+
+  it('give cover: low flyers rarely see each other, high ones do', () => {
+    const share = (above: number): number => {
+      let clear = 0;
+      let pairs = 0;
+      for (let i = 0; i < 400; i++) {
+        const [a, b] = [i * 2.4, i * 2.4 + 1 + (i % 5) * 0.2];
+        const at = (angle: number) => {
+          const [x, z] = [Math.sin(angle) * 1700, Math.cos(angle) * 1700];
+          return vec3(x, above > 1000 ? above : Math.max(0, terrain.heightAt(x, z)) + above, z);
+        };
+        pairs += 1;
+        if (world.hasClearView(at(a), at(b))) clear += 1;
+      }
+      return clear / pairs;
+    };
+    expect(share(100)).toBeLessThan(0.4);
+    expect(share(1200)).toBe(1);
   });
 });
 

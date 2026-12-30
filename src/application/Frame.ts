@@ -55,6 +55,8 @@ export interface AircraftFrame extends Pose {
   readonly health: number;
   /** Hidden in its own smoke. */
   readonly smoking: boolean;
+  /** In a battle: an enemy with a mountain in between, so the local pilot cannot see it. */
+  readonly concealed: boolean;
   readonly rockets: number;
 }
 
@@ -116,8 +118,12 @@ export const buildFrame = (
   pilotId: string,
   poseOf: (aircraft: Aircraft) => Pose,
 ): Frame => {
-  const aircraft = [...world.aircraft].map((a) => describe(a, poseOf(a)));
   const ownAircraft = world.findAircraft(pilotId);
+  const watcher = mission.kind === 'duel' && ownAircraft?.alive ? ownAircraft : null;
+  const aircraft = [...world.aircraft].map((a) => {
+    const concealed = watcher !== null && a.faction !== watcher.faction && !world.hasClearView(watcher.position, a.position);
+    return describe(a, poseOf(a), concealed);
+  });
   const ownFrame = aircraft.find((a) => a.id === pilotId);
   return {
     aircraft,
@@ -135,7 +141,7 @@ export const buildFrame = (
   };
 };
 
-const describe = (aircraft: Aircraft, pose: Pose): AircraftFrame => ({
+const describe = (aircraft: Aircraft, pose: Pose, concealed: boolean): AircraftFrame => ({
   id: aircraft.id,
   callsign: aircraft.callsign,
   faction: aircraft.faction,
@@ -150,6 +156,7 @@ const describe = (aircraft: Aircraft, pose: Pose): AircraftFrame => ({
   alive: aircraft.alive,
   health: aircraft.loadout.health / aircraft.spec.maxHealth,
   smoking: aircraft.hidden,
+  concealed,
   rockets: Math.floor(aircraft.loadout.rockets),
 });
 

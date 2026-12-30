@@ -31,6 +31,8 @@ export interface MenuActions {
   mapChanged(): void;
   rulesChanged(): void;
   settingsChanged(): void;
+  /** Technical notes about this machine and the last flight. */
+  report(): string;
 }
 
 export interface LobbyView {
@@ -55,12 +57,12 @@ export interface FlightContext {
 
 const KEYS: readonly (readonly [string, string])[] = [
   ['Mouse', 'Aim: the aircraft flies to the yellow ring'],
+  ['A / D', 'Turn left or right'],
   ['Arrows', 'Stick: turn, climb, dive, loop'],
   ['Left button or F', 'Machine gun'],
   ['Right button or B', 'Rocket: flies to the white crosshair, or to a locked target from the F-16'],
   ['R', 'Smoke: hides you and shakes off rockets'],
   ['W / S', 'Throttle'],
-  ['A / D', 'Roll by hand'],
   ['Q / E', 'Rudder: swing the nose left or right'],
   ['Shift', 'Boost. When you fly alone, also Space'],
   ['Space', 'With friends: hold to talk'],
@@ -69,6 +71,7 @@ const KEYS: readonly (readonly [string, string])[] = [
   ['V', 'Change view'],
   ['C', 'Look back'],
   ['M', 'Sound on or off'],
+  ['I', 'Frames per second on or off'],
   ['Esc', 'Pause'],
 ];
 
@@ -331,6 +334,7 @@ export class Menu {
       button('Change aircraft', () => this.showHangar(back)),
       context.role === 'solo' ? null : this.voice,
       button('Controls and settings', () => this.showSettings(back)),
+      button('Not turning, or stuttering?', () => this.showReport(back)),
       context.role === 'host' ? button('Return everyone to the lobby', () => this.actions.returnToLobby()) : null,
       button(context.role === 'solo' ? 'Quit to menu' : 'Leave the room', () => this.actions.leave()),
     );
@@ -432,6 +436,20 @@ export class Menu {
           },
         }),
       );
+    const check = (label: string, checked: boolean, set: (on: boolean) => void): HTMLElement =>
+      h(
+        'label',
+        { className: 'check' },
+        h('input', {
+          type: 'checkbox',
+          checked,
+          onchange: (e) => {
+            set((e.target as HTMLInputElement).checked);
+            this.actions.settingsChanged();
+          },
+        }),
+        label,
+      );
     const touch = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
     this.show(
       h('h2', {}, 'Controls and settings'),
@@ -454,19 +472,32 @@ export class Menu {
       ),
       slider('sensitivity', 'Mouse sensitivity', 0.4, 2, settings.sensitivity, (v) => (settings.sensitivity = v)),
       slider('volume', 'Volume', 0, 1, settings.volume, (v) => (settings.volume = v)),
-      h(
-        'label',
-        { className: 'check' },
-        h('input', {
-          type: 'checkbox',
-          checked: settings.invertY,
-          onchange: (e) => {
-            settings.invertY = (e.target as HTMLInputElement).checked;
-            this.actions.settingsChanged();
-          },
-        }),
-        touch ? 'Pulling the stick down raises the nose' : 'Mouse down raises the nose',
-      ),
+      check(touch ? 'Pulling the stick down raises the nose' : 'Mouse down raises the nose', settings.invertY, (on) => (settings.invertY = on)),
+      touch ? null : check('A and D roll the aircraft instead of turning it', settings.keysRoll, (on) => (settings.keysRoll = on)),
+      check('Show frames per second (FPS) while flying', settings.showSpeed, (on) => (settings.showSpeed = on)),
+      button('Report a problem', () => this.showReport(() => this.showSettings(back))),
+      this.back(back),
+    );
+  }
+
+  /** What the game noticed about this machine and the last minute of flight, for the player to send on. */
+  private showReport(back: () => void): void {
+    const text = h('textarea', { className: 'report', readOnly: true, rows: 9, value: this.actions.report(), ariaLabel: 'Report' });
+    const copy = button('Copy the report', () => {
+      const copied = (): void => setText(copy, 'Copied. Now paste it into a message');
+      const byHand = (): void => {
+        text.select();
+        setText(copy, document.execCommand('copy') ? 'Copied. Now paste it into a message' : 'Select the text above and copy it');
+      };
+      if (navigator.clipboard) navigator.clipboard.writeText(text.value).then(copied, byHand);
+      else byHand();
+    }, 'primary');
+    this.show(
+      h('h2', {}, 'Report a problem'),
+      h('p', {}, 'If the aircraft does not turn or the game stutters: fly until it happens, open this page at once and send the report to the friend who runs the game.'),
+      h('p', {}, 'It covers the last minute of flight, your browser and your graphics card. It is only sent if you send it.'),
+      text,
+      copy,
       this.back(back),
     );
   }
