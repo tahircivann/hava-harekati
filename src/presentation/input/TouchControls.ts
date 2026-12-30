@@ -14,11 +14,13 @@ export class TouchControls {
   onPause: () => void = () => {};
   onView: () => void = () => {};
   onFlaps: () => void = () => {};
+  onTalk: () => void = () => {};
   readonly root: HTMLElement;
   private readonly held = new Set<Hold>();
   private readonly flaps = tapButton('flaps', 'Flaps', () => this.onFlaps());
   private readonly knob = h('i');
   private readonly base = h('div', { className: 'touch-stick' }, this.knob);
+  private readonly talk = tapButton('talk', 'Talk', () => this.onTalk());
   private stickPointer: number | null = null;
   private centre = { x: 0, y: 0 };
 
@@ -41,10 +43,12 @@ export class TouchControls {
       this.holdButton('rudder-left', '←', 'Rudder left'),
       this.holdButton('rudder-right', '→', 'Rudder right'),
       this.flaps,
+      this.talk,
       tapButton('pause', 'Menu', () => this.onPause()),
       tapButton('look', 'View', () => this.onView()),
       h('p', { className: 'rotate' }, 'Turn your phone sideways for a wider view.'),
     );
+    this.talk.hidden = true;
     // Without this the browser would also send mouse events, zoom, or select text.
     this.root.addEventListener('touchstart', (e) => e.cancelable && e.preventDefault(), { passive: false });
     this.root.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -52,6 +56,12 @@ export class TouchControls {
 
   isHeld(control: Hold): boolean {
     return this.held.has(control);
+  }
+
+  /** Null: there is nobody to talk to. Otherwise lit while talking. */
+  showTalk(talking: boolean | null): void {
+    this.talk.hidden = talking === null;
+    this.talk.classList.toggle('down', talking === true);
   }
 
   /** The button stays lit while the flaps are down. */

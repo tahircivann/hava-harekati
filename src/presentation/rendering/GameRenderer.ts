@@ -34,6 +34,7 @@ import { markHits, skinDetail, type AircraftSkin } from './AircraftSkin';
 import { ATMOSPHERES } from './atmosphere';
 import { BodyMotion, roughAir, seedOf } from './BodyMotion';
 import { SurfaceRig } from './ControlSurfaces';
+import { ExhaustFlames } from './ExhaustFlames';
 import { Effects } from './Effects';
 import { createDetailTexture } from './detail';
 import { Gunfire } from './Gunfire';
@@ -54,10 +55,12 @@ const ROCKET_PUFF_GAP = 3;
 const WING_TIP: Readonly<Record<AircraftFrame['model'], number>> = { kestrel: 5.4, swift: 5, heron: 7.7, f16: 4.7, spitfire: 5.5, shrike: 5, pelican: 10.4 };
 
 interface AircraftView {
+  readonly model: AircraftFrame['model'];
   readonly object: Object3D;
   readonly skin: AircraftSkin;
   readonly propellers: readonly Propeller[];
   readonly motion: BodyMotion;
+  readonly flames: ExhaustFlames;
   /** Stands in for all parts but the propellers when it is far away. */
   readonly distant: Object3D;
   readonly parts: readonly Object3D[];
@@ -79,6 +82,9 @@ interface Scenery {
   readonly landscape: Landscape;
   readonly sea: Sea;
 }
+
+/** Metres between the puffs of soot behind a boosting propeller aircraft. */
+const EXHAUST_GAP = 2.6;
 
 /** Draws frames. Holds no game state: everything here can be rebuilt from the next frame. */
 export class GameRenderer {
@@ -274,7 +280,9 @@ export class GameRenderer {
       if (!aircraft.alive) continue;
       present.add(aircraft.id);
       let view = this.aircraft.get(aircraft.id);
-      if (!view) {
+      if (!view || view.model !== aircraft.model) {
+        // Somebody may have changed to another aircraft.
+        if (view) this.battle.remove(view.object);
         view = this.createAircraft(aircraft, frame.mission.pilots);
         this.aircraft.set(aircraft.id, view);
         this.battle.add(view.object);
@@ -295,7 +303,8 @@ export class GameRenderer {
       view.skin.setDamage(1 - aircraft.health);
       view.rockets.forEach((rocket, i) => (rocket.visible = !far && i < Math.ceil((aircraft.rockets / AIRCRAFT_SPECS[aircraft.model].maxRockets) * view.rockets.length)));
       for (const propeller of view.propellers) propeller.run(aircraft.speed, dt);
-      this.trail(aircraft, view, own, dt);
+      view.flames.step(aircraft.boosting, still ? 0 : dt);
+      this.trail(aircraft, view, own, far, dt);
     }
     for (const [id, view] of this.aircraft) {
       if (present.has(id)) continue;
@@ -310,14 +319,15 @@ export class GameRenderer {
     const rockets = object.children.filter((child) => child.name.startsWith('Rocket')).sort((a, b) => a.name.localeCompare(b.name));
     const parts = object.children.filter((child) => !child.name.startsWith('Prop'));
     const distant = this.models.createDistant(aircraft.model, liveryOf(aircraft.id, pilots), object);
-    object.add(distant);
+    const flames = new ExhaustFlames(this.models.exhaustFlames(aircraft.model), aircraft.model === 'f16');
+    object.add(distant, flames.object);
     const smoke = new Color('#c9cccb').lerp(new Color(liveryOf(aircraft.id, pilots)), 0.72);
     const skin = object.userData.skin as AircraftSkin;
     skin.start(1 - aircraft.health);
-    return { object, distant, parts, skin, rig: new SurfaceRig(object), propellers, motion: new BodyMotion(aircraft.model, seedOf(aircraft.id)), rockets, smoke };
+    return { model: aircraft.model, object, flames, distant, parts, skin, rig: new SurfaceRig(object), propellers, motion: new BodyMotion(aircraft.model, seedOf(aircraft.id)), rockets, smoke };
   }
 
-  private trail(aircraft: AircraftFrame, view: AircraftView, own: boolean, dt: number): void {
+  private trail(aircraft: AircraftFrame, view: AircraftView, own: boolean, far: boolean, dt: number): void {
     const at = (x: number, y: number, z: number): Vec3 =>
       add(aircraft.position, rotateByAttitude(aircraft.attitude, vec3(x, y, z)));
     const chance = (perSecond: number): boolean => Math.random() < perSecond * dt;
@@ -334,11 +344,14 @@ export class GameRenderer {
         for (const side of [-1, 1]) this.effects.stream(at(side * WING_TIP[aircraft.model], 0, 0.8 + Math.random() * aircraft.speed * dt), view.smoke);
       } else if (chance(SHROUD_PUFFS)) this.effects.shroud(at(0, 0, -3), aircraft.velocity, view.smoke);
     }
-    if (aircraft.model === 'f16') {
-      this.effects.flame(at(0, 0.1, 6.9), aircraft.velocity, aircraft.boosting ? 1.7 : 0.8);
-      if (aircraft.boosting) this.effects.flame(at(0, 0.1, 8), aircraft.velocity, 1.2);
-    } else if (aircraft.boosting && chance(70)) this.effects.exhaust(at(Math.random() < 0.5 ? -1 : 1, -0.4, 0.2));
     const tip = WING_TIP[aircraft.model];
+    if (aircraft.boosting && !far && aircraft.model !== 'f16') {
+      // By distance and not by time, so that it has no gaps at any frame rate.
+      const flown = aircraft.speed * dt;
+      for (let gone = Math.random() * EXHAUST_GAP; gone < flown; gone += EXHAUST_GAP) {
+        for (const side of [-1, 1]) this.effects.strainedExhaust(at(side * 0.8, -0.2, 1.5 + gone), aircraft.velocity);
+      }
+    }
     if (aircraft.load > 4.6) {
       if (chance(60)) this.effects.vapour(at(tip, 0, 0.4));
       if (chance(60)) this.effects.vapour(at(-tip, 0, 0.4));

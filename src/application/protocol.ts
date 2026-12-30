@@ -1,6 +1,7 @@
 import { toPlayerModel, type AircraftModel, type PlayerModel } from '../domain/aircraft/AircraftSpec';
 import { sanitizeInput, type ControlInput } from '../domain/flight/ControlInput';
 import type { FlightState } from '../domain/flight/FlightController';
+import type { BattleRules } from '../domain/mission/missions';
 import type { TimeOfDay } from '../domain/mission/MissionDefinition';
 import type { MissionStatus } from '../domain/mission/MissionManager';
 import type { Aircraft, Loadout } from '../domain/aircraft/Aircraft';
@@ -10,7 +11,7 @@ import type { Faction } from '../domain/shared/Faction';
 import type { Pilot } from './GameSimulation';
 
 /** Raise whenever messages or game rules change, so old and new builds do not meet in one room. */
-export const PROTOCOL_VERSION = 15;
+export const PROTOCOL_VERSION = 16;
 
 export interface AircraftState {
   readonly id: string;
@@ -37,8 +38,16 @@ export type HostMessage =
   | { readonly type: 'welcome'; readonly pilotId: string }
   | { readonly type: 'refused'; readonly reason: string }
   | { readonly type: 'roster'; readonly pilots: readonly Pilot[] }
-  | { readonly type: 'start'; readonly missionId: string; readonly timeOfDay: TimeOfDay }
+  | {
+      readonly type: 'start';
+      readonly missionId: string;
+      readonly timeOfDay: TimeOfDay;
+      /** Null when the mission is no battle between players. */
+      readonly rules: BattleRules | null;
+    }
   | { readonly type: 'lobby' }
+  /** Who holds the talk button right now. */
+  | { readonly type: 'talking'; readonly pilotIds: readonly string[] }
   | Snapshot;
 
 /** Aim point in half milliradians or null, steering in hundredths, throttle, roll and rudder as signs, and everything else as bits. */
@@ -55,10 +64,11 @@ export type PackedInput = readonly [
 
 export type GuestMessage =
   | { readonly type: 'hello'; readonly version: number; readonly callsign: string; readonly model: PlayerModel }
-  /** Another aircraft for the next mission. */
+  /** Another aircraft, for the next launch or the next visit to the base. */
   | { readonly type: 'choose'; readonly model: PlayerModel }
   /** Whether the next mission may start. */
   | { readonly type: 'ready'; readonly ready: boolean }
+  | { readonly type: 'talk'; readonly on: boolean }
   /** `inputs` are consecutive; the last one has the sequence number `sequence`. */
   | { readonly type: 'input'; readonly sequence: number; readonly inputs: readonly PackedInput[] };
 
@@ -144,6 +154,7 @@ export const decodeGuestMessage = (text: string): GuestMessage | null => {
     return { type: 'hello', version: Number(version), callsign: cleanCallsign(callsign), model: toPlayerModel(model) };
   }
   if (raw?.type === 'choose') return { type: 'choose', model: toPlayerModel(raw.model) };
+  if (raw?.type === 'talk') return { type: 'talk', on: raw.on === true };
   if (raw?.type === 'ready') return { type: 'ready', ready: raw.ready === true };
   if (raw?.type === 'input' && Number.isSafeInteger(raw.sequence) && Array.isArray(raw.inputs)) {
     const inputs = raw.inputs
@@ -154,7 +165,7 @@ export const decodeGuestMessage = (text: string): GuestMessage | null => {
   return null;
 };
 
-const HOST_MESSAGE_TYPES = new Set(['welcome', 'refused', 'roster', 'start', 'lobby', 'snapshot']);
+const HOST_MESSAGE_TYPES = new Set(['welcome', 'refused', 'roster', 'start', 'lobby', 'talking', 'snapshot']);
 
 /** Guests trust the host they chose to join and only check that the message is one of ours. */
 export const decodeHostMessage = (text: string): HostMessage | null => {

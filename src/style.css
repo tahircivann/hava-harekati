@@ -497,6 +497,61 @@ button.primary:disabled {
   background: var(--teal-lit);
 }
 
+.rules {
+  display: grid;
+  gap: 10px;
+}
+.rules[hidden] {
+  display: none;
+}
+
+/* Voice chat */
+
+.voice {
+  display: grid;
+  gap: 6px;
+}
+.voice p {
+  margin: 0;
+}
+#voice-hold {
+  touch-action: none;
+}
+#voice-hold:active {
+  background: var(--yellow);
+  color: #1d2215;
+}
+.talkers {
+  position: fixed;
+  left: calc(22px + env(safe-area-inset-left));
+  top: 200px;
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  pointer-events: none;
+}
+.talkers li {
+  padding: 4px 12px;
+  border-left: 5px solid var(--teal-lit);
+  background: rgb(9 38 47 / 0.8);
+  font-weight: 600;
+}
+.talkers .self {
+  border-color: var(--yellow);
+}
+.menu:not([hidden]) ~ .talkers {
+  top: auto;
+  left: auto;
+  right: calc(22px + env(safe-area-inset-right));
+  bottom: 22px;
+}
+.touch:not([hidden]) ~ .talkers {
+  top: 118px;
+  left: calc(12px + env(safe-area-inset-left));
+}
+
 /* Cockpit */
 
 .hud {
@@ -883,6 +938,7 @@ button.primary:disabled {
   right: calc(151px + env(safe-area-inset-right));
 }
 .touch-button.pause,
+.touch-button.talk,
 .touch-button.flaps,
 .touch-button.look {
   top: 12px;
@@ -892,6 +948,10 @@ button.primary:disabled {
 }
 .touch-button.pause {
   right: calc(14px + env(safe-area-inset-right));
+}
+.touch-button.talk {
+  top: 64px;
+  left: calc(120px + env(safe-area-inset-left));
 }
 .touch-button.flaps {
   left: calc(120px + env(safe-area-inset-left));

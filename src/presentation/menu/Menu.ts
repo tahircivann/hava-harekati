@@ -4,14 +4,14 @@ import { AIRCRAFT_SPECS, PLAYER_MODELS, type PlayerModel } from '../../domain/ai
 import type { MissionDefinition } from '../../domain/mission/MissionDefinition';
 import type { PilotRecord } from '../../domain/mission/PilotRoster';
 import type { MissionStatus } from '../../domain/mission/MissionManager';
-import { CAMPAIGN, missionsOn, nextMission } from '../../domain/mission/missions';
+import { CAMPAIGN, missionsOn, nextMission, withRules, type BattleRules } from '../../domain/mission/missions';
 import { WORLD_MAPS } from '../../domain/world/maps';
 import { MAP_IDS } from '../../domain/world/maps/WorldMap';
 import { h, setText } from '../dom';
 import { computerPilots, MAX_TEAM_SIZE, type BotPlan } from '../../domain/mission/teams';
 import { TEAMS, type Team } from '../../domain/shared/Faction';
 import { liveryOf, TEAM_COLOURS, TEAM_NAMES } from '../liveries';
-import type { Quality, Settings } from '../settings';
+import { BATTLE_MINUTES, BATTLE_POINTS, type Quality, type Settings } from '../settings';
 
 /** What the menu can ask the application to do. */
 export interface MenuActions {
@@ -29,6 +29,7 @@ export interface MenuActions {
   planBots(plan: BotPlan): void;
   skyChanged(): void;
   mapChanged(): void;
+  rulesChanged(): void;
   settingsChanged(): void;
 }
 
@@ -61,7 +62,8 @@ const KEYS: readonly (readonly [string, string])[] = [
   ['W / S', 'Throttle'],
   ['A / D', 'Roll by hand'],
   ['Q / E', 'Rudder: swing the nose left or right'],
-  ['Space', 'Boost'],
+  ['Shift', 'Boost. When you fly alone, also Space'],
+  ['Space', 'With friends: hold to talk'],
   ['X', 'Airbrake'],
   ['G', 'Flaps down or up: tighter turns when slow'],
   ['V', 'Change view'],
@@ -77,6 +79,7 @@ const TOUCH_KEYS: readonly (readonly [string, string])[] = [
   ['Boost, Brake', 'Hold. Otherwise you fly at full power'],
   ['← →', 'Rudder: swing the nose left or right, for small corrections'],
   ['Flaps', 'Down for tighter turns, but slower. Tap again to raise them'],
+  ['Talk', 'With friends and voice chat on: tap to start, tap to stop'],
   ['View', 'Change view'],
   ['Menu', 'Pause'],
 ];
@@ -112,6 +115,8 @@ export class Menu {
   constructor(
     private readonly settings: Settings,
     private readonly actions: MenuActions,
+    /** Microphone and talk button, for rooms with friends. */
+    private readonly voice: HTMLElement,
   ) {}
 
   hide(): void {
@@ -213,6 +218,7 @@ export class Menu {
       this.show(
         h('h2', {}, 'On the airfield'),
         roster,
+        this.voice,
         this.aircraftPicker(),
         ...this.readyButton(lobby.ready),
         button('Leave', () => this.actions.leave()),
@@ -221,9 +227,11 @@ export class Menu {
     }
     const choices = missionsOn(this.settings.map);
     if (!choices.includes(this.lobbyChoice)) this.lobbyChoice = choices[0]!;
-    const briefing = h('p', { className: 'briefing' }, this.lobbyChoice.briefing);
+    const briefing = h('p', { className: 'briefing' }, withRules(this.lobbyChoice, this.settings.rules).briefing);
     const teams = this.teamSetup(lobby);
     teams.hidden = this.lobbyChoice.mode !== 'teams';
+    const rules = this.rulesPicker(() => (briefing.textContent = withRules(this.lobbyChoice, this.settings.rules).briefing));
+    rules.hidden = this.lobbyChoice.mode === 'coop';
     const copy = button('Copy invite link', () => {
       void navigator.clipboard.writeText(lobby.inviteLink).then(
         () => (copy.textContent = 'Link copied'),
@@ -235,14 +243,17 @@ export class Menu {
       h('p', { className: 'code' }, h('span', {}, 'Code'), h('b', {}, lobby.code)),
       copy,
       roster,
+      this.voice,
       this.aircraftPicker(),
       this.mapPicker(() => this.showLobby(lobby)),
       missionList(choices, this.lobbyChoice, () => true, () => false, (mission) => {
         this.lobbyChoice = mission;
-        briefing.textContent = mission.briefing;
+        briefing.textContent = withRules(mission, this.settings.rules).briefing;
         teams.hidden = mission.mode !== 'teams';
+        rules.hidden = mission.mode === 'coop';
       }),
       briefing,
+      rules,
       teams,
       this.skyPicker(),
       ...this.takeOffButtons(lobby.waitingFor),
@@ -317,9 +328,22 @@ export class Menu {
       context.role === 'solo' ? h('p', {}, context.mission.title) : h('p', {}, 'The battle goes on while this menu is open.'),
       button('Back to the cockpit', () => this.actions.resume(), 'primary'),
       context.role === 'solo' ? button('Restart mission', () => this.actions.restart()) : null,
+      button('Change aircraft', () => this.showHangar(back)),
+      context.role === 'solo' ? null : this.voice,
       button('Controls and settings', () => this.showSettings(back)),
       context.role === 'host' ? button('Return everyone to the lobby', () => this.actions.returnToLobby()) : null,
       button(context.role === 'solo' ? 'Quit to menu' : 'Leave the room', () => this.actions.leave()),
+    );
+  }
+
+  /** Another aircraft without leaving the battle. */
+  private showHangar(back: () => void): void {
+    this.show(
+      h('h2', {}, 'Change aircraft'),
+      h('p', {}, 'You get it at once when you fly low over the runway, otherwise after your next loss. Damage stays with you.'),
+      this.aircraftPicker(),
+      button('Back to the cockpit', () => this.actions.resume(), 'primary'),
+      this.back(back),
     );
   }
 
@@ -362,6 +386,8 @@ export class Menu {
         ),
       ),
       ...this.debriefButtons(context, won, next),
+      context.role === 'solo' ? null : this.voice,
+      this.aircraftPicker(),
     );
   }
 
@@ -489,6 +515,24 @@ export class Menu {
       settings.sky = sky;
       this.actions.skyChanged();
     });
+  }
+
+  /** How long a battle in the host's room lasts. */
+  private rulesPicker(changed: () => void): HTMLElement {
+    const { settings } = this;
+    const change = (rules: Partial<BattleRules>): void => {
+      settings.rules = { ...settings.rules, ...rules };
+      this.actions.rulesChanged();
+      changed();
+    };
+    return h(
+      'div',
+      { className: 'rules' },
+      chips('minutes', 'Length of the battle', BATTLE_MINUTES.map((minutes) => [String(minutes), `${minutes} min`] as const), String(settings.rules.minutes), (choice) => change({ minutes: Number(choice) })),
+      chips('points', 'Points to win', BATTLE_POINTS.map((points) => [String(points), points === null ? 'Only time counts' : String(points)] as const), String(settings.rules.points), (choice) =>
+        change({ points: choice === 'null' ? null : Number(choice) }),
+      ),
+    );
   }
 
   /** Other maps have other missions, so `refresh` has to show the screen again. */

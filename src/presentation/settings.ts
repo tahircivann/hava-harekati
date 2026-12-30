@@ -1,6 +1,7 @@
 import { cleanCallsign, NO_NAME } from '../application/protocol';
 import { toPlayerModel, type PlayerModel } from '../domain/aircraft/AircraftSpec';
 import { TIMES_OF_DAY, type TimeOfDay } from '../domain/mission/MissionDefinition';
+import { STANDARD_RULES, type BattleRules } from '../domain/mission/missions';
 import { MAP_IDS, type MapId } from '../domain/world/maps/WorldMap';
 
 /** 'auto' follows the frame rate. */
@@ -13,6 +14,8 @@ export interface Settings {
   quality: Quality;
   /** Time of day in the player's own rooms. 'mission' leaves it to the mission. */
   sky: TimeOfDay | 'mission';
+  /** Rules of battles in the player's own rooms. */
+  rules: BattleRules;
   /** Where the menus offer missions. */
   map: MapId;
   /** 0.4 .. 2 */
@@ -24,12 +27,17 @@ export interface Settings {
   progress: number;
 }
 
+/** What a host can choose from. Without points only the time counts. */
+export const BATTLE_MINUTES = [3, 5, 8, 12, 20] as const;
+export const BATTLE_POINTS = [5, 10, 20, null] as const;
+
 const KEY = 'hava-harekati';
 const DEFAULTS: Settings = {
   callsign: '',
   aircraft: 'kestrel',
   quality: 'auto',
   sky: 'mission',
+  rules: STANDARD_RULES,
   map: 'bay',
   sensitivity: 1,
   invertY: false,
@@ -48,6 +56,10 @@ export const loadSettings = (): Settings => {
       callsign: callsign === NO_NAME ? '' : callsign,
       aircraft: toPlayerModel(settings.aircraft),
       sky: TIMES_OF_DAY.find((time) => time === settings.sky) ?? 'mission',
+      rules: {
+        minutes: BATTLE_MINUTES.find((minutes) => minutes === settings.rules.minutes) ?? STANDARD_RULES.minutes,
+        points: BATTLE_POINTS.find((points) => points === settings.rules.points) ?? null,
+      },
       map: MAP_IDS.find((map) => map === settings.map) ?? 'bay',
     };
   } catch {

@@ -60,6 +60,8 @@ export class GameSimulation {
   /** Ticks of service so far, for every aircraft over the base that needs any. */
   private readonly servicing = new Map<string, number>();
   private readonly remotePilots = new Set<string>();
+  /** Other aircraft that pilots have asked for and not got yet. */
+  private readonly wishes = new Map<string, PlayerModel>();
   private pending: GameEvent[] = [];
   private readonly launches = new Map<Faction, number>();
   private started = false;
@@ -145,6 +147,26 @@ export class GameSimulation {
         if (rival) this.enlistRival(rival, `rival-${free + 1}`, team);
       }
     }
+  }
+
+  /** The pilot gets it with the next launch, or at once over the base. */
+  changeAircraft(id: string, model: PlayerModel): void {
+    if (this.world.findAircraft(id)?.spec.model === model) this.wishes.delete(id);
+    else this.wishes.set(id, model);
+  }
+
+  /** Puts a pilot into the aircraft that was asked for. The damage stays the same. */
+  private fulfilWish(id: string): boolean {
+    const model = this.wishes.get(id);
+    const old = this.world.findAircraft(id);
+    if (!model || !old) return false;
+    this.wishes.delete(id);
+    const { callsign, faction, flight } = old;
+    const next = new Aircraft({ id, callsign, faction, model }, flight);
+    next.takeDamage(next.spec.maxHealth * (1 - old.loadout.health / old.spec.maxHealth));
+    this.collision.remove(id);
+    this.world.addAircraft(next);
+    return true;
   }
 
   removePilot(id: string): void {
@@ -239,12 +261,15 @@ export class GameSimulation {
     this.collision.remove(id);
     this.lastInputs.delete(id);
     this.servicing.delete(id);
+    this.wishes.delete(id);
   }
 
   private serviceAtBase(): void {
     for (const { id } of this.mission.roster.pilots) {
-      const aircraft = this.world.findAircraft(id);
-      if (!aircraft?.alive) continue;
+      const before = this.world.findAircraft(id);
+      if (!before?.alive) continue;
+      if (this.world.isOverBase(before.position) && this.fulfilWish(id)) this.pending.push({ type: 'aircraftChanged', id });
+      const aircraft = this.world.findAircraft(id) ?? before;
       if (this.world.isOverBase(aircraft.position) && !aircraft.fullyServiced) {
         this.servicing.set(id, (this.servicing.get(id) ?? 0) + 1);
         aircraft.service(SERVICE_PER_SECOND * TICK);
@@ -258,6 +283,7 @@ export class GameSimulation {
   }
 
   private relaunch(id: string): void {
+    this.fulfilWish(id);
     const aircraft = this.world.findAircraft(id);
     if (this.mission.definition.mode === 'coop') aircraft?.relaunch(this.launchState(aircraft.faction));
     else aircraft?.relaunch(this.world.safeArenaLaunch(aircraft.faction), this.ai.controls(id) ? 1 : BATTLE_RELAUNCH_HEALTH);

@@ -18,7 +18,8 @@ Built with TypeScript, Three.js, Rapier and Vite. All models, sounds, missions a
 | W / S | Throttle up / down |
 | A / D | Roll by hand |
 | Q / E | Rudder: swing the nose left / right |
-| Space or left Shift | Boost |
+| Shift | Boost. When you fly alone, also Space |
+| Space | With friends: hold to talk |
 | X | Airbrake |
 | G | Flaps down / up: tighter turns at low speed, but more drag |
 | V | Change view: chase, far, nose |
@@ -51,7 +52,7 @@ You can choose between five aircraft:
 
 The graphics adapt to the speed of your device. You can set a fixed level under **Controls and settings**.
 
-There are four missions on the island bay, played in order, and two on each city map. Every map also has a **Dogfight**: the first pilot with 10 points wins, or the best after 8 minutes. Alone you fight three computer pilots; friends who join take their places. In a **Team battle**, Gold flies against Blue and the first team with 10 points wins, or the better one after 8 minutes; computer pilots fill the teams. In both, a kill scores 1 point and crashing on your own costs 1. Being shot down costs no points. A new aircraft starts with half its health: repair it low over the runway.
+There are four missions on the island bay, played in order, and two on each city map. Every map also has a **Dogfight**: the first pilot with 10 points wins, or the best after 8 minutes. With friends, the host chooses the length (3 to 20 minutes) and the points. Alone you fight three computer pilots; friends who join take their places. In a **Team battle**, Gold flies against Blue and the first team with 10 points wins, or the better one after 8 minutes; computer pilots fill the teams. In both, a kill scores 1 point and crashing on your own costs 1. Being shot down costs no points. A new aircraft starts with half its health: repair it low over the runway.
 
 ## Play with friends
 
@@ -60,6 +61,10 @@ There are four missions on the island bay, played in order, and two on each city
 3. Everyone chooses an aircraft in the lobby.
 4. Pick a map (Island bay, Istanbul or Warsaw), then a mission (you fly together), **Dogfight** (first to 10 points) or **Team battle** (first team to 10 points). For a team battle the host decides who flies for Gold or Blue and how many computer pilots each team gets, with up to four aircraft in a team. You can also choose the time of day: dawn, day, sunset or night.
 5. Your friends press **Ready**. When everyone is ready, choose **Take off together**. You can also start without waiting.
+
+**Voice chat:** choose **Turn on voice chat** in the room or in the flight menu and allow the microphone. Friends hear you only while you hold Space (on a phone: tap **Talk** to start and again to stop). Listening needs no microphone.
+
+**Another aircraft during the battle:** Menu, then **Change aircraft**. You get it at once low over the runway, otherwise after your next loss.
 
 The game runs in the host's browser, so the room closes when the host leaves. The host may switch to another tab, but should not let the computer sleep.
 

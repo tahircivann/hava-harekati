@@ -2,7 +2,7 @@ import type { PlayerModel } from '../aircraft/AircraftSpec';
 import { GUARD } from '../shared/Faction';
 import { vec3, type Vec3 } from '../shared/math';
 import type { MapId } from '../world/maps/WorldMap';
-import type { MissionDefinition, SquadronOrder } from './MissionDefinition';
+import type { MissionDefinition, Objective, SquadronOrder } from './MissionDefinition';
 
 const circuit = (x: number, z: number, radius: number, height: number): Vec3[] =>
   [0, 1, 2, 3].map((i) => {
@@ -340,21 +340,37 @@ const CITY_MISSIONS: readonly MissionDefinition[] = [
   },
 ];
 
-const POINTS_TO_WIN = 10;
-const BATTLE_MINUTES = 8;
+/** How long a battle between players goes on. */
+export interface BattleRules {
+  readonly minutes: number;
+  /** Null: only the time counts. */
+  readonly points: number | null;
+}
+export const STANDARD_RULES: BattleRules = { minutes: 8, points: 10 };
+
+const endOf = (winner: string, better: string, { minutes, points }: BattleRules): string =>
+  points === null ? `Whoever has the most points after ${minutes} minutes wins.` : `The first ${winner} with ${points} points wins, or ${better} after ${minutes} minutes.`;
+
+const duel = (first: string, { minutes, points }: BattleRules): Objective => ({
+  kind: 'duel',
+  label: points === null ? 'Most points when the time is up wins' : `${first} to ${points} points wins`,
+  points: points ?? Infinity,
+  seconds: minutes * 60,
+});
+
 const SCORING = 'A kill scores 1 point, and crashing on your own costs 1. New aircraft start with half their health, so repair and rearm low over the runway.';
 
-const createDogfight = (map: MapId, id: string, place: string): MissionDefinition => ({
+const createDogfight = (map: MapId, id: string, place: string, rules = STANDARD_RULES): MissionDefinition => ({
   id,
   title: 'Dogfight',
-  briefing: `Everyone for themselves over ${place}. The first pilot with ${POINTS_TO_WIN} points wins, or the best after ${BATTLE_MINUTES} minutes. ${SCORING} Alone you fight three computer pilots.`,
+  briefing: `Everyone for themselves over ${place}. ${endOf('pilot', 'the best', rules)} ${SCORING} Alone you fight three computer pilots.`,
   map,
   timeOfDay: 'dusk',
   mode: 'versus',
   spares: null,
   raiderSites: [],
   garrison: [],
-  objectives: [{ kind: 'duel', label: `First to ${POINTS_TO_WIN} points wins`, points: POINTS_TO_WIN, seconds: BATTLE_MINUTES * 60 }],
+  objectives: [duel('First', rules)],
   rivals: [
     { callsign: 'Poyraz', model: 'kestrel', skill: 'regular' },
     { callsign: 'Lodos', model: 'swift', skill: 'rookie' },
@@ -362,25 +378,23 @@ const createDogfight = (map: MapId, id: string, place: string): MissionDefinitio
   ],
 });
 
-export const DOGFIGHT = createDogfight('bay', 'dogfight', 'the bay');
-
-const DOGFIGHTS: readonly MissionDefinition[] = [
-  DOGFIGHT,
-  createDogfight('istanbul', 'dogfight-istanbul', 'the Bosphorus'),
-  createDogfight('warsaw', 'dogfight-warsaw', 'the Vistula'),
+const PLACES: readonly (readonly [map: MapId, suffix: string, place: string])[] = [
+  ['bay', '', 'the bay'],
+  ['istanbul', '-istanbul', 'the Bosphorus'],
+  ['warsaw', '-warsaw', 'the Vistula'],
 ];
 
-const createTeamBattle = (map: MapId, id: string, place: string): MissionDefinition => ({
+const createTeamBattle = (map: MapId, id: string, place: string, rules = STANDARD_RULES): MissionDefinition => ({
   id,
   title: 'Team battle',
-  briefing: `Gold against Blue over ${place}. The first team with ${POINTS_TO_WIN} points wins, or the better one after ${BATTLE_MINUTES} minutes. You cannot hurt your own team. ${SCORING} Computer pilots fill the teams.`,
+  briefing: `Gold against Blue over ${place}. ${endOf('team', 'the better one', rules)} You cannot hurt your own team. ${SCORING} Computer pilots fill the teams.`,
   map,
   timeOfDay: 'noon',
   mode: 'teams',
   spares: null,
   raiderSites: [],
   garrison: [],
-  objectives: [{ kind: 'duel', label: `First team to ${POINTS_TO_WIN} points wins`, points: POINTS_TO_WIN, seconds: BATTLE_MINUTES * 60 }],
+  objectives: [duel('First team', rules)],
   rivals: [
     { callsign: 'Poyraz', model: 'kestrel', skill: 'regular' },
     { callsign: 'Lodos', model: 'f16', skill: 'regular' },
@@ -392,17 +406,27 @@ const createTeamBattle = (map: MapId, id: string, place: string): MissionDefinit
   ],
 });
 
-export const TEAM_BATTLE = createTeamBattle('bay', 'teams', 'the bay');
-
-const TEAM_BATTLES: readonly MissionDefinition[] = [
-  TEAM_BATTLE,
-  createTeamBattle('istanbul', 'teams-istanbul', 'the Bosphorus'),
-  createTeamBattle('warsaw', 'teams-warsaw', 'the Vistula'),
+const battlesBy = (rules?: BattleRules): MissionDefinition[] => [
+  ...PLACES.map(([map, suffix, place]) => createDogfight(map, `dogfight${suffix}`, place, rules)),
+  ...PLACES.map(([map, suffix, place]) => createTeamBattle(map, `teams${suffix}`, place, rules)),
 ];
+const BATTLES: readonly MissionDefinition[] = battlesBy();
+export const DOGFIGHT = BATTLES[0]!;
+export const TEAM_BATTLE = BATTLES[PLACES.length]!;
+
+/** Null for missions against raiders. */
+export const rulesOf = ({ objectives }: MissionDefinition): BattleRules | null => {
+  const [first] = objectives;
+  return first?.kind === 'duel' ? { minutes: first.seconds / 60, points: Number.isFinite(first.points) ? first.points : null } : null;
+};
+
+/** The same battle with another length. Missions against raiders have none and stay as they are. */
+export const withRules = (mission: MissionDefinition, rules: BattleRules): MissionDefinition =>
+  battlesBy(rules).find(({ id }) => id === mission.id) ?? mission;
 
 export const DEMO_ID = 'demo';
 
-export const ALL_MISSIONS: readonly MissionDefinition[] = [...CAMPAIGN, ...CITY_MISSIONS, ...DOGFIGHTS, ...TEAM_BATTLES];
+export const ALL_MISSIONS: readonly MissionDefinition[] = [...CAMPAIGN, ...CITY_MISSIONS, ...BATTLES];
 
 export const missionsOn = (map: MapId): MissionDefinition[] => ALL_MISSIONS.filter((mission) => mission.map === map);
 

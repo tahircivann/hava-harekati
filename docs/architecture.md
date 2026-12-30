@@ -100,6 +100,9 @@ An aircraft in smoke is `hidden`: no lock, no aim assist, no marker or radar for
 - Rockets and smoke are not predicted. The host sends every rocket in its snapshots, so everyone sees the same one, and guests only run the seeker for the marker on their screen.
 - Guests hit slightly more easily (`AIM_ASSIST.remote`) to make up for that delay.
 - A worker timer keeps the host running while its tab is in the background.
+- The `start` message carries the host's `BattleRules` (minutes and points). Both sides build the same mission with `withRules`.
+- `GameSimulation.changeAircraft` notes a wish and fulfils it at the next launch or over the base, with a new `Aircraft` under the same id and the same share of damage. Guests and the renderer replace theirs as soon as the model in the snapshot differs.
+- Voices go directly between friends (`VoiceLine` in `network.ts`, `PeerVoice` behind it), not through the host. Whoever has a microphone calls everybody else. The track is only enabled while the button is held. Who is talking is a message of its own, `talking`. `presentation/Radio.ts` owns the key and the panel.
 
 Raise `PROTOCOL_VERSION` in `src/application/protocol.ts` whenever messages or rules change. Rooms refuse players with a different version.
 
@@ -113,6 +116,7 @@ Raise `PROTOCOL_VERSION` in `src/application/protocol.ts` whenever messages or r
 - `rendering/BodyMotion.ts` rocks and shakes the drawn body of an aircraft by a degree or two. Guns, crosshair, camera and collisions use the true pose and must keep doing so. The camera distance does not change with speed either, the own aircraft pulls ahead a little instead.
 - `rendering/Wrecks.ts` lets shot-down aircraft fall in one of three ways (`fall.ts`). `breakWing.ts` cuts the wings off the normal model, so new aircraft need nothing extra.
 - `rendering/Gunfire.ts` draws tracers, muzzle flashes, sparks and spurts as streaks of one draw call (`Tracers.ts`). Every third bullet is a bright tracer. The smoke and dust around them are sprites of `Effects.ts`.
+- `rendering/ExhaustFlames.ts` draws the flames of the boost and the lines at the wing tips, one draw call per boosting aircraft. The pipes are found in the model by their material.
 - Shores: two surfaces at almost the same height flicker. `Terrain` therefore keeps every grid point at least 2 m away from sea level, and the water fades out at the water line. Keep both when changing the islands.
 
 ## Common changes

@@ -19,6 +19,8 @@ const ENGINE = { half: 70, reach: 650 };
 const NEIGHBOURS = 2;
 /** More sounds at once than this only make mud, and phones stutter. */
 const MOST_SHOTS = 26;
+/** Share of the volume that is left while a friend talks. */
+const DUCKED = 0.35;
 
 const GUNS: Readonly<Partial<Record<AircraftFrame['model'], ShotName>>> = { spitfire: 'cannon', heron: 'cannon', f16: 'gatling' };
 
@@ -38,6 +40,7 @@ export class SoundSystem {
   private flapsMoving = false;
   private locked = false;
   private lastWarning = 0;
+  private ducked = false;
 
   constructor(private volume: number) {}
 
@@ -67,7 +70,17 @@ export class SoundSystem {
 
   setVolume(volume: number): void {
     this.volume = volume;
-    if (this.master && this.context) this.master.gain.setTargetAtTime(volume, this.context.currentTime, 0.05);
+    this.level();
+  }
+
+  /** Quieter while a friend talks. */
+  duck(on: boolean): void {
+    this.ducked = on;
+    this.level();
+  }
+
+  private level(): void {
+    if (this.master && this.context) this.master.gain.setTargetAtTime(this.volume * (this.ducked ? DUCKED : 1), this.context.currentTime, 0.08);
   }
 
   play(events: readonly GameEvent[], ownId: string, listener: Listener): void {

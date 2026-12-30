@@ -1,17 +1,23 @@
 import type { PlayerModel } from '../domain/aircraft/AircraftSpec';
+import { rulesOf } from '../domain/mission/missions';
 import type { MissionDefinition, TimeOfDay } from '../domain/mission/MissionDefinition';
 import type { BotPlan } from '../domain/mission/teams';
 import { TEAMS, type Team } from '../domain/shared/Faction';
 import type { Pilot } from './GameSimulation';
 import { HostSession } from './HostSession';
-import type { HostNetwork } from './network';
+import type { HostNetwork, VoiceLine } from './network';
 import { decodeGuestMessage, encode, PROTOCOL_VERSION, type GuestMessage, type HostMessage, type Snapshot } from './protocol';
 
 export const MAX_PILOTS = 4;
 
 type Hello = Extract<GuestMessage, { type: 'hello' }>;
 
-const announcementOf = ({ id, timeOfDay }: MissionDefinition): HostMessage => ({ type: 'start', missionId: id, timeOfDay });
+const announcementOf = (mission: MissionDefinition): HostMessage => ({
+  type: 'start',
+  missionId: mission.id,
+  timeOfDay: mission.timeOfDay,
+  rules: rulesOf(mission),
+});
 
 export type StartHostSession = (
   definition: MissionDefinition,
@@ -22,10 +28,12 @@ export type StartHostSession = (
 /** The host's side of a group of friends: who is in, and which mission they are flying. */
 export class HostRoom {
   onRosterChanged: (pilots: readonly Pilot[]) => void = () => {};
+  onTalking: (pilotIds: readonly string[]) => void = () => {};
   private readonly guests = new Map<string, Pilot>();
   private host: Pilot;
   private session: HostSession | null = null;
   private botPlan: BotPlan = 'equal';
+  private readonly talking = new Set<string>();
 
   constructor(
     private readonly network: HostNetwork,
@@ -37,6 +45,12 @@ export class HostRoom {
     network.onDisconnect = (guestId) => this.dismiss(guestId);
   }
 
+  get selfId(): string {
+    return this.host.id;
+  }
+  get voice(): VoiceLine {
+    return this.network.voice;
+  }
   get code(): string {
     return this.network.roomCode;
   }
@@ -66,9 +80,16 @@ export class HostRoom {
     return this.session;
   }
 
-  /** Another aircraft for the host, from the next mission on. */
+  /** Opens or closes the host's own microphone. */
+  talk(on: boolean): void {
+    this.network.voice.talk(on);
+    this.markTalking(this.host.id, on);
+  }
+
+  /** Another aircraft for the host. In a mission it comes with the next launch or over the base. */
   chooseAircraft(model: PlayerModel): void {
     this.host = { ...this.host, model };
+    this.session?.changeAircraft(this.host.id, model);
     this.announceRoster();
   }
 
@@ -101,6 +122,7 @@ export class HostRoom {
     const message = decodeGuestMessage(text);
     if (message?.type === 'hello') this.admit(guestId, message);
     else if (message?.type === 'choose') this.reequip(guestId, message.model);
+    else if (message?.type === 'talk') this.markTalking(guestId, message.on);
     else if (message?.type === 'ready') {
       this.update(guestId, { ready: message.ready });
       this.announceRoster();
@@ -111,6 +133,7 @@ export class HostRoom {
   private reequip(guestId: string, model: PlayerModel): void {
     if (this.guests.get(guestId)?.model === model) return;
     this.update(guestId, { model });
+    this.session?.changeAircraft(guestId, model);
     this.announceRoster();
   }
 
@@ -140,7 +163,17 @@ export class HostRoom {
   private dismiss(guestId: string): void {
     if (!this.guests.delete(guestId)) return;
     this.session?.removeGuest(guestId);
+    this.markTalking(guestId, false);
     this.announceRoster();
+  }
+
+  private markTalking(pilotId: string, on: boolean): void {
+    if (this.talking.has(pilotId) === on || (on && !this.pilots.some(({ id }) => id === pilotId))) return;
+    if (on) this.talking.add(pilotId);
+    else this.talking.delete(pilotId);
+    const pilotIds = [...this.talking];
+    this.broadcast({ type: 'talking', pilotIds });
+    this.onTalking(pilotIds);
   }
 
   private update(guestId: string, change: Partial<Pick<Pilot, 'model' | 'team' | 'ready'>>): void {
@@ -163,6 +196,7 @@ export class HostRoom {
   private announceRoster(): void {
     const pilots = this.pilots.map(({ id, callsign, model, team, ready }) => ({ id, callsign, model, team, ready }));
     this.broadcast({ type: 'roster', pilots });
+    this.network.voice.reach([...this.guests.keys()]);
     this.onRosterChanged(pilots);
   }
 

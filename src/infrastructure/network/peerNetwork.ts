@@ -1,5 +1,6 @@
 import { Peer, type DataConnection, type PeerOptions } from 'peerjs';
-import { normalizeCode, type GuestNetwork, type HostNetwork, type Matchmaking } from '../../application/network';
+import { HOST_ID, normalizeCode, type GuestNetwork, type HostNetwork, type Matchmaking } from '../../application/network';
+import { PeerVoice } from './peerVoice';
 
 const ID_PREFIX = 'hava-harekati-';
 // No letters or digits that are easy to confuse when read out loud.
@@ -36,6 +37,10 @@ const describeError = (type: string): string => {
   }
 };
 
+const stayReachable = (peer: Peer): void => {
+  setTimeout(() => !peer.destroyed && peer.disconnected && peer.reconnect(), 2000);
+};
+
 const openRoom = (): Promise<HostNetwork> =>
   new Promise((resolve, reject) => {
     const attempt = (triesLeft: number): void => {
@@ -44,6 +49,7 @@ const openRoom = (): Promise<HostNetwork> =>
       const connections = new Map<string, DataConnection>();
       const network: HostNetwork = {
         roomCode,
+        voice: new PeerVoice(peer, (pilotId) => pilotId),
         onMessage: () => {},
         onDisconnect: () => {},
         send: (guestId, text) => {
@@ -82,9 +88,7 @@ const openRoom = (): Promise<HostNetwork> =>
         resolve(network);
       });
       // Losing the broker does not affect friends who are already connected. Reconnect so more can join.
-      peer.on('disconnected', () => {
-        if (opened && !peer.destroyed) setTimeout(() => !peer.destroyed && peer.reconnect(), 2000);
-      });
+      peer.on('disconnected', () => opened && stayReachable(peer));
       peer.on('error', (error) => {
         if (opened) return;
         clearTimeout(timeout);
@@ -111,9 +115,15 @@ const joinRoom = (roomCode: string): Promise<GuestNetwork> =>
       CONNECT_TIMEOUT,
     );
     peer.on('error', (error) => fail(describeError(error.type)));
+    // Friends call each other through the broker, so it is needed after joining as well.
+    peer.on('disconnected', () => connected && stayReachable(peer));
     peer.on('open', () => {
-      const connection = peer.connect(ID_PREFIX + normalizeCode(roomCode), { reliable: true, serialization: 'raw' });
+      // Only once: reconnecting to the broker opens again.
+      if (connected) return;
+      const hostPeer = ID_PREFIX + normalizeCode(roomCode);
+      const connection = peer.connect(hostPeer, { reliable: true, serialization: 'raw' });
       const network: GuestNetwork = {
+        voice: new PeerVoice(peer, (pilotId) => (pilotId === HOST_ID ? hostPeer : pilotId)),
         onMessage: () => {},
         onDisconnect: () => {},
         send: (text) => {

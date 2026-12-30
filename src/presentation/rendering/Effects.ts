@@ -236,8 +236,11 @@ export class Effects {
     this.emit(at, 1, { life: 0.07, size, growth: -4, glow: 1, opacity: 0.9, velocity, from: FLASH, to: FIRE });
   }
 
-  exhaust(at: Vec3): void {
-    this.emit(at, 1, { life: 0.16, size: 1.1, growth: 2, glow: 1, opacity: 0.8, from: FLASH, to: FIRE });
+  /** Thin sooty breath of an engine that is pushed to its limit. */
+  strainedExhaust(at: Vec3, velocity: Vec3): void {
+    if (this.crowded) return;
+    const drift = { x: velocity.x * 0.25, y: velocity.y * 0.25, z: velocity.z * 0.25 };
+    this.emit(at, 1, { life: 0.6, size: 0.55, growth: 2.4, velocity: drift, scatter: 0.4, drag: 2, opacity: 0.32, from: SOOT, to: PALE_SMOKE });
   }
 
   private emit(at: Vec3, count: number, burst: Burst): void {

@@ -181,9 +181,11 @@ export class MissionManager {
       if (this.home.size === 0) return false;
       return this.graceLeft <= 0 || flying.every((p) => this.home.has(p.id));
     }
+    if (objective.kind === 'duel') {
+      return Math.max(...this.scores) >= objective.points || (this.elapsed >= objective.seconds && this.leaders === 1);
+    }
     const { done, total } = this.progressOf(objective);
-    if (done >= total) return true;
-    return objective.kind === 'duel' && this.elapsed >= objective.seconds && this.leaders === 1;
+    return done >= total;
   }
 
   private get scores(): number[] {
@@ -220,7 +222,8 @@ export class MissionManager {
         return { done: this.home.size, total: Math.max(1, this.roster.size) };
       case 'duel': {
         const best = Math.max(0, ...this.scores);
-        return { done: best, total: objective.points };
+        // Endless would not survive the trip to the guests.
+        return { done: best, total: Number.isFinite(objective.points) ? objective.points : 0 };
       }
     }
   }

@@ -22,12 +22,20 @@ const WATCH_DISTANCE = 55;
  * Third-person chase camera. With the mouse it looks where the pilot aims and the aircraft follows;
  * otherwise it lags behind the nose, so that turns can be felt. It goes along through loops.
  */
+/** The boost leaves the camera behind for a moment and opens its lens. */
+const PUSH_FOV = 7;
+const PUSH_BACK = 0.6;
+const PUSH_SHAKE = 0.1;
+
 export class CameraController {
   readonly camera = new PerspectiveCamera(BASE_FOV, 1, 2, 12000);
   private yaw = 0;
   private readonly look = new Vector3(0, 0, -1);
   private readonly up = new Vector3(0, 1, 0);
   private shake = 0;
+  /** Opening of the lens that goes with the speed, and 0..1 for the push of the boost. */
+  private pace = BASE_FOV;
+  private push = 0;
   private time = 0;
   private settled = false;
   /** Seconds since the own aircraft was lost. */
@@ -105,7 +113,10 @@ export class CameraController {
     const strain = clamp((Math.abs(load) - SHAKY_LOAD) / 3, 0, 1) * 0.42;
     this.shake = Math.max(this.shake, strain);
     const fov = lerp(BASE_FOV - 3, BASE_FOV + 16, clamp((speed - 40) / 110, 0, 1));
-    this.camera.fov = damp(this.camera.fov, fov, 3, dt);
+    this.push = damp(this.push, aircraft.boosting ? 1 : 0, aircraft.boosting ? 6 : 2.5, dt);
+    this.pace = damp(this.pace, fov, 3, dt);
+    this.camera.fov = this.pace + this.push * PUSH_FOV;
+    this.shake = Math.max(this.shake, this.push * PUSH_SHAKE);
     this.camera.updateProjectionMatrix();
 
     if (this.view === 'nose') {
@@ -116,7 +127,7 @@ export class CameraController {
     }
     const { back, up } = REACH[this.view];
     const look = lookBack ? this.look.clone().negate() : this.look;
-    const position = toVector(aircraft.position).addScaledVector(look, -back).addScaledVector(this.up, up);
+    const position = toVector(aircraft.position).addScaledVector(look, -back - this.push * PUSH_BACK).addScaledVector(this.up, up);
     position.y = Math.max(position.y, this.terrain.surfaceAt(position.x, position.z) + 3);
     this.camera.position.copy(position);
     this.point(look, this.up);

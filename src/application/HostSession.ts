@@ -1,3 +1,4 @@
+import type { PlayerModel } from '../domain/aircraft/AircraftSpec';
 import type { CollisionWorld } from '../domain/combat/CollisionWorld';
 import { NEUTRAL_INPUT, type ControlInput } from '../domain/flight/ControlInput';
 import type { MissionDefinition } from '../domain/mission/MissionDefinition';
@@ -49,6 +50,10 @@ export class HostSession implements GameSession {
   addGuest(pilot: Pilot): void {
     this.guests.set(pilot.id, { waiting: [], received: 0, applied: 0, current: NEUTRAL_INPUT });
     this.simulation.addPilot({ ...pilot, remote: true });
+  }
+
+  changeAircraft(pilotId: string, model: PlayerModel): void {
+    this.simulation.changeAircraft(pilotId, model);
   }
 
   removeGuest(id: string): void {

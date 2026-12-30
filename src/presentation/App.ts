@@ -4,12 +4,12 @@ import { GuestRoom } from '../application/GuestRoom';
 import { GuestSession } from '../application/GuestSession';
 import { HostRoom } from '../application/HostRoom';
 import { HostSession } from '../application/HostSession';
-import { normalizeCode, type Matchmaking } from '../application/network';
+import { HOST_ID, normalizeCode, type Matchmaking } from '../application/network';
 import type { Pilot } from '../application/GameSimulation';
 import { NO_NAME } from '../application/protocol';
 import type { CollisionWorld } from '../domain/combat/CollisionWorld';
 import type { MissionDefinition } from '../domain/mission/MissionDefinition';
-import { campaignIndex, createDemo, DEMO_ID } from '../domain/mission/missions';
+import { campaignIndex, createDemo, DEMO_ID, withRules } from '../domain/mission/missions';
 import type { BotPlan } from '../domain/mission/teams';
 import type { Team } from '../domain/shared/Faction';
 import type { Vec3 } from '../domain/shared/math';
@@ -22,6 +22,7 @@ import { GameHUD } from './hud/GameHUD';
 import type { ScreenPoint } from './hud/MarkerLayer';
 import { InputController } from './input/InputController';
 import { Menu, type FlightContext, type MenuActions } from './menu/Menu';
+import { Radio } from './Radio';
 import { GameRenderer } from './rendering/GameRenderer';
 import type { ModelLibrary } from './rendering/ModelLibrary';
 import { saveSettings, type Settings } from './settings';
@@ -32,7 +33,6 @@ type Company =
   | { readonly role: 'guest'; readonly room: GuestRoom };
 
 const SOLO: Company = { role: 'solo' };
-const HOST_ID = 'host';
 const DEBRIEF_DELAY = 2800;
 const DEMO_SECONDS = 100;
 
@@ -44,6 +44,7 @@ export class App implements MenuActions {
   private readonly sound: SoundSystem;
   private readonly hud = new GameHUD();
   private readonly menu: Menu;
+  private readonly radio: Radio;
 
   private session: GameSession;
   private ownsSession = true;
@@ -74,8 +75,16 @@ export class App implements MenuActions {
     this.renderer = new GameRenderer(canvas, models, terrain, this.input.usesTouch);
     this.renderer.chooseQuality(settings.quality);
     this.sound = new SoundSystem(settings.volume);
-    this.menu = new Menu(settings, this);
-    stage.replaceChildren(canvas, this.hud.root, this.input.touch.root, this.menu.root);
+    this.radio = new Radio({
+      inCockpit: () => this.flying && !this.paused,
+      usesTouch: () => this.input.usesTouch,
+      hint: (text) => this.hud.say(text),
+      duck: (on) => this.sound.duck(on),
+      showButton: (talking) => this.input.touch.showTalk(talking),
+    });
+    this.input.touch.onTalk = () => this.radio.toggle();
+    this.menu = new Menu(settings, this, this.radio.panel);
+    stage.replaceChildren(canvas, this.hud.root, this.input.touch.root, this.menu.root, this.radio.talkers);
 
     this.input.onPause = () => this.pause();
     this.input.onView = () => this.camera.nextView();
@@ -141,8 +150,8 @@ export class App implements MenuActions {
 
   startInRoom = (mission: MissionDefinition): void => {
     if (this.company.role !== 'host') return;
-    const { sky } = this.settings;
-    this.fly(this.company.room.start(mission, sky === 'mission' ? undefined : sky));
+    const { sky, rules } = this.settings;
+    this.fly(this.company.room.start(withRules(mission, rules), sky === 'mission' ? undefined : sky));
   };
 
   openRoom(): void {
@@ -157,11 +166,14 @@ export class App implements MenuActions {
           (definition, host, send) =>
             new HostSession(definition, ...this.placeOf(definition), seed(), host, send),
         );
-        room.onRosterChanged = () => {
+        room.onRosterChanged = (pilots) => {
+          this.radio.meet(pilots);
           if (!this.flying) this.showLobby();
           else this.redrawDebrief?.();
         };
         this.company = { role: 'host', room };
+        this.radio.join(room);
+        this.radio.meet(room.pilots);
         if (this.settings.sky !== 'mission') this.skyChanged();
         this.showLobby();
       },
@@ -183,10 +195,12 @@ export class App implements MenuActions {
             new GuestSession(definition, ...this.placeOf(definition), pilotId, send),
         );
         this.company = { role: 'guest', room };
+        this.radio.join(room);
         const lobby = { code, inviteLink: '', bots: 'equal', waitingFor: [], isHost: false } as const;
         let pilots: Parameters<GuestRoom['onRosterChanged']>[0] = [];
         room.onRosterChanged = (current) => {
           pilots = current;
+          this.radio.meet(pilots);
           if (!this.flying) this.menu.showLobby({ ...lobby, ready: room.ready, pilots });
           else this.redrawDebrief?.();
         };
@@ -197,6 +211,7 @@ export class App implements MenuActions {
         };
         room.onClosed = (reason) => {
           this.company = SOLO;
+          this.radio.join(null);
           this.land();
           this.menu.showFriends('', reason);
         };
@@ -226,6 +241,7 @@ export class App implements MenuActions {
     this.attempt += 1;
     const { company } = this;
     this.company = SOLO;
+    this.radio.join(null);
     if (this.flying) this.land();
     if (company.role === 'host') company.room.close();
     else if (company.role === 'guest') company.room.leave();
@@ -237,6 +253,7 @@ export class App implements MenuActions {
     // The new aircraft flies past behind the menu.
     if (!this.flying) this.replaceSession(this.createDemo());
     if (this.company.role !== 'solo') this.company.room.chooseAircraft(this.settings.aircraft);
+    else if (this.flying && this.session instanceof HostSession) this.session.changeAircraft(this.session.pilotId, this.settings.aircraft);
   }
 
   setReady(ready: boolean): void {
@@ -264,6 +281,10 @@ export class App implements MenuActions {
     this.replaceSession(this.createDemo());
   }
 
+  rulesChanged(): void {
+    saveSettings(this.settings);
+  }
+
   settingsChanged(): void {
     this.muted = false;
     this.renderer.chooseQuality(this.settings.quality);
@@ -279,6 +300,7 @@ export class App implements MenuActions {
     this.flying = true;
     this.paused = false;
     this.menu.hide();
+    this.input.spaceTalks = this.radio.inRoom;
     this.hud.begin(WORLD_MAPS[session.definition.map]);
     this.hud.root.hidden = false;
     this.input.engage();

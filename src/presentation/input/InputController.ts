@@ -38,6 +38,9 @@ export class InputController {
   /** True on phones and tablets, and from the first touch on machines that have both. */
   usesTouch = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
 
+  /** With friends the space bar is for talking, and only Shift is the boost. */
+  spaceTalks = false;
+
   private engaged = false;
   private fire = false;
   private bomb = false;
@@ -151,7 +154,7 @@ export class InputController {
       rudder: clamp(this.axis('KeyQ', 'KeyE') + Number(this.touch.isHeld('rudder-right')) - Number(this.touch.isHeld('rudder-left')), -1, 1),
       airbrake: braking || this.keys.has('KeyX'),
       flaps: this.flaps,
-      boost: this.touch.isHeld('boost') || this.keys.has('Space') || this.keys.has('ShiftLeft'),
+      boost: this.touch.isHeld('boost') || (this.keys.has('Space') && !this.spaceTalks) || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
       fire: this.touch.isHeld('fire') || this.fire || this.keys.has('KeyF'),
       bomb: this.touch.isHeld('rocket') || this.bomb || this.keys.has('KeyB'),
       smoke: this.touch.isHeld('smoke') || this.keys.has('KeyR'),

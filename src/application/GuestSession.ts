@@ -153,16 +153,13 @@ export class GuestSession implements GameSession {
   /** Rewinds the own aircraft to the host's state and replays the inputs the host has not seen yet. */
   private reconcile(state: AircraftState, acknowledged: number): void {
     this.unacknowledged = this.unacknowledged.filter((entry) => entry.sequence > acknowledged);
-    let own = this.world.findAircraft(this.pilotId);
-    if (!own) {
-      own = new Aircraft(state, state.flight);
-      this.world.addAircraft(own);
-    }
-    const shown = own.position;
-    const wasAlive = own.alive;
+    const before = this.world.findAircraft(this.pilotId);
+    const own = this.asReported(state);
+    const shown = (before ?? own).position;
+    const wasAlive = (before ?? own).alive;
     const local = own.loadout;
     const trusted =
-      this.triggerReleasedFor < 0.5 && wasAlive && Math.abs(local.ammo - state.loadout.ammo) < AMMO_TOLERANCE;
+      this.triggerReleasedFor < 0.5 && wasAlive && own === before && Math.abs(local.ammo - state.loadout.ammo) < AMMO_TOLERANCE;
     own.synchronize(state.flight, {
       ...state.loadout,
       ammo: trusted ? local.ammo : state.loadout.ammo,
@@ -179,6 +176,16 @@ export class GuestSession implements GameSession {
       relaunched || !this.previousOwn
         ? null
         : { ...this.previousOwn, position: subtract(this.previousOwn.position, error) };
+  }
+
+  /** The aircraft with this id, replaced if the pilot has changed to another model. */
+  private asReported(state: AircraftState): Aircraft {
+    const known = this.world.findAircraft(state.id);
+    if (known?.spec.model === state.model) return known;
+    this.collision.remove(state.id);
+    const aircraft = new Aircraft(state, state.flight);
+    this.world.addAircraft(aircraft);
+    return aircraft;
   }
 
   /** Moves all other aircraft to where they were at the playhead and releases events due by then. */
@@ -208,11 +215,7 @@ export class GuestSession implements GameSession {
       if (next.id === this.pilotId) continue;
       present.add(next.id);
       const before = from.aircraft.find((a) => a.id === next.id) ?? next;
-      let aircraft = this.world.findAircraft(next.id);
-      if (!aircraft) {
-        aircraft = new Aircraft(next, next.flight);
-        this.world.addAircraft(aircraft);
-      }
+      const aircraft = this.asReported(next);
       const jumped = length(subtract(next.flight.position, before.flight.position)) > SNAP_DISTANCE;
       aircraft.synchronize(
         jumped

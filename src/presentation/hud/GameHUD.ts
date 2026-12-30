@@ -3,6 +3,7 @@ import type { MissionStatus } from '../../domain/mission/MissionManager';
 import type { GameEvent } from '../../domain/shared/events';
 import { clamp } from '../../domain/shared/math';
 import type { Runway, WorldMap } from '../../domain/world/maps/WorldMap';
+import { AIRCRAFT_SPECS } from '../../domain/aircraft/AircraftSpec';
 import { h, setText } from '../dom';
 import { CRASH_POINTS, KILL_POINTS } from '../../domain/mission/MissionManager';
 import type { PilotRecord } from '../../domain/mission/PilotRoster';
@@ -194,6 +195,9 @@ export class GameHUD {
         case 'resupplied':
           if (event.id === ownId) this.say('Repaired and rearmed', true);
           break;
+        case 'aircraftChanged':
+          if (event.id === ownId && frame.own) this.say(`You now fly the ${AIRCRAFT_SPECS[frame.own.aircraft.model].name}`, true);
+          break;
         case 'missionEnded':
           if (frame.mission.kind === 'duel') this.say(frame.mission.teams.length > 0 ? 'The battle is over' : 'The dogfight is over', true);
           else this.say(event.outcome === 'completed' ? 'Mission complete' : 'Mission failed', event.outcome === 'completed');
@@ -297,7 +301,7 @@ export class GameHUD {
     return '';
   }
 
-  private say(text: string, good = false): void {
+  say(text: string, good = false): void {
     const line = h('p', { className: good ? 'good' : '' }, text);
     this.messages.append(line);
     while (this.messages.childElementCount > 3) this.messages.firstElementChild?.remove();

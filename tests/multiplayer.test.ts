@@ -4,18 +4,33 @@ import { GuestRoom } from '../src/application/GuestRoom';
 import { GuestSession } from '../src/application/GuestSession';
 import { HostRoom, MAX_PILOTS } from '../src/application/HostRoom';
 import { HostSession } from '../src/application/HostSession';
-import type { GuestNetwork, HostNetwork } from '../src/application/network';
+import type { GuestNetwork, HostNetwork, VoiceLine } from '../src/application/network';
 import { decodeGuestMessage, encode, packInput, PROTOCOL_VERSION, unpackInput } from '../src/application/protocol';
 import { HOMING_ROCKET, type PlayerModel } from '../src/domain/aircraft/AircraftSpec';
 import { NEUTRAL_INPUT, type ControlInput } from '../src/domain/flight/ControlInput';
-import { CAMPAIGN, campaignIndex, DOGFIGHT, findMission, TEAM_BATTLE } from '../src/domain/mission/missions';
+import { CAMPAIGN, campaignIndex, DOGFIGHT, findMission, TEAM_BATTLE, withRules } from '../src/domain/mission/missions';
 import type { GameEvent } from '../src/domain/shared/events';
 import { addScaled, distance, forwardOf, scale } from '../src/domain/shared/math';
 import { createRandom } from '../src/domain/shared/random';
+import type { WorldManager } from '../src/domain/world/WorldManager';
 import { loadRapier, RapierCollisionWorld } from '../src/infrastructure/physics/RapierCollisionWorld';
 import { terrainOf } from './helpers';
 
 beforeAll(loadRapier);
+
+/** Notes what a room asks of the voices. */
+class FakeVoice implements VoiceLine {
+  open = async (): Promise<void> => {};
+  close = (): void => {};
+  talking = false;
+  members: readonly string[] = [];
+  talk(on: boolean): void {
+    this.talking = on;
+  }
+  reach(pilotIds: readonly string[]): void {
+    this.members = pilotIds;
+  }
+}
 
 /** Delivers messages in order after a delay, like a reliable data channel over the internet. */
 class FakeInternet {
@@ -25,6 +40,7 @@ class FakeInternet {
   private readonly guests = new Map<string, GuestNetwork>();
   readonly host: HostNetwork = {
     roomCode: 'TEST2',
+    voice: new FakeVoice(),
     onMessage: () => {},
     onDisconnect: () => {},
     send: (id, text) => this.post(() => this.guests.get(id)?.onMessage(text)),
@@ -38,6 +54,7 @@ class FakeInternet {
 
   connect(id: string): GuestNetwork {
     const guest: GuestNetwork = {
+      voice: new FakeVoice(),
       onMessage: () => {},
       onDisconnect: () => {},
       send: (text) => this.post(() => this.host.onMessage(id, text)),
@@ -368,5 +385,97 @@ describe('flying together over a slow connection', () => {
     const { guest } = fly(2, () => NEUTRAL_INPUT, DOGFIGHT);
     const factions = guest.frame().aircraft.map((a) => a.faction);
     expect(new Set(factions).size).toBe(2);
+  });
+});
+
+describe('friends in one battle', () => {
+  const SHORT = { minutes: 3, points: null } as const;
+
+  const battle = (rules = { minutes: 8, points: 10 } as { minutes: number; points: number | null }) => {
+    const internet = new FakeInternet(0.04, 0);
+    const room = openHostRoom(internet);
+    const { room: guestRoom, joined } = joinAs(internet, 'ann');
+    internet.pass(0.2);
+    const session = room.start(withRules(DOGFIGHT, rules), 'noon') as HostSession;
+    internet.pass(0.2);
+    const fly = (seconds: number): void => {
+      for (let i = 0; i < seconds / TICK; i++) {
+        session.advance(TICK, NEUTRAL_INPUT);
+        joined.session!.advance(TICK, NEUTRAL_INPUT);
+        internet.pass(TICK);
+      }
+    };
+    const simulation = (session as unknown as { simulation: GameSimulation }).simulation;
+    const world = (simulation as unknown as { world: WorldManager }).world;
+    return { internet, room, guestRoom, joined, session, fly, world };
+  };
+
+  it('lasts as long as the host wants, for everybody', () => {
+    const { joined, session, fly } = battle(SHORT);
+    fly(3);
+    expect(session.frame().mission.note).toMatch(/^2:5\d left$/);
+    expect(joined.session!.frame().mission.note).toMatch(/^2:5\d left$/);
+    expect(joined.session!.frame().mission.label).toBe('Most points when the time is up wins');
+    expect(withRules(DOGFIGHT, SHORT).briefing).toContain('after 3 minutes');
+    expect(withRules(CAMPAIGN[0]!, SHORT)).toBe(CAMPAIGN[0]);
+  });
+
+  it('gives a guest another aircraft with the next launch, not in the middle of the fight', () => {
+    const { joined, guestRoom, session, fly, world } = battle();
+    fly(0.5);
+    const ann = world.findAircraft('ann')!;
+    ann.relaunch({ ...ann.flight, position: { x: 2500, y: 900, z: 2500 } }, 0.4);
+    guestRoom.chooseAircraft('spitfire');
+    fly(1);
+    expect(world.findAircraft('ann')!.spec.model).toBe('kestrel');
+    // Into the sea.
+    ann.relaunch({ ...ann.flight, position: { x: 2500, y: 0, z: 2500 }, attitude: { yaw: 0, pitch: -1, bank: 0 } }, 0.4);
+    fly(12);
+    expect(world.findAircraft('ann')!.spec.model).toBe('spitfire');
+    expect(world.findAircraft('ann')!.loadout.health).toBeLessThanOrEqual(world.findAircraft('ann')!.spec.maxHealth * 0.5);
+    expect(joined.session!.frame().own!.aircraft.model).toBe('spitfire');
+    expect(session.frame().aircraft.find(({ id }) => id === 'ann')!.model).toBe('spitfire');
+  });
+
+  it('changes the aircraft at once over the runway, and the damage stays', () => {
+    const { joined, room, guestRoom, fly, world } = battle();
+    fly(0.5);
+    ['host', 'ann'].forEach((id, i) => {
+      const aircraft = world.findAircraft(id)!;
+      const over = { ...world.runway, x: world.runway.x + i * 150, y: world.runway.y + 110 };
+      aircraft.relaunch({ ...aircraft.flight, position: over }, 0.3);
+    });
+    room.chooseAircraft('heron');
+    guestRoom.chooseAircraft('f16');
+    fly(0.4);
+    expect(world.findAircraft('host')!.spec.model).toBe('heron');
+    const jet = world.findAircraft('ann')!;
+    expect(jet.spec.model).toBe('f16');
+    expect(jet.loadout.health / jet.spec.maxHealth).toBeLessThan(0.5);
+    expect(joined.session!.frame().own!.aircraft.model).toBe('f16');
+    expect(joined.session!.frame().aircraft.find(({ id }) => id === 'host')!.model).toBe('heron');
+  });
+
+  it('tells everybody who is talking and whom to call', () => {
+    const { internet, room, guestRoom } = battle();
+    const heard: (readonly string[])[] = [];
+    const seen: (readonly string[])[] = [];
+    room.onTalking = (ids) => heard.push(ids);
+    guestRoom.onTalking = (ids) => seen.push(ids);
+    expect((room.voice as FakeVoice).members).toEqual(['ann']);
+    expect((guestRoom.voice as FakeVoice).members).toEqual(['host']);
+    guestRoom.talk(true);
+    expect(seen.at(-1)).toEqual(['ann']);
+    expect((guestRoom.voice as FakeVoice).talking).toBe(true);
+    internet.pass(0.1);
+    expect(heard.at(-1)).toEqual(['ann']);
+    room.talk(true);
+    internet.pass(0.1);
+    expect([...seen.at(-1)!].sort()).toEqual(['ann', 'host']);
+    // Somebody who drops out while talking does not stay in the list.
+    guestRoom.leave();
+    internet.pass(0.1);
+    expect(heard.at(-1)).toEqual(['host']);
+    expect((room.voice as FakeVoice).members).toEqual([]);
   });
 });

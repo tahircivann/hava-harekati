@@ -1,4 +1,5 @@
 import {
+  Box3,
   BufferAttribute,
   Color,
   Matrix4,
@@ -17,6 +18,7 @@ import { LANDMARK_BOXES, type LandmarkKind } from '../../domain/world/landmarks'
 import type { StructureKind } from '../../domain/world/Structure';
 import type { Vec3 } from '../../domain/shared/math';
 import { AircraftSkin, spreadPlaces, type Hull } from './AircraftSkin';
+import { buildFlames, type Flame } from './ExhaustFlames';
 import { simplify } from './simplify';
 
 export type ModelName = AircraftModel | StructureKind | LandmarkKind | 'bomb' | 'rocket' | 'pine' | 'broadleaf';
@@ -109,6 +111,13 @@ modelMaterial.onBeforeCompile = (shader) => {
 /** Perspex: mostly see-through, with a clear reflection of the sky. */
 const canopyMaterial = new MeshStandardMaterial({ color: '#9fc4cc', transparent: true, opacity: 0.3, roughness: 0.04, metalness: 0.5, depthWrite: false, envMapIntensity: 2 });
 
+/** Where the jet leaves the F-16. */
+const NOZZLE = new Vector3(0, 0.1, 6.6);
+/** Pipes closer together than this belong to one row. */
+const ROW_GAP = 0.35;
+/** Metres of a row of pipes that make one flame. */
+const FLAME_GAP = 0.45;
+
 /** Size in metres of what may get lost on a distant aircraft. */
 const DISTANT_CELL = 0.42;
 
@@ -126,6 +135,7 @@ export class ModelLibrary {
   private readonly baked = new Map<string, Map<string, BufferGeometry>>();
   private readonly hulls = new Map<AircraftModel, Hull>();
   private readonly distant = new Map<string, BufferGeometry>();
+  private readonly flames = new Map<AircraftModel, BufferGeometry>();
 
   static async load(onProgress: (fraction: number) => void): Promise<ModelLibrary> {
     const library = new ModelLibrary();
@@ -198,6 +208,30 @@ export class ModelLibrary {
     return mesh;
   }
 
+  /** Flames at the exhaust pipes, which are found by their material, and a line at each wing tip. */
+  exhaustFlames(name: AircraftModel): BufferGeometry {
+    const known = this.flames.get(name);
+    if (known) return known;
+    const flames: Flame[] = name === 'f16' ? [{ root: NOZZLE, length: 8, radius: 0.8 }] : flamesFrom(this.cornersOf(name, EXHAUST));
+    const corners = this.cornersOf(name);
+    const tip = corners.reduce((out, corner) => (corner.x > out.x ? corner : out), new Vector3());
+    const wisps = [-1, 1].map((side): Flame => ({ root: new Vector3(side * tip.x, tip.y, tip.z), length: 9, radius: 0.1, wisp: true }));
+    const geometry = buildFlames([...flames, ...wisps]);
+    this.flames.set(name, geometry);
+    return geometry;
+  }
+
+  /** All corners of the body, or only of its parts in one material. */
+  private cornersOf(name: AircraftModel, material?: string): Vector3[] {
+    const corners: Vector3[] = [];
+    this.source(name).getObjectByName('Body')?.traverse((child) => {
+      if (!(child instanceof Mesh) || (material && (child.material as MeshStandardMaterial).name !== material)) return;
+      const position = (child.geometry as BufferGeometry).getAttribute('position');
+      for (let i = 0; i < position.count; i++) corners.push(new Vector3().fromBufferAttribute(position, i));
+    });
+    return corners;
+  }
+
   /** The body as one geometry, for instancing. */
   geometry(name: ModelName): BufferGeometry {
     const geometry = this.geometries(name).get('Body');
@@ -217,15 +251,9 @@ export class ModelLibrary {
       const { gun, hull: box } = AIRCRAFT_SPECS[name];
       const body = this.geometry(name);
       const finish = body.getAttribute('aFinish');
-      const pipes: Vector3[] = [];
-      this.source(name).getObjectByName('Body')?.traverse((child) => {
-        if (!(child instanceof Mesh) || (child.material as MeshStandardMaterial).name !== EXHAUST) return;
-        const position = (child.geometry as BufferGeometry).getAttribute('position');
-        for (let i = 0; i < position.count; i++) pipes.push(new Vector3().fromBufferAttribute(position, i));
-      });
       hull = {
         places: spreadPlaces(body, (i) => finish.getX(i) > 0.25 && finish.getX(i) < 0.5),
-        exhaust: sootFrom(pipes),
+        exhaust: sootFrom(this.cornersOf(name, EXHAUST)),
         guns: sootFrom(gun.damage > 0 ? gun.muzzles : []),
         box,
       };
@@ -258,6 +286,26 @@ const sootFrom = (sources: readonly Vec3[]): Vector4 => {
   for (const { x, y, z } of sources) sum.add(new Vector3(both ? Math.abs(x) : x, y, z));
   sum.divideScalar(sources.length);
   return new Vector4(sum.x, sum.y, sum.z, both ? 1 : 0);
+};
+
+/** Rows of pipes along an engine get a flame every so often, single pipes one larger flame. */
+const flamesFrom = (pipes: readonly Vector3[]): Flame[] => {
+  const rows: Vector3[][] = [];
+  for (const corner of pipes) {
+    const row = rows.find((known) => known.some((other) => other.distanceTo(corner) < ROW_GAP));
+    if (row) row.push(corner);
+    else rows.push([corner]);
+  }
+  return rows.flatMap((row) => {
+    const { min, max } = new Box3().setFromPoints(row);
+    const middle = min.clone().add(max).multiplyScalar(0.5);
+    const count = Math.max(1, Math.round((max.z - min.z) / FLAME_GAP));
+    return Array.from({ length: count }, (_, i) => ({
+      root: new Vector3(middle.x, middle.y, min.z + ((i + 0.7) / count) * (max.z - min.z)),
+      length: count > 1 ? 2.1 : 3.4,
+      radius: count > 1 ? 0.24 : 0.4,
+    }));
+  });
 };
 
 /** One hiccup of the network among thirty files should not keep the game from starting. */

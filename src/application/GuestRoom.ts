@@ -1,9 +1,9 @@
 import type { PlayerModel } from '../domain/aircraft/AircraftSpec';
 import type { MissionDefinition } from '../domain/mission/MissionDefinition';
-import { findMission } from '../domain/mission/missions';
+import { findMission, withRules } from '../domain/mission/missions';
 import type { Pilot } from './GameSimulation';
 import type { GuestSession } from './GuestSession';
-import type { GuestNetwork } from './network';
+import type { GuestNetwork, VoiceLine } from './network';
 import { decodeHostMessage, encode, PROTOCOL_VERSION, type HostMessage, type PackedInput } from './protocol';
 
 export type StartGuestSession = (
@@ -15,6 +15,7 @@ export type StartGuestSession = (
 /** A friend's side of the room. The host decides when missions start and end. */
 export class GuestRoom {
   onRosterChanged: (pilots: readonly Pilot[]) => void = () => {};
+  onTalking: (pilotIds: readonly string[]) => void = () => {};
   onMissionStarted: (session: GuestSession) => void = () => {};
   onReturnToLobby: () => void = () => {};
   /** The connection is over. `reason` can be shown to the player as it is. */
@@ -23,6 +24,8 @@ export class GuestRoom {
   private session: GuestSession | null = null;
   private isReady = false;
   private closed = false;
+  private isTalking = false;
+  private others: readonly string[] = [];
 
   constructor(
     private readonly network: GuestNetwork,
@@ -37,7 +40,28 @@ export class GuestRoom {
     network.send(encode({ type: 'hello', version: PROTOCOL_VERSION, callsign, model }));
   }
 
-  /** Another aircraft, from the next mission on. */
+  get selfId(): string {
+    return this.pilotId;
+  }
+  get voice(): VoiceLine {
+    return this.network.voice;
+  }
+
+  /** Opens or closes the own microphone. */
+  talk(on: boolean): void {
+    if (on === this.isTalking) return;
+    this.isTalking = on;
+    this.network.voice.talk(on);
+    this.network.send(encode({ type: 'talk', on }));
+    this.announceTalking();
+  }
+
+  /** The own light does not wait for the host. */
+  private announceTalking(): void {
+    this.onTalking(this.isTalking ? [...this.others, this.pilotId] : this.others);
+  }
+
+  /** Another aircraft. In a mission it comes with the next launch or over the base. */
   chooseAircraft(model: PlayerModel): void {
     this.network.send(encode({ type: 'choose', model }));
   }
@@ -67,6 +91,7 @@ export class GuestRoom {
         this.finish(message.reason);
         break;
       case 'roster':
+        this.network.voice.reach(message.pilots.map(({ id }) => id).filter((id) => id !== this.pilotId));
         this.onRosterChanged(message.pilots);
         break;
       case 'start': {
@@ -74,7 +99,8 @@ export class GuestRoom {
         if (!mission) return this.finish('The host started a mission this version does not know.');
         this.endSession();
         this.isReady = false;
-        const definition = { ...mission, timeOfDay: message.timeOfDay };
+        const { rules, timeOfDay } = message;
+        const definition = { ...(rules ? withRules(mission, rules) : mission), timeOfDay };
         this.session = this.startSession(definition, this.pilotId, (sequence, inputs) =>
           this.network.send(encode({ type: 'input', sequence, inputs })),
         );
@@ -83,6 +109,10 @@ export class GuestRoom {
       }
       case 'snapshot':
         this.session?.receive(message);
+        break;
+      case 'talking':
+        this.others = message.pilotIds.filter((id) => id !== this.pilotId);
+        this.announceTalking();
         break;
       case 'lobby':
         this.endSession();

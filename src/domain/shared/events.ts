@@ -17,6 +17,8 @@ export type GameEvent =
   | { readonly type: 'structureDestroyed'; readonly id: string; readonly by: string | null; readonly position: Vec3 }
   | { readonly type: 'playerLaunched'; readonly id: string }
   | { readonly type: 'resupplied'; readonly id: string }
+  /** Continues in another aircraft without having lost the last one. */
+  | { readonly type: 'aircraftChanged'; readonly id: string }
   | { readonly type: 'objectiveStarted'; readonly label: string }
   | { readonly type: 'objectiveCompleted'; readonly label: string }
   | { readonly type: 'reinforcements'; readonly text: string }
