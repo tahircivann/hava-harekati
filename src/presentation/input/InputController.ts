@@ -68,6 +68,8 @@ export class InputController {
   private travelledAt = 0;
   /** Where the free mouse pushes against the edge of the window. x right, y up. */
   private push = { x: 0, y: 0 };
+  /** The button that starts the flight may be at the edge. Resting there pushes nothing until the mouse has been elsewhere. */
+  private leftEdge = false;
 
   constructor(
     private readonly surface: HTMLElement,
@@ -116,6 +118,7 @@ export class InputController {
   /** Start steering. Call from a click, or the browser will not lock the pointer. */
   engage(): void {
     this.engaged = true;
+    this.leftEdge = false;
     this.stick.x = 0;
     this.stick.y = 0;
     this.flaps = false;
@@ -231,7 +234,9 @@ export class InputController {
   }
 
   private moveStick(event: MouseEvent): void {
-    this.push = this.edgeUnder(event);
+    const edge = this.edgeUnder(event);
+    if (edge.x === 0 && edge.y === 0) this.leftEdge = true;
+    if (this.leftEdge) this.push = edge;
     if (!this.engaged || this.usesTouch || (event.movementX === 0 && event.movementY === 0)) return;
     // A nudge of the desk does not take the stick away from somebody who flies with the keys.
     if (this.steersWithKeys && (this.steeringKeyDown || !this.travels(event))) return;

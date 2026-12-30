@@ -104,10 +104,19 @@ describe('steering', () => {
 
   it('goes on turning, and level, when the free mouse is at the edge of the window', () => {
     const input = start();
-    mouse(300, 995);
+    mouse(1, 700);
+    mouse(299, 995);
     const { turned, climbed } = fly(input, 12);
     expect(turned).toBeGreaterThan(180);
     expect(Math.abs(climbed)).toBeLessThan(150);
+  });
+
+  it('flies straight on while the mouse still rests on the button that started the flight', () => {
+    const input = start();
+    fire('mousemove', { movementX: 0, movementY: 0, clientX: 300, clientY: 790 });
+    const { turned, climbed } = fly(input, 4);
+    expect(Math.abs(turned)).toBeLessThan(1);
+    expect(Math.abs(climbed)).toBeLessThan(5);
   });
 
   it('stays with the thumbs when somebody types a name with an A on a phone', () => {
