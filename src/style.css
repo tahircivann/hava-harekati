@@ -515,9 +515,9 @@ button.primary:disabled {
   opacity: 0;
   background: radial-gradient(ellipse at center, transparent 52%, rgb(216 50 30 / 0.62));
 }
-/* Long hard turns drain the blood from the pilot's eyes. The middle stays clear. */
+/* Hard turns drain the blood from the pilot's eyes. The middle stays clear enough to aim. */
 .strain {
-  background: radial-gradient(ellipse at center, transparent 46%, rgb(6 12 16 / 0.1) 60%, rgb(6 12 16 / 0.32) 82%, rgb(6 12 16 / 0.5));
+  background: radial-gradient(ellipse at center, rgb(4 7 10 / 0.08) 20%, rgb(4 7 10 / 0.28) 40%, rgb(4 7 10 / 0.64) 60%, rgb(4 7 10 / 0.86) 78%);
 }
 .corner {
   position: absolute;

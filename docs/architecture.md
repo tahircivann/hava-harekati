@@ -26,6 +26,8 @@ The game rules are plain TypeScript that knows nothing about Three.js, Rapier, t
 
 Contexts report what happened as events (`src/domain/shared/events.ts`). Missions, sound, effects and the kill feed all react to the same events.
 
+There are no audio files. `audio/synth.ts` computes every sound as plain numbers, `SoundBank` does that once after the first click in small pieces, `EngineVoice` is the running engine of one aircraft (the own one and the two nearest others), and `SoundSystem` turns events into sounds with distance, delay and direction.
+
 ### Words used in the code
 
 - **Guard**: the players' side. **Raiders**: the enemy side.

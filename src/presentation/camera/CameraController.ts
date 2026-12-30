@@ -46,6 +46,13 @@ export class CameraController {
     return this.view === 'nose' && this.chasing;
   }
 
+  /** Where the player hears from. */
+  get ears(): { readonly position: Vec3; readonly right: Vec3 } {
+    const { position, matrixWorld } = this.camera;
+    const [x, y, z] = matrixWorld.elements;
+    return { position, right: { x: x!, y: y!, z: z! } };
+  }
+
   nextView(): void {
     this.view = VIEWS[(VIEWS.indexOf(this.view) + 1) % VIEWS.length]!;
   }

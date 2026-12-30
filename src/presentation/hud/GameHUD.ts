@@ -204,6 +204,11 @@ export class GameHUD {
     }
   }
 
+  /** 0..1, how far the pilot's sight has gone in a hard turn. */
+  get dimming(): number {
+    return this.strain.dimming;
+  }
+
   update(frame: Frame, view: ViewProjection, steering: Steering, dt: number): void {
     this.hurtLevel = Math.max(0, this.hurtLevel - dt * 1.6);
     this.hurt.style.opacity = this.hurtLevel.toFixed(2);
@@ -211,6 +216,8 @@ export class GameHUD {
     // Hidden, it costs nothing.
     this.dim.hidden = this.strain.dimming < 0.01;
     this.dim.style.opacity = this.strain.dimming.toFixed(2);
+    // The dark ring closes in. Scaling needs no new painting.
+    this.dim.style.scale = (2.1 - 1.1 * this.strain.dimming).toFixed(3);
     this.markers.draw(frame, view, steering, dt);
     if (this.base) this.radar.draw(frame, this.base);
     this.updateMission(frame.mission);

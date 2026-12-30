@@ -124,10 +124,10 @@ export class App implements MenuActions {
     if (this.flying) {
       this.hud.notice(events, frame, session.pilotId);
       this.hud.update(frame, this.project, this.input, still ? 0 : seconds);
-      this.sound.play(events, session.pilotId, this.camera.camera.position);
+      this.sound.play(events, session.pilotId, this.camera.ears);
       this.watchForEnd(events);
     }
-    this.sound.hum(frame, !this.flying || this.paused);
+    this.sound.hum(frame, !this.flying || this.paused, this.camera.ears, this.hud.dimming);
   }
 
   // Menu actions

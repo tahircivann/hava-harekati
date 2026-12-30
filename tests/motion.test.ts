@@ -183,10 +183,12 @@ describe('strain of long hard turns', () => {
     return strain.dimming;
   };
 
-  it('never dims below 6 g or in short turns, and passes again', () => {
-    expect(pull(6, 60)).toBe(0);
-    expect(pull(7, 0.9)).toBe(0);
-    expect(pull(7, 5)).toBeGreaterThan(0.9);
+  it('grows with the pull, spares gentle and short turns, and passes again', () => {
+    expect(pull(5, 60)).toBe(0);
+    expect(pull(7, 0.2)).toBe(0);
+    expect(pull(6.6, 5)).toBeGreaterThan(0.02);
+    expect(pull(7.2, 5)).toBeGreaterThan(pull(6.6, 5));
+    expect(pull(8.4, 5)).toBeGreaterThan(0.95);
     const strain = new GStrain();
     for (let i = 0; i < 400; i++) strain.step(7.5, 1 / 60);
     for (let i = 0; i < 90; i++) strain.step(1, 1 / 60);

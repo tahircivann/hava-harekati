@@ -1,17 +1,39 @@
-import type { Frame } from '../../application/Frame';
+import type { AircraftFrame, Frame } from '../../application/Frame';
 import type { GameEvent } from '../../domain/shared/events';
-import { distance, type Vec3 } from '../../domain/shared/math';
+import { clamp, distance, dot, scale, subtract, ZERO, type Vec3 } from '../../domain/shared/math';
+import { EngineVoice } from './EngineVoice';
+import { SoundBank, type ShotName } from './SoundBank';
 
-const HEARING = 1100;
+/** Where the player listens from: the camera. */
+export interface Listener {
+  readonly position: Vec3;
+  readonly right: Vec3;
+}
 
-/** All sounds are synthesised on the fly, so there are no audio files to load or license. */
+const SPEED_OF_SOUND = 340;
+/** Metres at which a sound has half its volume, and at which it is gone. */
+const GUN = { half: 90, reach: 1100 };
+const BANG = { half: 190, reach: 3200 };
+const ENGINE = { half: 70, reach: 650 };
+/** Other aircraft whose engines are heard at the same time. */
+const NEIGHBOURS = 2;
+/** More sounds at once than this only make mud, and phones stutter. */
+const MOST_SHOTS = 26;
+
+const GUNS: Readonly<Partial<Record<AircraftFrame['model'], ShotName>>> = { spitfire: 'cannon', heron: 'cannon', f16: 'gatling' };
+
+/** All sounds are computed when the game starts (see synth.ts), so there are no audio files to load or license. */
 export class SoundSystem {
   private context: AudioContext | null = null;
   private master: GainNode | null = null;
-  private noise: AudioBuffer | null = null;
-  private engine: { low: OscillatorNode; high: OscillatorNode; filter: BiquadFilterNode; gain: GainNode; wind: GainNode } | null = null;
-  private jet: { roar: BiquadFilterNode; thrust: GainNode; whistle: OscillatorNode; turbine: GainNode } | null = null;
-  private lastTick = 0;
+  private ears: BiquadFilterNode | null = null;
+  private bank: SoundBank | null = null;
+  private wind: { source: AudioBufferSourceNode; tone: BiquadFilterNode; gain: GainNode } | null = null;
+  private own: EngineVoice | null = null;
+  private readonly neighbours = new Map<string, EngineVoice>();
+  private models = new Map<string, AircraftFrame['model']>();
+  private playing = 0;
+  private lastMark = 0;
   private flaps = 0;
   private flapsMoving = false;
   private locked = false;
@@ -29,13 +51,18 @@ export class SoundSystem {
     this.context = context;
     this.master = context.createGain();
     this.master.gain.value = this.volume;
+    this.ears = context.createBiquadFilter();
+    this.ears.type = 'lowpass';
+    this.ears.frequency.value = 18000;
+    this.ears.Q.value = 0.3;
+    // Holds back the engine for a moment when something explodes.
     const limiter = context.createDynamicsCompressor();
-    this.master.connect(limiter).connect(context.destination);
-    this.noise = context.createBuffer(1, context.sampleRate * 2, context.sampleRate);
-    const samples = this.noise.getChannelData(0);
-    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
-    this.engine = this.startEngine(context, this.master);
-    this.jet = this.startJet(context, this.master);
+    limiter.threshold.value = -16;
+    limiter.ratio.value = 6;
+    limiter.attack.value = 0.002;
+    limiter.release.value = 0.22;
+    this.master.connect(this.ears).connect(limiter).connect(context.destination);
+    this.bank = new SoundBank(context);
   }
 
   setVolume(volume: number): void {
@@ -43,42 +70,48 @@ export class SoundSystem {
     if (this.master && this.context) this.master.gain.setTargetAtTime(volume, this.context.currentTime, 0.05);
   }
 
-  play(events: readonly GameEvent[], ownId: string, listener: Vec3): void {
+  play(events: readonly GameEvent[], ownId: string, listener: Listener): void {
     if (!this.context) return;
     for (const event of events) {
       switch (event.type) {
-        case 'gunFired':
-          if (event.by === ownId) this.burst(0.07, 1500, 0.8, 0.26);
-          else this.burst(0.09, 700, 0.8, 0.2 * this.nearness(event.origin, listener));
+        case 'gunFired': {
+          const gun = GUNS[this.models.get(event.by) ?? 'kestrel'] ?? 'machineGun';
+          if (event.by === ownId) this.shot(gun, 0.42);
+          else this.shotFrom(gun, 0.75, event.origin, listener, GUN);
           break;
+        }
         case 'bombReleased':
-          if (event.by === ownId) this.tone(900, 260, 0.9, 0.05, 'sine');
+          if (event.by === ownId) this.shot('servo', 0.2, 1.6);
           break;
         case 'bombExploded':
-          this.burst(1.6, 190, 0.6, 1.3 * this.nearness(event.position, listener));
+          this.shotFrom('explosion', 1.5, event.position, listener, BANG, 0.8);
           break;
-        case 'rocketFired':
+        case 'rocketFired': {
           // Plain rockets leave in quick succession, so each one is shorter and softer.
-          this.burst(event.at === null ? 0.55 : 1.1, 900, 0.7, (event.at === null ? 0.6 : 1) * (event.by === ownId ? 0.7 : 0.8 * this.nearness(event.origin, listener)));
+          const rocket = event.at === null ? 'rocket' : 'missile';
+          if (event.by === ownId) this.shot(rocket, event.at === null ? 0.55 : 0.8);
+          else this.shotFrom(rocket, 0.9, event.origin, listener, GUN);
           break;
+        }
         case 'rocketExploded':
-          this.burst(1.1, 260, 0.6, 1.1 * this.nearness(event.position, listener));
+          this.shotFrom('explosion', 1.1, event.position, listener, BANG, 1.2);
           break;
         case 'smokeLaid':
-          this.burst(1.4, 1100, 0.5, event.by === ownId ? 0.35 : 0.3 * this.nearness(event.position, listener));
+          if (event.by === ownId) this.shot('smoke', 0.4);
+          else this.shotFrom('smoke', 0.4, event.position, listener, GUN);
           break;
         case 'aircraftDestroyed':
-          this.burst(1.2, 320, 0.6, 1.1 * this.nearness(event.position, listener));
+          this.shotFrom('explosion', event.id === ownId ? 1.4 : 1.3, event.position, listener, BANG);
           break;
         case 'structureDestroyed':
-          this.burst(2.2, 140, 0.6, 1.5 * this.nearness(event.position, listener));
+          this.shotFrom('explosion', 1.8, event.position, listener, BANG, 0.7);
           break;
         case 'aircraftHit':
-          if (event.id === ownId) this.burst(0.12, 420, 3, 0.8);
-          else if (event.by === ownId) this.tick(2100);
+          if (event.id === ownId) this.shot('metal', 0.65);
+          else if (event.by === ownId) this.mark(1.1);
           break;
         case 'structureHit':
-          if (event.by === ownId) this.tick(1500);
+          if (event.by === ownId) this.mark(0.8);
           break;
         case 'objectiveCompleted':
           this.chime([523, 659, 784]);
@@ -98,129 +131,156 @@ export class SoundSystem {
     }
   }
 
-  /** Engine note and wind of the own aircraft. */
-  hum(frame: Frame, muted: boolean): void {
-    if (!this.context || !this.engine || !this.jet) return;
-    const now = this.context.currentTime;
-    const own = frame.own;
-    const flying = !muted && own?.aircraft.alive;
+  /** Everything that runs on: engines, wind and warnings. `strain` 0..1 is the blood missing in the pilot's head. */
+  hum(frame: Frame, muted: boolean, listener: Listener, strain: number): void {
+    const { context, bank, master } = this;
+    if (!context || !bank || !master) return;
+    const now = context.currentTime;
+    const own = frame.own?.aircraft.alive && !muted ? frame.own : null;
+    this.models = new Map(frame.aircraft.map(({ id, model }) => [id, model]));
+    this.ears?.frequency.setTargetAtTime(own ? 18000 * (1 - strain) ** 3 + 700 : 18000, now, 0.15);
+
+    if (this.own && this.own.model !== own?.aircraft.model) {
+      this.own.stop();
+      this.own = null;
+    }
+    if (own) {
+      this.own ??= new EngineVoice(context, bank, master, own.aircraft.model);
+      this.own.set({ throttle: own.throttle, speed: own.aircraft.speed, boosting: own.aircraft.boosting, volume: 0.5, doppler: 1, pan: 0, clarity: 16000 });
+    }
+    this.hearNeighbours(frame, muted, listener);
+    this.blow(own?.aircraft ?? null, now);
+    this.warn(own, now);
+  }
+
+  /** The nearest other engines. Their pitch falls as they pass. */
+  private hearNeighbours(frame: Frame, muted: boolean, listener: Listener): void {
+    const { context, bank, master } = this;
+    if (!context || !bank || !master) return;
+    const ownId = frame.own?.aircraft.id;
+    const near = muted
+      ? []
+      : frame.aircraft
+          .filter(({ alive, id }) => alive && id !== ownId)
+          .map((aircraft) => ({ aircraft, gap: distance(aircraft.position, listener.position) }))
+          .filter(({ gap }) => gap < ENGINE.reach)
+          .sort((a, b) => a.gap - b.gap)
+          .slice(0, NEIGHBOURS);
+    for (const [id, voice] of this.neighbours) {
+      if (near.some(({ aircraft }) => aircraft.id === id && aircraft.model === voice.model)) continue;
+      voice.stop();
+      this.neighbours.delete(id);
+    }
+    const drift = frame.own?.aircraft.velocity ?? ZERO;
+    for (const { aircraft, gap } of near) {
+      let voice = this.neighbours.get(aircraft.id);
+      if (!voice) this.neighbours.set(aircraft.id, (voice = new EngineVoice(context, bank, master, aircraft.model)));
+      const away = scale(subtract(aircraft.position, listener.position), 1 / Math.max(1, gap));
+      const parting = dot(subtract(aircraft.velocity, drift), away);
+      voice.set({
+        throttle: 0.85,
+        speed: aircraft.speed,
+        boosting: aircraft.boosting,
+        volume: 0.7 * loudness(gap, ENGINE),
+        doppler: clamp(SPEED_OF_SOUND / (SPEED_OF_SOUND + parting), 0.65, 1.6),
+        pan: dot(away, listener.right) * 0.8,
+        clarity: clarity(gap),
+      });
+    }
+  }
+
+  private blow(own: AircraftFrame | null, now: number): void {
+    const { context, bank, master } = this;
+    if (!context || !bank || !master) return;
+    if (!this.wind) {
+      const buffer = bank.get('wind');
+      if (!buffer) return;
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      const tone = context.createBiquadFilter();
+      tone.type = 'lowpass';
+      const gain = context.createGain();
+      gain.gain.value = 0;
+      source.connect(tone).connect(gain).connect(master);
+      source.start();
+      this.wind = { source, tone, gain };
+    }
+    // Speed makes it louder and sharper, and so does pulling: the air tears off the wings.
+    const rush = own ? (own.speed / 140) ** 2 : 0;
+    const tearing = own ? clamp((Math.abs(own.load) - 3) / 5, 0, 1) : 0;
+    this.wind.gain.gain.setTargetAtTime(Math.min(0.42, rush * 0.22 + tearing * 0.2), now, 0.15);
+    this.wind.tone.frequency.setTargetAtTime(600 + rush * 2600 + tearing * 1500, now, 0.15);
+  }
+
+  private warn(own: Frame['own'], now: number): void {
     const flaps = own?.aircraft.surfaces.flaps ?? 0;
     // The motor of the flaps whirrs once when they start to move.
     const travel = Math.abs(flaps - this.flaps) > 0.004;
-    if (flying && travel && !this.flapsMoving) this.tone(flaps > this.flaps ? 150 : 210, flaps > this.flaps ? 210 : 150, 1.1, 0.035, 'sawtooth');
+    if (own && travel && !this.flapsMoving) this.shot('servo', 0.16, flaps > this.flaps ? 1 : 1.18);
     this.flapsMoving = travel;
     this.flaps = flaps;
     const locked = own?.lock?.progress === 1;
-    if (flying && locked && !this.locked) this.tone(1250, 1250, 0.35, 0.07, 'square');
+    if (locked && !this.locked) this.tone(1250, 1250, 0.4, 0.09, 'sine');
     this.locked = locked;
     // The closer the rocket, the faster the warning.
     const threat = own?.threat ?? null;
-    if (flying && threat !== null && now - this.lastWarning > Math.min(0.45, 0.1 + threat / 2200)) {
+    if (threat !== null && now - this.lastWarning > Math.min(0.45, 0.1 + threat / 2200)) {
       this.lastWarning = now;
-      this.tone(980, 760, 0.09, 0.1, 'square');
+      this.tone(1020, 900, 0.09, 0.16, 'triangle');
     }
-    const jet = own?.aircraft.model === 'f16';
-    const effort = own ? own.aircraft.speed / 100 + own.throttle * 0.35 + (own.aircraft.boosting ? 0.35 : 0) : 0;
-    const { low, high, filter, gain, wind } = this.engine;
-    low.frequency.setTargetAtTime(34 + effort * 30, now, 0.12);
-    high.frequency.setTargetAtTime(68.7 + effort * 61, now, 0.12);
-    filter.frequency.setTargetAtTime(260 + effort * 480, now, 0.12);
-    gain.gain.setTargetAtTime(flying && !jet ? 0.15 : 0, now, 0.15);
-    wind.gain.setTargetAtTime(flying ? Math.min(0.11, (own.aircraft.speed / 140) ** 2 * 0.09) : 0, now, 0.2);
-    const { roar, thrust, whistle, turbine } = this.jet;
-    const power = own?.throttle ?? 0;
-    const afterburner = own?.aircraft.boosting ? 1 : 0;
-    roar.frequency.setTargetAtTime(260 + power * 420 + afterburner * 500, now, 0.25);
-    thrust.gain.setTargetAtTime(flying && jet ? 0.28 + power * 0.22 + afterburner * 0.22 : 0, now, 0.2);
-    whistle.frequency.setTargetAtTime(1500 + power * 900 + afterburner * 250, now, 0.5);
-    turbine.gain.setTargetAtTime(flying && jet ? 0.009 : 0, now, 0.2);
   }
 
-  /** No beat of a propeller: a broad roar, and the thin whistle of the turbine above it. */
-  private startJet(context: AudioContext, output: AudioNode): NonNullable<SoundSystem['jet']> {
-    const air = context.createBufferSource();
-    air.buffer = this.noise;
-    air.loop = true;
-    const roar = context.createBiquadFilter();
-    roar.type = 'lowpass';
-    roar.Q.value = 0.4;
-    const thrust = context.createGain();
-    thrust.gain.value = 0;
-    air.connect(roar).connect(thrust).connect(output);
-    air.start();
-    const whistle = context.createOscillator();
-    whistle.type = 'sine';
-    const turbine = context.createGain();
-    turbine.gain.value = 0;
-    whistle.connect(turbine).connect(output);
-    whistle.start();
-    return { roar, thrust, whistle, turbine };
+  /** Something at a place: quieter, duller and later the farther away it is. */
+  private shotFrom(name: ShotName, volume: number, at: Vec3, { position, right }: Listener, range: typeof GUN, rate = 1): void {
+    const gap = distance(at, position);
+    const pan = gap > 1 ? (dot(subtract(at, position), right) / gap) * 0.8 : 0;
+    this.shot(name, volume * loudness(gap, range), rate, pan, clarity(gap), gap / SPEED_OF_SOUND);
   }
 
-  private startEngine(context: AudioContext, output: AudioNode): NonNullable<SoundSystem['engine']> {
-    const filter = context.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.Q.value = 2;
-    const gain = context.createGain();
-    gain.gain.value = 0;
-    const low = context.createOscillator();
-    low.type = 'sawtooth';
-    const high = context.createOscillator();
-    high.type = 'square';
-    const soften = context.createGain();
-    soften.gain.value = 0.4;
-    low.connect(filter);
-    high.connect(soften).connect(filter);
-    filter.connect(gain).connect(output);
-    low.start();
-    high.start();
-
-    const air = context.createBufferSource();
-    air.buffer = this.noise;
-    air.loop = true;
-    const band = context.createBiquadFilter();
-    band.type = 'bandpass';
-    band.frequency.value = 620;
-    band.Q.value = 0.5;
-    const wind = context.createGain();
-    wind.gain.value = 0;
-    air.connect(band).connect(wind).connect(output);
-    air.start();
-    return { low, high, filter, gain, wind };
-  }
-
-  private nearness(at: Vec3, listener: Vec3): number {
-    return Math.max(0, 1 - distance(at, listener) / HEARING) ** 2;
-  }
-
-  private burst(seconds: number, frequency: number, q: number, volume: number): void {
-    const { context, master, noise } = this;
-    if (!context || !master || volume < 0.01) return;
+  private shot(name: ShotName, volume: number, rate = 1, pan = 0, highest = 16000, delay = 0): void {
+    const { context, master, bank } = this;
+    const buffer = bank?.get(name);
+    if (!context || !master || !buffer || volume < 0.012 || (this.playing >= MOST_SHOTS && volume < 0.5)) return;
     const source = context.createBufferSource();
-    source.buffer = noise;
-    const filter = context.createBiquadFilter();
-    filter.type = seconds > 0.5 ? 'lowpass' : 'bandpass';
-    filter.frequency.setValueAtTime(frequency * 2, context.currentTime);
-    filter.frequency.exponentialRampToValueAtTime(frequency, context.currentTime + seconds * 0.5);
-    filter.Q.value = q;
+    source.buffer = buffer;
+    source.playbackRate.value = rate * (0.96 + Math.random() * 0.08);
     const gain = context.createGain();
-    gain.gain.setValueAtTime(volume, context.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + seconds);
-    source.connect(filter).connect(gain).connect(master);
-    source.start(context.currentTime, Math.random());
-    source.stop(context.currentTime + seconds);
+    gain.gain.value = volume * (0.9 + Math.random() * 0.2);
+    let end: AudioNode = source.connect(gain);
+    if (highest < 12000) {
+      const air = context.createBiquadFilter();
+      air.type = 'lowpass';
+      air.frequency.value = highest;
+      end = end.connect(air);
+    }
+    if (pan !== 0) {
+      const place = context.createStereoPanner();
+      place.pan.value = pan;
+      end = end.connect(place);
+    }
+    end.connect(master);
+    this.playing += 1;
+    source.onended = () => {
+      this.playing -= 1;
+      end.disconnect();
+    };
+    source.start(context.currentTime + delay);
   }
 
-  /** Confirms a hit. Limited in rate, or a long burst becomes one long beep. */
-  private tick(frequency: number): void {
+  /** Confirms a hit. Limited in rate, or a long burst becomes one long rattle. */
+  private mark(rate: number): void {
     const now = this.context?.currentTime ?? 0;
-    if (now - this.lastTick < 0.05) return;
-    this.lastTick = now;
-    this.tone(frequency, frequency * 0.7, 0.05, 0.09, 'triangle');
+    if (now - this.lastMark < 0.05) return;
+    this.lastMark = now;
+    this.shot('mark', 0.4, rate);
   }
 
   private chime(notes: readonly number[]): void {
-    notes.forEach((note, i) => this.tone(note, note, 0.35, 0.11, 'triangle', i * 0.13));
+    notes.forEach((note, i) => {
+      this.tone(note, note, 0.6, 0.12, 'sine', i * 0.13);
+      this.tone(note * 2, note * 2, 0.3, 0.035, 'sine', i * 0.13);
+    });
   }
 
   private tone(from: number, to: number, seconds: number, volume: number, type: OscillatorType, delay = 0): void {
@@ -232,10 +292,16 @@ export class SoundSystem {
     oscillator.frequency.setValueAtTime(from, start);
     oscillator.frequency.exponentialRampToValueAtTime(to, start + seconds);
     const gain = context.createGain();
-    gain.gain.setValueAtTime(volume, start);
+    gain.gain.setValueAtTime(0, start);
+    gain.gain.linearRampToValueAtTime(volume, start + 0.006);
     gain.gain.exponentialRampToValueAtTime(0.001, start + seconds);
     oscillator.connect(gain).connect(master);
     oscillator.start(start);
     oscillator.stop(start + seconds);
   }
 }
+
+const loudness = (gap: number, { half, reach }: typeof GUN): number => (half / (half + gap)) * clamp((reach - gap) / (reach * 0.3), 0, 1);
+
+/** Air swallows the high notes first. */
+const clarity = (gap: number): number => 350 + 15000 * Math.exp(-gap / 330);
