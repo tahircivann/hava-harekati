@@ -1641,6 +1641,143 @@ def f16():
         r.finish()
 
 
+# ---- KAAN ----
+PALETTE.update({"Falcon": "#66727b", "FalconEdge": "#87929a", "FalconBelly": "#9aa5aa", "Flag": "#d01c22", "FlagWhite": "#f4f2ec"})
+# Leans outwards, but is no underside.
+PALETTE["FalconFin"] = PALETTE["Falcon"]
+UNDERSIDE.update({"Falcon": "FalconBelly", "FalconEdge": "FalconBelly"})
+
+
+class Nacelle(Hull):
+    """Side of the fuselage from the intake to the engine. Its lip is swept like the wing, and its outer wall leans."""
+
+    def __init__(self, sections, side):
+        super().__init__(sections, 1.42, steps=3)
+        self.side = side
+
+    def around(self, row, angle, lift=0.0):
+        # Turned the other way round for the left side, so that faces still look outwards.
+        v = super().around(row, angle if self.side > 0 else math.pi - angle, lift)
+        front = max(0.0, min(1.0, (row[0] - 1.0) / 3.0))
+        above, out = v.z + 0.2, v.x - 1.42
+        return Vector((self.side * (v.x + 0.22 * above * min(1.0, max(0.0, (row[0] + 6) / 3))), v.y + front * (0.55 * above - 0.5 * out), v.z))
+
+
+def turkish_flag(p, fin, z, y, height, up):
+    """On one face of a fin. `z`, `y` is the middle."""
+    towards = (up, 0, 0)
+    # The hoist is always in front, as on every aircraft.
+    at = lambda a, b, lift: p.bm.verts.new(fin.skin(1, z + b * height, y - a * height, up, lift))
+    n = 5
+    for i in range(n):
+        for j in range(3):
+            a0, a1 = (-0.75 + 1.5 * k / n for k in (i, i + 1))
+            b0, b1 = (-0.5 + k / 3 for k in (j, j + 1))
+            p.faces_to([at(a0, b0, 0.014), at(a1, b0, 0.014), at(a1, b1, 0.014), at(a0, b1, 0.014)], "Flag", towards)
+    # Crescent: between a circle and a smaller one that is moved towards the star
+    r0, r1, move = 0.25, 0.2, 0.0625
+    meet = math.acos((r0 * r0 - r1 * r1 + move * move) / (2 * r0 * move))
+    steps = 14
+    outer = [meet + (2 * math.pi - 2 * meet) * i / steps for i in range(steps + 1)]
+    inner_meet = math.atan2(r0 * math.sin(meet), r0 * math.cos(meet) - move)
+    inner = [inner_meet + (2 * math.pi - 2 * inner_meet) * i / steps for i in range(steps + 1)]
+    ring = [((-0.25 + r0 * math.cos(o), r0 * math.sin(o)), (-0.25 + move + r1 * math.cos(q), r1 * math.sin(q))) for o, q in zip(outer, inner)]
+    for i, ((o0, q0), (o1, q1)) in enumerate(zip(ring, ring[1:])):
+        corners = [o0, o1, q1] if i == 0 else [o0, o1, q0] if i == steps - 1 else [o0, o1, q1, q0]
+        p.faces_to([at(*c, 0.024) for c in corners], "FlagWhite", towards)
+    star = [(0.085 + math.cos(math.pi + math.pi * k / 5) * r, math.sin(math.pi + math.pi * k / 5) * r) for k in range(10) for r in ((0.125 if k % 2 == 0 else 0.048),)]
+    for k in range(0, 10, 2):
+        p.faces_to([at(*c, 0.024) for c in ((0.085, 0), star[k - 1], star[k], star[(k + 1) % 10])], "FlagWhite", towards)
+
+
+def kaan():
+    """Twin-engined stealth fighter in the proportions of the real one: 20.3 m long, 13.4 m wide, everything carried inside."""
+    p = Part("Body")
+    p.painted = True
+    # Nose with a sharp edge along its sides, and the spine
+    body = Hull(
+        [
+            (10.2, -0.14, -0.08, 0.03),
+            (9.4, -0.36, 0.13, 0.36, 0.5, 1.55),
+            (8.2, -0.58, 0.38, 0.72, 0.5, 1.45),
+            (6.8, -0.76, 0.58, 0.98, 0.5, 1.45),
+            (5.2, -0.88, 0.78, 1.14, 0.52, 1.55),
+            (3.4, -0.98, 1.0, 1.24, 0.52, 1.8),
+            (0.8, -1.02, 1.1, 1.3, 0.52, 2.2),
+            (-2.6, -1.0, 0.98, 1.3, 0.52, 2.2),
+            (-5.6, -0.72, 0.74, 1.0, 0.52, 2.2),
+            (-7.2, -0.34, 0.36, 0.42, 0.5, 2.4),
+            (-8.3, -0.08, 0.1, 0.36, 0.5, 3),
+        ]
+    )
+    p.skin(body, "Falcon", 28, colours=["FalconEdge", *["Falcon"] * 9])
+    # Canopy with one frame behind the pilot, and the infrared sensor in front of it
+    glass = Hull([(7.5, 0.3, 0.47, 0.08), (7.0, 0.3, 0.86, 0.34), (6.3, 0.34, 1.24, 0.5), (5.5, 0.4, 1.46, 0.56), (4.7, 0.5, 1.46, 0.53), (3.9, 0.6, 1.34, 0.42), (3.1, 0.7, 1.19, 0.25), (2.5, 0.8, 1.09, 0.06)])
+    canopy_over(p, glass, (4.5,), sills=((0.68, 7.0, 3.6),), radius=0.024)
+    p.cockpit(5.6, 0.76, 0.46, 2.3, sink=0.02)
+    p.cylinder((0, 8.2, 0.24), (0, 8.2, 0.52), 0.17, 0.12, "Falcon", 8)
+    p.cylinder((0, 8.24, 0.42), (0, 8.4, 0.42), 0.09, 0.05, "Glass", 8)
+    for side in (1, -1):
+        p.skin(
+            Nacelle(
+                [
+                    (-7.0, -0.5, 0.42, 0.42, 0.5, 2.6),
+                    (-5.0, -0.86, 0.5, 0.76, 0.5, 2.8),
+                    (-2.0, -1.06, 0.56, 0.86, 0.5, 3.2),
+                    (1.4, -1.1, 0.56, 0.82, 0.5, 3.6),
+                    (4.0, -1.04, 0.5, 0.66, 0.5, 4.2),
+                    (4.7, -1.0, 0.46, 0.6, 0.5, 4.6),
+                    (4.66, -0.94, 0.4, 0.54, 0.5, 4.6),
+                    (3.4, -0.9, 0.34, 0.5, 0.5, 4.2),
+                ],
+                side,
+            ),
+            "Falcon",
+            28,
+            [*["Falcon"] * 4, "FalconEdge", "FalconEdge", "Dark"],
+        )
+        # Engine, and the boom outside of it that carries the tail
+        p.skin(Hull([(-3.4, -0.7, 0.62, 0.6), (-5.4, -0.68, 0.74, 0.74), (-7.1, -0.6, 0.66, 0.66)], side * 1.05, 3), "Falcon", 24)
+        p.skin(Hull([(-3.0, -0.2, 0.42, 0.5, 0.5, 2.6), (-5.2, -0.3, 0.42, 0.46, 0.5, 2.8), (-7.4, -0.2, 0.28, 0.36, 0.5, 3), (-8.7, -0.06, 0.12, 0.2, 0.5, 3)], side * 2.05, 3), "Falcon", 16)
+        n = 36
+        rings = [
+            [p.bm.verts.new((side * 1.05 + math.cos(2 * math.pi * i / n) * r * (1 - ribs * (i % 2)), y, 0.03 + math.sin(2 * math.pi * i / n) * r * (1 - ribs * (i % 2)))) for i in range(n)]
+            for y, r, ribs in ((-7.0, 0.62, 0), (-7.25, 0.62, 0), (-7.27, 0.605, 0.045), (-7.75, 0.58, 0.05), (-8.3, 0.47, 0.06), (-8.3, 0.43, 0.0), (-7.7, 0.47, 0.0), (-7.4, 0.45, 0.0))
+        ]
+        for a, b, colour in zip(rings, rings[1:], ("Metal", "Metal", "Soot", "Soot", "Metal", "Dark", "Dark")):
+            for i in range(n):
+                j = (i + 1) % n
+                p._face((a[i], a[j], b[j], b[i]), colour)
+        p._face(rings[-1], "Dark")
+    # Edge from the intake to the wing
+    Wing([(1.5, 4.55, -1.0, 0.3, 0.3), (1.95, 4.05, -1.0, 0.28, 0.16), (2.3, 3.0, -1.0, 0.25, 0.12), (2.6, 1.9, -1.0, 0.22, 0.12)]).build(p, "Falcon")
+    wing = Wing([(1.8, 2.5, -5.2, 0.22, 0.36), (6.2, -1.75, -4.1, 0.1, 0.09), (6.7, -2.55, -3.95, 0.09, 0.05)])
+    wing.build(p, [(0, "Falcon"), (6.2, "Livery")], [("Flap", 2.62, 4.4, (0.82, 0.78), "Falcon"), ("Aileron", 4.44, 6.0, (0.78, 0.72), "Falcon")])
+    wing.fillet(p, "Falcon", 2.0, 0.7, thicker=0.5, back=0.2)
+    wing.roundel(p, 4.5, -2.0, 0.56)
+    # Fins that lean outwards
+    for side, name in ((1, "RudderRight"), (-1, "RudderLeft")):
+        lean = lambda z: side * (z - 0.3) * 0.5
+        fin = Wing([(0.3, -3.0, -7.15, lean(0.3), 0.2), (3.05, -5.5, -7.6, lean(3.05), 0.08), (3.35, -6.0, -7.55, lean(3.35), 0.05)], fin=side * 2.05)
+        fin.build(p, [(0, "FalconFin"), (2.8, "Livery")], [(name, 0.75, 2.76, (0.74, 0.7), "FalconFin")])
+        for up in (1, -1):
+            turkish_flag(p, fin, 2.0, -5.62, 0.62, up)
+    # Doors of the weapon bays
+    for x in (0.12, 0.98):
+        for side in (1, -1):
+            p.box((side * x, 0.6, -1.065 if x < 0.5 else -1.085), (0.018, 5.0, 0.05), "Dark")
+    for y in (3.1, -1.9):
+        for side in (1, -1):
+            p.box((side * 0.55, y, -1.07), (0.86, 0.018, 0.05), "Dark")
+    # Port of the gun on the right shoulder
+    p.box((1.62, 2.6, 0.56), (0.12, 0.8, 0.1), "Dark")
+    p.fittings((0, 0.4, 1.02, 0.16), (-0.5, 8.0, -0.3), (6.72, -3.2, 0.09))
+    p.finish()
+    tail = Wing([(2.3, -5.7, -8.9, 0.02, 0.16), (4.75, -8.0, -9.95, -0.04, 0.06), (5.05, -8.6, -9.9, -0.05, 0.04)])
+    for side, name in ((1, "ElevatorRight"), (-1, "ElevatorLeft")):
+        moving_tail(name, tail, side, (2.3, -7.4, 0.02), "Falcon")
+
+
 def rocket():
     p = Part("Body")
     homing_rocket(p, 0, 0, 0)
@@ -2161,6 +2298,7 @@ MODELS = {
     "shrike": shrike,
     "pelican": pelican,
     "f16": f16,
+    "kaan": kaan,
     "spitfire": spitfire,
     "bomb": bomb,
     "rocket": rocket,

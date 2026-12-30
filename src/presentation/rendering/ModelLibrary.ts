@@ -29,6 +29,7 @@ const MODEL_NAMES: readonly ModelName[] = [
   'heron',
   'f16',
   'spitfire',
+  'kaan',
   'shrike',
   'pelican',
   'hangar',
@@ -71,8 +72,8 @@ const CAMOUFLAGE_ROUGHNESS = 0.46;
 /** GLB materials of aircraft that get a camouflage pattern, and those that are not painted at all. */
 const CAMOUFLAGED: ReadonlySet<string> = new Set(['Drab', 'Slate', 'Maroon', 'Olive', 'Earth']);
 const BARE: ReadonlySet<string> = new Set(['Silver', 'Steel']);
-/** The pilot is not made of sheet metal. */
-const SOFT: ReadonlySet<string> = new Set(['Leather', 'Skin']);
+/** The pilot is not made of sheet metal, and no wear shows on the flag. */
+const SOFT: ReadonlySet<string> = new Set(['Leather', 'Skin', 'Flag', 'FlagWhite']);
 const SOFT_ROUGHNESS = 0.85;
 /** GLB material of exhaust pipes. Soot starts there. */
 const EXHAUST = 'Burnt';
@@ -111,8 +112,12 @@ modelMaterial.onBeforeCompile = (shader) => {
 /** Perspex: mostly see-through, with a clear reflection of the sky. */
 const canopyMaterial = new MeshStandardMaterial({ color: '#9fc4cc', transparent: true, opacity: 0.3, roughness: 0.04, metalness: 0.5, depthWrite: false, envMapIntensity: 2 });
 
-/** Where the jet leaves the F-16. */
-const NOZZLE = new Vector3(0, 0.1, 6.6);
+/** Where the jets leave the engines. Aircraft that are not in here have exhaust pipes. */
+const NOZZLES: Readonly<Partial<Record<AircraftModel, readonly Vector3[]>>> = {
+  f16: [new Vector3(0, 0.1, 6.6)],
+  kaan: [new Vector3(-1.05, 0.03, 8), new Vector3(1.05, 0.03, 8)],
+};
+export const isJet = (model: AircraftModel): boolean => model in NOZZLES;
 /** Pipes closer together than this belong to one row. */
 const ROW_GAP = 0.35;
 /** Metres of a row of pipes that make one flame. */
@@ -212,7 +217,7 @@ export class ModelLibrary {
   exhaustFlames(name: AircraftModel): BufferGeometry {
     const known = this.flames.get(name);
     if (known) return known;
-    const flames: Flame[] = name === 'f16' ? [{ root: NOZZLE, length: 8, radius: 0.8 }] : flamesFrom(this.cornersOf(name, EXHAUST));
+    const flames: Flame[] = NOZZLES[name]?.map((root) => ({ root, length: 8, radius: 0.8 })) ?? flamesFrom(this.cornersOf(name, EXHAUST));
     const corners = this.cornersOf(name);
     const tip = corners.reduce((out, corner) => (corner.x > out.x ? corner : out), new Vector3());
     const wisps = [-1, 1].map((side): Flame => ({ root: new Vector3(side * tip.x, tip.y, tip.z), length: 9, radius: 0.1, wisp: true }));

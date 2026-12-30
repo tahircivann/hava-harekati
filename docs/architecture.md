@@ -31,10 +31,11 @@ There are no audio files. `audio/synth.ts` computes every sound as plain numbers
 ### Words used in the code
 
 - **Guard**: the players' side. **Raiders**: the enemy side.
-- **Kestrel**, **Swift**, **Heron**, **F-16**, **Spitfire**: the aircraft players can choose (`PLAYER_MODELS`). **Shrike**: the raider fighter. **Pelican**: the raider bomber.
+- **Kestrel**, **Swift**, **Heron**, **F-16**, **Spitfire**, **KAAN**: the aircraft players can choose (`PLAYER_MODELS`). **Shrike**: the raider fighter. **Pelican**: the raider bomber.
 - **Structure**: anything on the ground or at anchor that can be hit or defended.
 - **Group**: a name that mission objectives use for their targets.
-- **Rocket**: `PLAIN_ROCKET` flies straight ahead (Kestrel, Swift, Heron, Spitfire). `HOMING_ROCKET` follows a target (F-16), and its **seeker** needs a **lock** first.
+- **Rocket**: `PLAIN_ROCKET` flies straight ahead (Kestrel, Swift, Heron, Spitfire). `HOMING_ROCKET` follows a target (F-16, KAAN), and its **seeker** needs a **lock** first.
+- **Stealth**: seekers need twice as long to lock on to such an aircraft (KAAN), and it carries its rockets inside.
 - **Bomb**: only the Pelican still carries them.
 - **Smoke**: a screen that hides the aircraft that lays it (`Aircraft.hidden`).
 - **Spares**: replacement aircraft, shared by all pilots in a mission.
@@ -134,7 +135,7 @@ Raise `PROTOCOL_VERSION` in `src/application/protocol.ts` whenever messages or r
 | To change | Edit |
 | --- | --- |
 | Handling, health or weapons of an aircraft | `src/domain/aircraft/AircraftSpec.ts` |
-| Aircraft that players can choose | `PLAYER_MODELS` in the same file, `MODEL_NAMES`, `WING_TIP`, and `CHARACTER` in the menu. The model comes from `tools/blender/build_models.py` |
+| Aircraft that players can choose | `PLAYER_MODELS` in the same file, `MODEL_NAMES`, `NOZZLES` for a jet, `WING_TIP`, `ENGINE` and `PITCH`, and `CHARACTER` in the menu. The model comes from `tools/blender/build_models.py` |
 | Rockets | `ProjectileSystem.ts` (flight), `WeaponSystem.ts` (lock), `DamageResolver.ts` (damage) in `src/domain/combat/` |
 | Buildings, ships and flak | `src/domain/world/Structure.ts` |
 | How an aircraft follows the mouse or the stick | `src/domain/flight/FlightController.ts` |

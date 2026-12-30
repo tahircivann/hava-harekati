@@ -26,6 +26,8 @@ const ASSIST_RANGE = 700;
 export const SEEKER_CONE = 0.2;
 const SEEKER_RANGE = 1300;
 const LOCK_SECONDS = 1.1;
+/** Times longer for an aircraft that radar hardly sees. */
+const STEALTH = 2;
 /** Once found, a target may stray this much farther before the seeker lets go of it. */
 const SEEKER_PATIENCE = 1.5;
 /** Leaves with this much more than the speed of the aircraft. */
@@ -90,7 +92,8 @@ export class WeaponSystem {
     }
     const { lock } = aircraft;
     if (lock && seen.has(lock.targetId)) {
-      aircraft.lock = { ...lock, progress: Math.min(1, lock.progress + dt / LOCK_SECONDS) };
+      const slower = this.world.findAircraft(lock.targetId)?.spec.stealth ? STEALTH : 1;
+      aircraft.lock = { ...lock, progress: Math.min(1, lock.progress + dt / (LOCK_SECONDS * slower)) };
       return;
     }
     const [nearest] = [...seen].sort(([, a], [, b]) => a - b);
@@ -103,7 +106,8 @@ export class WeaponSystem {
     if (number === null) return;
     const { attitude, speed } = aircraft.flight;
     const side = number % 2 === 0 ? 1 : -1;
-    const origin = add(aircraft.position, rotateByAttitude(attitude, vec3(side * aircraft.spec.hull.x * 0.6, -0.6, -1)));
+    const outlet = aircraft.spec.stealth ? vec3(side * 0.55, -1.5, -1) : vec3(side * aircraft.spec.hull.x * 0.6, -0.6, -1);
+    const origin = add(aircraft.position, rotateByAttitude(attitude, outlet));
     const at = aircraft.lock && aircraft.lock.progress >= 1 ? aircraft.lock.targetId : null;
     this.projectiles.addRocket(aircraft.id, aircraft.faction, origin, scale(forwardOf(attitude), speed + ROCKET_KICK), rocket, at);
     this.emit({ type: 'rocketFired', by: aircraft.id, at, origin });

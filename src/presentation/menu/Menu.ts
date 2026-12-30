@@ -61,7 +61,7 @@ const KEYS: readonly (readonly [string, string])[] = [
   ['A / D', 'Turn left or right'],
   ['Arrows', 'Stick: turn, climb, dive, loop'],
   ['Left button or F', 'Machine gun'],
-  ['Right button or B', 'Rocket: flies to the white crosshair, or to a locked target from the F-16'],
+  ['Right button or B', 'Rocket: flies to the white crosshair, or to a locked target from the F-16 and the KAAN'],
   ['R', 'Smoke: hides you and shakes off rockets'],
   ['W / S', 'Throttle'],
   ['Q / E', 'Rudder: swing the nose left or right'],
@@ -78,7 +78,7 @@ const KEYS: readonly (readonly [string, string])[] = [
 
 const TOUCH_KEYS: readonly (readonly [string, string])[] = [
   ['Left thumb', 'Stick, anywhere on the left half. Hold it up for a loop'],
-  ['Fire, Rocket', 'Hold to shoot. Rockets fly to the white crosshair, those of the F-16 to a locked target'],
+  ['Fire, Rocket', 'Hold to shoot. Rockets fly to the white crosshair, those of the F-16 and the KAAN to a locked target'],
   ['Smoke', 'Hides you and shakes off rockets'],
   ['Boost, Brake', 'Hold. Otherwise you fly at full power'],
   ['← →', 'Rudder: swing the nose left or right, for small corrections'],
@@ -94,6 +94,7 @@ const CHARACTER: Readonly<Record<PlayerModel, string>> = {
   heron: 'Tough, with sixteen rockets, but it turns slowly',
   f16: 'Jet with four homing rockets, but it turns wide',
   spitfire: 'Turns tightest of all with hard-hitting cannon, but little ammunition',
+  kaan: 'Fastest of all, and homing rockets need twice as long to lock on to it. Three of its own, but it is a large target',
 };
 
 const SKIES: readonly (readonly [Settings['sky'], string])[] = [

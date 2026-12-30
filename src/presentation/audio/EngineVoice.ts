@@ -12,9 +12,10 @@ const ENGINE: Readonly<Record<Model, 'radial' | 'inline' | 'twin' | 'jet'>> = {
   heron: 'twin',
   pelican: 'twin',
   f16: 'jet',
+  kaan: 'jet',
 };
 /** The same engine at another pitch still sounds like another aircraft. */
-const PITCH: Readonly<Record<Model, number>> = { kestrel: 0.9, shrike: 1.04, swift: 1.05, spitfire: 0.96, heron: 0.92, pelican: 0.8, f16: 1 };
+const PITCH: Readonly<Record<Model, number>> = { kestrel: 0.9, shrike: 1.04, swift: 1.05, spitfire: 0.96, heron: 0.92, pelican: 0.8, f16: 1, kaan: 0.88 };
 
 interface Loop {
   readonly source: AudioBufferSourceNode;

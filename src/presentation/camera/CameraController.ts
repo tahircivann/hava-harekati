@@ -1,5 +1,6 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import type { AircraftFrame, Frame } from '../../application/Frame';
+import { AIRCRAFT_SPECS } from '../../domain/aircraft/AircraftSpec';
 import type { GameEvent } from '../../domain/shared/events';
 import { GUARD } from '../../domain/shared/Faction';
 import type { AimPoint } from '../../domain/flight/ControlInput';
@@ -10,6 +11,9 @@ const BASE_FOV = 62;
 
 const VIEWS = ['chase', 'far', 'nose'] as const;
 const REACH = { chase: { back: 15.5, up: 4.3 }, far: { back: 27, up: 7.5 } } as const;
+
+/** Half the length of an aircraft, in metres, that fits these views. The camera stays farther behind a longer one. */
+const USUAL_LENGTH = 6.4;
 
 /** How much the horizon tilts with the wings. */
 const TILT = 0.24;
@@ -127,8 +131,9 @@ export class CameraController {
       return;
     }
     const { back, up } = REACH[this.view];
+    const longer = Math.max(0, AIRCRAFT_SPECS[aircraft.model].hull.z - USUAL_LENGTH);
     const look = lookBack ? this.look.clone().negate() : this.look;
-    const position = toVector(aircraft.position).addScaledVector(look, -back - this.push * PUSH_BACK).addScaledVector(this.up, up);
+    const position = toVector(aircraft.position).addScaledVector(look, -back - longer * 2 - this.push * PUSH_BACK).addScaledVector(this.up, up + longer * 0.5);
     position.y = Math.max(position.y, this.terrain.surfaceAt(position.x, position.z) + 3);
     this.camera.position.copy(position);
     this.point(look, this.up);

@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import type { PlayerModel } from '../src/domain/aircraft/AircraftSpec';
 import { DamageResolver } from '../src/domain/combat/DamageResolver';
 import { ProjectileSystem } from '../src/domain/combat/ProjectileSystem';
 import { AIM_ASSIST, WeaponSystem } from '../src/domain/combat/WeaponSystem';
@@ -204,10 +205,10 @@ describe('plain rockets', () => {
 
 describe('rockets and smoke', () => {
   /** An F-16 behind a Kestrel. `course` steers the target, `smokeAt` is when it hides. */
-  const chase = (course: (seconds: number) => Partial<ControlInput>, smokeAt = Infinity, hold = 1.3) => {
+  const chase = (course: (seconds: number) => Partial<ControlInput>, smokeAt = Infinity, hold = 1.3, prey: PlayerModel = 'kestrel') => {
     const { projectiles, collision, weapons, damage, add, events } = setUp();
     const jet = add('jet', GUARD, vec3(0, 900, 0), 0, 'f16');
-    const target = add('foe', RAIDERS, vec3(0, 900, -600));
+    const target = add('foe', RAIDERS, vec3(0, 900, -600), 0, prey);
     let fired = false;
     for (let t = 0; t < 9; t += 1 / 60) {
       jet.fly({ ...NEUTRAL_INPUT, throttle: 1 }, 1 / 60);
@@ -242,6 +243,23 @@ describe('rockets and smoke', () => {
     expect(at).toBe('foe');
     expect(damage).toBe(0);
     expect(target.loadout.smoke).toBeLessThan(target.spec.maxSmoke);
+  });
+
+  it('need twice as long to lock on to a KAAN', () => {
+    expect(chase(() => ({}), Infinity, 1.3, 'kaan').at).toBeNull();
+    expect(chase(() => ({}), Infinity, 2.4, 'kaan').at).toBe('foe');
+  });
+
+  it('of a KAAN come out of its belly', () => {
+    const { weapons, add, events } = setUp();
+    const jet = add('jet', GUARD, vec3(0, 900, 0), 0, 'kaan');
+    for (let i = 0; i < 400; i++) weapons.update(jet, { ...NEUTRAL_INPUT, bomb: true }, AIM_ASSIST.none, 1 / 60);
+    const shots = events.flatMap((event) => (event.type === 'rocketFired' ? [event.origin] : []));
+    expect(shots).toHaveLength(3);
+    for (const { x, y } of shots) {
+      expect(Math.abs(x)).toBeLessThan(1);
+      expect(y).toBeLessThan(899);
+    }
   });
 
   it('cannot lock what is already hidden', () => {

@@ -14,7 +14,7 @@ Built with TypeScript, Three.js, Rapier and Vite. All models, sounds, missions a
 | A / D | Turn left / right |
 | Arrow keys | Stick: left and right turn, up climbs, down dives |
 | Left mouse button or F | Machine gun |
-| Right mouse button or B | Rocket: flies to the white crosshair, or to a locked target from the F-16 |
+| Right mouse button or B | Rocket: flies to the white crosshair, or to a locked target from the F-16 and the KAAN |
 | R | Smoke: hides you and shakes off rockets |
 | W / S | Throttle up / down |
 | Q / E | Rudder: swing the nose left / right |
@@ -39,7 +39,7 @@ On phones and tablets, steer with the left thumb and use the buttons on the righ
 - **Flaps (G):** lower them for slow, tight turns and raise them to go fast. You can see them move on the wings and in the **Flaps** gauge. Above about 300 km/h the air pushes them back up.
 - **Aiming:** shoot at the yellow circle ahead of a raider, not at the raider.
 - **Plain rockets (Kestrel, Swift, Heron, Spitfire):** they fly straight to where the nose points. Dive at a target on the ground, and fire when the ring around the crosshair turns yellow. Hold the button for a salvo.
-- **Homing rockets (F-16):** keep an enemy near the crosshair until the diamond turns red and says **Locked**, then fire. The rocket follows its target. Without a lock it flies straight ahead. It cannot lock through hills or smoke. In missions it also locks on buildings and ships.
+- **Homing rockets (F-16 and KAAN):** keep an enemy near the crosshair until the diamond turns red and says **Locked**, then fire. The rocket follows its target. Without a lock it flies straight ahead. It cannot lock through hills or smoke. In missions it also locks on buildings and ships.
 - **Smoke (R):** for four seconds nobody can aim at you, you vanish from enemy radar, and rockets lose you. Use it when you see **Rocket!**, not before.
 - **Hiding (Kaçkar mountains):** in battles you cannot see or lock enemies behind a mountain, and neither can they. The radar shows where you last saw them. If you have seen nobody for a while, it shows everybody again.
 - **Repair and rearm:** fly low over your own runway. You do not need to land.
@@ -50,7 +50,7 @@ Pause and choose **Not turning, or stuttering?**. The page shows a short report 
 
 Press **I** to see the frames per second while you fly. If you aim with the mouse and want A and D to roll the aircraft, switch that on under **Controls and settings**.
 
-You can choose between five aircraft:
+You can choose between six aircraft:
 
 | Aircraft | Character |
 | --- | --- |
@@ -59,6 +59,7 @@ You can choose between five aircraft:
 | Heron | Tough and slow to turn, 16 plain rockets |
 | F-16 | Fast jet with four homing rockets. Light armour, and it turns wide |
 | Spitfire | Turns tightest of all and its cannon hit hard. Light armour, little ammunition, 2 plain rockets |
+| KAAN | Stealth jet with two engines, the fastest of all. Homing rockets need twice as long to lock on to it. It carries three of its own inside, but it is a large target |
 
 The graphics adapt to the speed of your device. You can set a fixed level under **Controls and settings**.
 

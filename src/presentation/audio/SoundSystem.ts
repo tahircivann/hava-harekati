@@ -22,7 +22,7 @@ const MOST_SHOTS = 26;
 /** Share of the volume that is left while a friend talks. */
 const DUCKED = 0.35;
 
-const GUNS: Readonly<Partial<Record<AircraftFrame['model'], ShotName>>> = { spitfire: 'cannon', heron: 'cannon', f16: 'gatling' };
+const GUNS: Readonly<Partial<Record<AircraftFrame['model'], ShotName>>> = { spitfire: 'cannon', heron: 'cannon', f16: 'gatling', kaan: 'gatling' };
 
 /** All sounds are computed when the game starts (see synth.ts), so there are no audio files to load or license. */
 export class SoundSystem {

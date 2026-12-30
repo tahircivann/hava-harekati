@@ -40,7 +40,7 @@ import { createDetailTexture } from './detail';
 import { Gunfire } from './Gunfire';
 import { Landscape } from './Landscape';
 import { installHaze } from './haze';
-import { modelDetail, modelGlow, type ModelLibrary } from './ModelLibrary';
+import { isJet, modelDetail, modelGlow, type ModelLibrary } from './ModelLibrary';
 import { Propeller } from './Propeller';
 import { QualityGovernor } from './quality';
 import { Sea } from './Sea';
@@ -52,7 +52,7 @@ const SMOKE_PUFFS = 42;
 const SHROUD_PUFFS = 26;
 /** Metres between two puffs behind a rocket. */
 const ROCKET_PUFF_GAP = 3;
-const WING_TIP: Readonly<Record<AircraftFrame['model'], number>> = { kestrel: 5.4, swift: 5, heron: 7.7, f16: 4.7, spitfire: 5.5, shrike: 5, pelican: 10.4 };
+const WING_TIP: Readonly<Record<AircraftFrame['model'], number>> = { kestrel: 5.4, swift: 5, heron: 7.7, f16: 4.7, spitfire: 5.5, kaan: 6.7, shrike: 5, pelican: 10.4 };
 
 interface AircraftView {
   readonly model: AircraftFrame['model'];
@@ -329,7 +329,7 @@ export class GameRenderer {
     const rockets = object.children.filter((child) => child.name.startsWith('Rocket')).sort((a, b) => a.name.localeCompare(b.name));
     const parts = object.children.filter((child) => !child.name.startsWith('Prop'));
     const distant = this.models.createDistant(aircraft.model, liveryOf(aircraft.id, pilots), object);
-    const flames = new ExhaustFlames(this.models.exhaustFlames(aircraft.model), aircraft.model === 'f16');
+    const flames = new ExhaustFlames(this.models.exhaustFlames(aircraft.model), isJet(aircraft.model));
     object.add(distant, flames.object);
     const smoke = new Color('#c9cccb').lerp(new Color(liveryOf(aircraft.id, pilots)), 0.72);
     const skin = object.userData.skin as AircraftSkin;
@@ -355,7 +355,7 @@ export class GameRenderer {
       } else if (chance(SHROUD_PUFFS)) this.effects.shroud(at(0, 0, -3), aircraft.velocity, view.smoke);
     }
     const tip = WING_TIP[aircraft.model];
-    if (aircraft.boosting && !far && aircraft.model !== 'f16') {
+    if (aircraft.boosting && !far && !isJet(aircraft.model)) {
       // By distance and not by time, so that it has no gaps at any frame rate.
       const flown = aircraft.speed * dt;
       for (let gone = Math.random() * EXHAUST_GAP; gone < flown; gone += EXHAUST_GAP) {

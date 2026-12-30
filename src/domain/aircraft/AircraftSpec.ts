@@ -2,10 +2,10 @@ import type { FlightProfile } from '../flight/FlightController';
 import { vec3, type Vec3 } from '../shared/math';
 
 /** Aircraft that players can choose. */
-export type PlayerModel = 'kestrel' | 'swift' | 'heron' | 'f16' | 'spitfire';
+export type PlayerModel = 'kestrel' | 'swift' | 'heron' | 'f16' | 'spitfire' | 'kaan';
 export type AircraftModel = PlayerModel | 'shrike' | 'pelican';
 
-export const PLAYER_MODELS: readonly PlayerModel[] = ['kestrel', 'swift', 'heron', 'f16', 'spitfire'];
+export const PLAYER_MODELS: readonly PlayerModel[] = ['kestrel', 'swift', 'heron', 'f16', 'spitfire', 'kaan'];
 
 /** Choices come from other machines and from storage. Anything unknown becomes the all-rounder. */
 export const toPlayerModel = (raw: unknown): PlayerModel => PLAYER_MODELS.find((model) => model === raw) ?? 'kestrel';
@@ -43,6 +43,8 @@ export interface AircraftSpec {
   /** An aircraft with rockets has no bombs. */
   readonly maxRockets: number;
   readonly rocket: RocketSpec | null;
+  /** Seekers need longer to lock on to it, and it carries its rockets inside. */
+  readonly stealth?: boolean;
   /** How often it can hide in smoke. */
   readonly maxSmoke: number;
   readonly gun: GunSpec;
@@ -189,6 +191,35 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
       response: 5.8,
     },
     hull: vec3(5.6, 1.5, 4.8),
+  },
+  kaan: {
+    model: 'kaan',
+    name: 'KAAN',
+    maxHealth: 82,
+    maxAmmo: 340,
+    maxBombs: 0,
+    maxRockets: 3,
+    rocket: HOMING_ROCKET,
+    stealth: true,
+    maxSmoke: 2,
+    gun: {
+      damage: 5,
+      roundsPerSecond: 18,
+      muzzleSpeed: 500,
+      spread: 0.0045,
+      muzzles: [vec3(1.62, 0.56, -3.1)],
+    },
+    // Two engines make it the fastest of all, but it is large: easy to hit, and slower to roll than the F-16.
+    flight: {
+      maxSpeed: 125,
+      boostSpeed: 178,
+      acceleration: 11,
+      maxLoad: 7.3,
+      cornerSpeed: 91,
+      rollRate: 2.8,
+      response: 4.4,
+    },
+    hull: vec3(6.7, 1.8, 8.6),
   },
   shrike: {
     model: 'shrike',
