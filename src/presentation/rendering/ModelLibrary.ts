@@ -1,9 +1,12 @@
 import {
   BufferAttribute,
   Color,
+  Matrix4,
   Mesh,
   MeshStandardMaterial,
   Object3D,
+  Vector3,
+  Vector4,
   type BufferGeometry,
   type Texture,
 } from 'three';
@@ -12,6 +15,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AIRCRAFT_SPECS, type AircraftModel } from '../../domain/aircraft/AircraftSpec';
 import { LANDMARK_BOXES, type LandmarkKind } from '../../domain/world/landmarks';
 import type { StructureKind } from '../../domain/world/Structure';
+import type { Vec3 } from '../../domain/shared/math';
+import { AircraftSkin, spreadPlaces, type Hull } from './AircraftSkin';
 
 export type ModelName = AircraftModel | StructureKind | LandmarkKind | 'bomb' | 'rocket' | 'pine' | 'broadleaf';
 
@@ -62,6 +67,14 @@ const CAMOUFLAGE_ROUGHNESS = 0.46;
 /** GLB materials of aircraft that get a camouflage pattern, and those that are not painted at all. */
 const CAMOUFLAGED: ReadonlySet<string> = new Set(['Drab', 'Slate', 'Maroon', 'Olive']);
 const BARE: ReadonlySet<string> = new Set(['Silver', 'Steel']);
+/** The pilot is not made of sheet metal. */
+const SOFT: ReadonlySet<string> = new Set(['Leather', 'Skin']);
+const SOFT_ROUGHNESS = 0.85;
+/** GLB material of exhaust pipes. Soot starts there. */
+const EXHAUST = 'Burnt';
+/** Propellers, guns and pipes are solid: no panels, rivets or holes. */
+const SOLID: ReadonlySet<string> = new Set(['Dark', EXHAUST]);
+const SOLID_ROUGHNESS = 0.52;
 
 /** 0..1, how brightly lamps shine. */
 export const modelGlow = { value: 0 };
@@ -70,8 +83,8 @@ export const modelGlow = { value: 0 };
 export const modelDetail: { value: Texture | null } = { value: null };
 
 /**
- * One material for all models: colour, polish and lamps are baked into the vertices, so they batch
- * well. Aircraft get panel lines, worn paint and a metallic sheen, everything else some dirt.
+ * One material for all buildings, ships and trees: colour, polish and lamps are baked into the
+ * vertices, so they batch well. Aircraft have their own, see AircraftSkin.
  */
 export const modelMaterial = new MeshStandardMaterial({ vertexColors: true, metalness: 0 });
 modelMaterial.onBeforeCompile = (shader) => {
@@ -83,25 +96,12 @@ modelMaterial.onBeforeCompile = (shader) => {
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', '#include <common>\nuniform float uGlow;\nuniform sampler2D uDetail;\nvarying vec2 vFinish;\nvarying vec3 vLocal;\nvarying vec3 vFace;')
     .replace('#include <color_fragment>', `#include <color_fragment>
-      float painted = step(0.25, vFinish.x) * step(vFinish.x, 0.5);
-      float bare = painted * step(vFinish.x, 0.35);
-      float camouflage = painted * step(0.43, vFinish.x);
       vec3 facing = abs(vFace);
-      vec2 skin = facing.y > max(facing.x, facing.z) ? vLocal.xz : facing.x > facing.z ? vLocal.zy : vLocal.xy;
-      float pixel = length(fwidth(vLocal));
-      vec4 wear = texture2D(uDetail, skin * mix(0.021, 0.13, painted));
-      float speckle = texture2D(uDetail, skin * mix(0.11, 0.7, painted)).g;
-      vec2 seam = abs(fract(skin / vec2(0.92, 1.18) - 0.5) - 0.5) * vec2(0.92, 1.18);
-      float panels = (1.0 - smoothstep(0.004, 0.004 + pixel * 0.7, min(seam.x, seam.y))) * clamp(0.035 / pixel, 0.0, 1.0);
-      float dirt = smoothstep(0.46, 0.74, wear.r) * 0.2 + (0.5 - speckle) * 0.22;
-      // Two tones with a soft sprayed edge, not on the pale underside.
-      float patch_ = texture2D(uDetail, vLocal.xz * vec2(0.1, 0.075) + 0.37).r * 0.8 + wear.g * 0.2;
-      vec3 dark = diffuseColor.rgb * vec3(0.45, 0.52, 0.52);
-      diffuseColor.rgb = mix(diffuseColor.rgb, dark, camouflage * smoothstep(0.485, 0.515, patch_));
-      diffuseColor.rgb *= 1.0 - mix(dirt * 1.1, dirt + panels * 0.3, painted);`)
+      vec2 side = facing.y > max(facing.x, facing.z) ? vLocal.xz : facing.x > facing.z ? vLocal.zy : vLocal.xy;
+      float dirt = smoothstep(0.46, 0.74, texture2D(uDetail, side * 0.021).r) * 0.2 + (0.5 - texture2D(uDetail, side * 0.11).g) * 0.22;
+      diffuseColor.rgb *= 1.0 - dirt * 1.1;`)
     .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vColor.rgb * (vFinish.y * uGlow * 1.6);')
-    .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vFinish.x + painted * ((wear.g - 0.5) * 0.5 + panels * 0.2), 0.05, 1.0);')
-    .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(painted * 0.12, 0.85, bare);');
+    .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vFinish.x;');
 };
 
 /** Perspex: mostly see-through, with a clear reflection of the sky. */
@@ -119,6 +119,7 @@ const BUILDING_ROUGHNESS = 0.85;
 export class ModelLibrary {
   private readonly sources = new Map<ModelName, Object3D>();
   private readonly baked = new Map<string, Map<string, BufferGeometry>>();
+  private readonly hulls = new Map<AircraftModel, Hull>();
 
   static async load(onProgress: (fraction: number) => void): Promise<ModelLibrary> {
     const library = new ModelLibrary();
@@ -135,14 +136,25 @@ export class ModelLibrary {
     return library;
   }
 
-  /** A new instance whose moving parts are separate children, found by name. */
+  /**
+   * A new instance whose moving parts are separate children, found by name. An aircraft has its
+   * own `userData.skin`, and `userData.setDamage` for a quick look at damage from 0 to 1.
+   */
   create(name: ModelName, livery?: string): Object3D {
     const root = new Object3D();
+    let material = modelMaterial;
+    if (isAircraft(name)) {
+      const skin = new AircraftSkin(this.hull(name), modelGlow, modelDetail);
+      material = skin.material;
+      root.userData.skin = skin;
+      root.userData.setDamage = (value: number) => skin.setDamage(value);
+      root.addEventListener('removed', () => skin.dispose());
+    }
     for (const [part, geometry] of this.geometries(name, livery)) {
-      const mesh = new Mesh(geometry, part === 'Canopy' ? canopyMaterial : modelMaterial);
+      const mesh = new Mesh(geometry, part === 'Canopy' ? canopyMaterial : material);
       mesh.name = part;
       // Control surfaces are too small for their missing shadow to be noticed.
-      mesh.castShadow = !(name in AIRCRAFT_SPECS) || part === 'Body' || part.startsWith('Prop');
+      mesh.castShadow = !isAircraft(name) || part === 'Body' || part.startsWith('Prop');
       if (part === 'Canopy') mesh.renderOrder = 1;
       mesh.receiveShadow = true;
       const node = this.source(name).getObjectByName(part);
@@ -168,18 +180,54 @@ export class ModelLibrary {
     return source;
   }
 
+  private hull(name: AircraftModel): Hull {
+    let hull = this.hulls.get(name);
+    if (!hull) {
+      const { gun, hull: box } = AIRCRAFT_SPECS[name];
+      const body = this.geometry(name);
+      const finish = body.getAttribute('aFinish');
+      const pipes: Vector3[] = [];
+      this.source(name).getObjectByName('Body')?.traverse((child) => {
+        if (!(child instanceof Mesh) || (child.material as MeshStandardMaterial).name !== EXHAUST) return;
+        const position = (child.geometry as BufferGeometry).getAttribute('position');
+        for (let i = 0; i < position.count; i++) pipes.push(new Vector3().fromBufferAttribute(position, i));
+      });
+      hull = {
+        places: spreadPlaces(body, (i) => finish.getX(i) > 0.25 && finish.getX(i) < 0.5),
+        exhaust: sootFrom(pipes),
+        guns: sootFrom(gun.damage > 0 ? gun.muzzles : []),
+        box,
+      };
+      this.hulls.set(name, hull);
+    }
+    return hull;
+  }
+
   private geometries(name: ModelName, livery = ''): Map<string, BufferGeometry> {
     const key = `${name}/${livery}`;
     let geometries = this.baked.get(key);
     if (!geometries) {
       geometries = new Map(
-        this.source(name).children.map((node) => [node.name, bakeColours(node, livery ? new Color(livery) : null, name in AIRCRAFT_SPECS, name in LANDMARK_BOXES ? FLOODLIGHT : 0)]),
+        this.source(name).children.map((node) => [node.name, bakeColours(node, livery ? new Color(livery) : null, isAircraft(name), name in LANDMARK_BOXES ? FLOODLIGHT : 0)]),
       );
       this.baked.set(key, geometries);
     }
     return geometries;
   }
 }
+
+const isAircraft = (name: ModelName): name is AircraftModel => name in AIRCRAFT_SPECS;
+
+/** The middle of all sources, folded onto the right side if there are some on both. */
+const sootFrom = (sources: readonly Vec3[]): Vector4 => {
+  // Without any, far away from the skin.
+  if (sources.length === 0) return new Vector4(0, -1e4, 0, 0);
+  const both = sources.some(({ x }) => x > 0) && sources.some(({ x }) => x < 0);
+  const sum = new Vector3();
+  for (const { x, y, z } of sources) sum.add(new Vector3(both ? Math.abs(x) : x, y, z));
+  sum.divideScalar(sources.length);
+  return new Vector4(sum.x, sum.y, sum.z, both ? 1 : 0);
+};
 
 /** One hiccup of the network among thirty files should not keep the game from starting. */
 const persistently = async <T>(load: () => Promise<T>): Promise<T> => {
@@ -208,12 +256,19 @@ const bakeColours = (node: Object3D, livery: Color | null, polished: boolean, fl
     for (let i = 0; i < colours.length; i += 3) colour.toArray(colours, i);
     geometry.setAttribute('color', new BufferAttribute(colours, 3));
     const glass = material.roughness < 0.5;
-    const skin = CAMOUFLAGED.has(material.name) ? CAMOUFLAGE_ROUGHNESS : BARE.has(material.name) ? BARE_METAL_ROUGHNESS : PAINT_ROUGHNESS;
+    const skin = SOFT.has(material.name) ? SOFT_ROUGHNESS : SOLID.has(material.name) ? SOLID_ROUGHNESS : CAMOUFLAGED.has(material.name) ? CAMOUFLAGE_ROUGHNESS : BARE.has(material.name) ? BARE_METAL_ROUGHNESS : PAINT_ROUGHNESS;
     const roughness = glass ? GLASS_ROUGHNESS : polished ? skin : BUILDING_ROUGHNESS;
     const glow = material.name.startsWith(LAMP) ? 1 : floodlight;
     const finish = Float32Array.from({ length: (colours.length / 3) * 2 }, (_, i) => (i % 2 === 0 ? roughness : glow));
     geometry.setAttribute('aFinish', new BufferAttribute(finish, 2));
     pieces.push(geometry);
   });
-  return mergeGeometries(pieces);
+  const merged = mergeGeometries(pieces);
+  if (polished) {
+    // The same numbers as if the part were at rest on the aircraft. See skinShader.ts.
+    const atRest = new Matrix4().compose(node.position, node.quaternion, new Vector3(1, 1, 1));
+    merged.setAttribute('aPlace', merged.getAttribute('position').clone().applyMatrix4(atRest));
+    merged.setAttribute('aFace', merged.getAttribute('normal').clone().transformDirection(atRest));
+  }
+  return merged;
 };
