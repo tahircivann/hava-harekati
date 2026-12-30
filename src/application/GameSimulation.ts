@@ -110,7 +110,8 @@ export class GameSimulation {
     if (this.started) this.balanceTeams();
   }
 
-  private enlist({ id, callsign, model }: Pilot, team: Team | null): void {
+  private enlist({ id, callsign, model: chosen }: Pilot, team: Team | null): void {
+    const model = this.mission.aircraftFor(id) ?? chosen;
     const faction = team ?? (this.mission.definition.mode === 'versus' ? id : GUARD);
     this.mission.roster.enlist(id, callsign, team);
     this.world.addAircraft(new Aircraft({ id, callsign, faction, model }, this.launchState(faction)));
@@ -151,6 +152,8 @@ export class GameSimulation {
 
   /** The pilot gets it with the next launch, or at once over the base. */
   changeAircraft(id: string, model: PlayerModel): void {
+    // A tournament decides that itself.
+    if (this.mission.definition.ladder) return;
     if (this.world.findAircraft(id)?.spec.model === model) this.wishes.delete(id);
     else this.wishes.set(id, model);
   }
@@ -161,12 +164,28 @@ export class GameSimulation {
     const old = this.world.findAircraft(id);
     if (!model || !old) return false;
     this.wishes.delete(id);
-    const { callsign, faction, flight } = old;
-    const next = new Aircraft({ id, callsign, faction, model }, flight);
+    const next = this.replaceAircraft(old, model);
     next.takeDamage(next.spec.maxHealth * (1 - old.loadout.health / old.spec.maxHealth));
+    return true;
+  }
+
+  /** Another aircraft at the same place, as good as new. */
+  private replaceAircraft({ id, callsign, faction, flight }: Aircraft, model: PlayerModel): Aircraft {
+    const next = new Aircraft({ id, callsign, faction, model }, flight);
     this.collision.remove(id);
     this.world.addAircraft(next);
-    return true;
+    return next;
+  }
+
+  /** In a tournament, whoever has enough kills goes on in the next aircraft at once. */
+  private promotePilots(): void {
+    for (const { id } of this.mission.roster.pilots) {
+      const model = this.mission.aircraftFor(id);
+      const aircraft = this.world.findAircraft(id);
+      if (!model || !aircraft?.alive || aircraft.spec.model === model) continue;
+      this.replaceAircraft(aircraft, model);
+      this.pending.push({ type: 'aircraftChanged', id });
+    }
   }
 
   removePilot(id: string): void {
@@ -215,6 +234,7 @@ export class GameSimulation {
     this.serviceAtBase();
 
     this.mission.step(TICK);
+    if (this.mission.definition.ladder) this.promotePilots();
     for (const id of this.mission.roster.step(TICK)) this.relaunch(id);
   }
 
@@ -284,9 +304,17 @@ export class GameSimulation {
 
   private relaunch(id: string): void {
     this.fulfilWish(id);
+    const old = this.world.findAircraft(id);
+    const model = this.mission.aircraftFor(id);
+    // Shot down in the moment of the deciding kill: the reward is waiting here.
+    const promoted = old && model && old.spec.model !== model;
+    if (promoted) {
+      this.replaceAircraft(old, model);
+      this.pending.push({ type: 'aircraftChanged', id });
+    }
     const aircraft = this.world.findAircraft(id);
     if (this.mission.definition.mode === 'coop') aircraft?.relaunch(this.launchState(aircraft.faction));
-    else aircraft?.relaunch(this.world.safeArenaLaunch(aircraft.faction), this.ai.controls(id) ? 1 : BATTLE_RELAUNCH_HEALTH);
+    else aircraft?.relaunch(this.world.safeArenaLaunch(aircraft.faction), promoted || this.ai.controls(id) ? 1 : BATTLE_RELAUNCH_HEALTH);
     this.pending.push({ type: 'playerLaunched', id });
   }
 

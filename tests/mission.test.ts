@@ -1,10 +1,10 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { GameSimulation, TICK } from '../src/application/GameSimulation';
 import type { Aircraft } from '../src/domain/aircraft/Aircraft';
-import type { PlayerModel } from '../src/domain/aircraft/AircraftSpec';
+import { PLAYER_MODELS, type PlayerModel } from '../src/domain/aircraft/AircraftSpec';
 import { NEUTRAL_INPUT, type ControlInput } from '../src/domain/flight/ControlInput';
 import type { MissionDefinition } from '../src/domain/mission/MissionDefinition';
-import { ALL_MISSIONS, CAMPAIGN, DOGFIGHT, missionsOn, nextMission, TEAM_BATTLE, findMission } from '../src/domain/mission/missions';
+import { ALL_MISSIONS, CAMPAIGN, DOGFIGHT, missionsOn, nextMission, STANDARD_RULES, TEAM_BATTLE, TOURNAMENT, findMission, withRules } from '../src/domain/mission/missions';
 import { interceptPoint } from '../src/domain/shared/ballistics';
 import type { GameEvent } from '../src/domain/shared/events';
 import {
@@ -230,8 +230,8 @@ describe('dogfight alone', () => {
     for (const map of MAP_IDS) expect(missionsOn(map).some((mission) => mission.mode === 'versus')).toBe(true);
   });
 
-  it.each(DUELS.map((mission) => [mission.map, mission] as const))(
-    'over %s: named rivals fight, score, and come back after a loss',
+  it.each(DUELS.map((mission) => [mission.id, mission] as const))(
+    '%s: named rivals fight, score, and come back after a loss',
     (_map, definition) => {
       const simulation = createSimulation(definition);
       const events = run(simulation, 200, (id) => (id === 'p1' ? autopilot(simulation, id) : NEUTRAL_INPUT));
@@ -261,6 +261,102 @@ describe('dogfight alone', () => {
     const together = createSimulation(DOGFIGHT, 2);
     together.step(new Map());
     expect(idsOf(together)).toEqual(['p1', 'p2']);
+  });
+});
+
+describe('tournament', () => {
+  const HERE = vec3(0, 0, 0);
+  const report = (simulation: GameSimulation, id: string, by: string | null) =>
+    simulation.mission.observe({ type: 'aircraftDestroyed', id, by, position: HERE });
+  const kill = (simulation: GameSimulation, times: number, by = 'p1') => {
+    for (let i = 0; i < times; i++) report(simulation, 'p2', by);
+  };
+  const modelOf = (simulation: GameSimulation, id = 'p1') => simulation.world.findAircraft(id)!.spec.model;
+  const pointsOf = (simulation: GameSimulation) => simulation.mission.roster.pointsOf('p1');
+  const step = (simulation: GameSimulation): readonly GameEvent[] => {
+    simulation.step(new Map());
+    return simulation.drainEvents();
+  };
+
+  it('is there on every map, and starts everybody in the first aircraft', () => {
+    for (const map of MAP_IDS) expect(missionsOn(map).filter((mission) => mission.ladder)).toHaveLength(1);
+    const simulation = createSimulation(TOURNAMENT, 1, 5, 'f16');
+    step(simulation);
+    expect([...simulation.world.aircraft].map((a) => a.spec.model)).toEqual(Array(4).fill(PLAYER_MODELS[0]));
+  });
+
+  it('leads through every aircraft, and is won with the last one', () => {
+    const simulation = createSimulation(TOURNAMENT, 2);
+    step(simulation);
+    for (const [i, model] of PLAYER_MODELS.entries()) {
+      expect(modelOf(simulation)).toBe(model);
+      kill(simulation, 4);
+      expect(step(simulation).some((e) => e.type === 'aircraftChanged')).toBe(false);
+      expect(modelOf(simulation)).toBe(model);
+      expect(simulation.mission.status().phase).toBe('active');
+      kill(simulation, 1);
+      const events = step(simulation);
+      const last = i === PLAYER_MODELS.length - 1;
+      expect(events.some((e) => e.type === 'aircraftChanged' && e.id === 'p1')).toBe(!last);
+      expect(simulation.mission.status().phase).toBe(last ? 'completed' : 'active');
+    }
+    expect(modelOf(simulation, 'p2')).toBe(PLAYER_MODELS[0]);
+  });
+
+  it('gives the next aircraft at the same place, as good as new', () => {
+    const simulation = createSimulation(TOURNAMENT, 2);
+    step(simulation);
+    const old = simulation.world.findAircraft('p1')!;
+    old.takeDamage(60);
+    old.takeRound();
+    kill(simulation, 5);
+    step(simulation);
+    const next = simulation.world.findAircraft('p1')!;
+    expect(next.fullyServiced).toBe(true);
+    expect(distance(next.position, old.position)).toBeLessThan(5);
+  });
+
+  it('takes a kill for a crash, but never an aircraft, and nothing for being shot down', () => {
+    const simulation = createSimulation(TOURNAMENT, 2);
+    step(simulation);
+    report(simulation, 'p1', null);
+    expect(pointsOf(simulation)).toBe(0);
+    kill(simulation, 7);
+    report(simulation, 'p1', null);
+    expect(pointsOf(simulation)).toBe(6);
+    report(simulation, 'p1', null);
+    report(simulation, 'p1', null);
+    expect(pointsOf(simulation)).toBe(5);
+    report(simulation, 'p1', 'p2');
+    expect(pointsOf(simulation)).toBe(5);
+    step(simulation);
+    expect(modelOf(simulation)).toBe(PLAYER_MODELS[1]);
+  });
+
+  it('gives the aircraft to somebody who is shot down in the same moment with the next launch', () => {
+    const simulation = createSimulation(TOURNAMENT, 2);
+    step(simulation);
+    simulation.world.findAircraft('p1')!.takeDamage(10_000);
+    report(simulation, 'p1', 'p2');
+    kill(simulation, 5);
+    const events = run(simulation, 4, () => NEUTRAL_INPUT);
+    expect(events.some((e) => e.type === 'aircraftChanged' && e.id === 'p1')).toBe(true);
+    expect(modelOf(simulation)).toBe(PLAYER_MODELS[1]);
+    expect(simulation.world.findAircraft('p1')!.loadout.health).toBe(simulation.world.findAircraft('p1')!.spec.maxHealth);
+  });
+
+  it('is as long as the host wants, and nobody can pick another aircraft', () => {
+    const short = withRules(TOURNAMENT, { ...STANDARD_RULES, killsEach: 1 });
+    expect(short.briefing).toContain('After 1 kill you');
+    const simulation = createSimulation(short, 2);
+    step(simulation);
+    simulation.changeAircraft('p1', 'f16');
+    kill(simulation, 1);
+    step(simulation);
+    expect(modelOf(simulation)).toBe(PLAYER_MODELS[1]);
+    kill(simulation, PLAYER_MODELS.length - 1);
+    step(simulation);
+    expect(simulation.mission.status().phase).toBe('completed');
   });
 });
 

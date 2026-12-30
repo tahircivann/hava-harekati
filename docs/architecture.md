@@ -76,6 +76,10 @@ The rudder adds a sideways swing. While Q or E is held, `InputController.follow`
 
 A mission with `mode: 'versus'` makes every pilot a faction of their own. `rivals` lists AI pilots for somebody who starts alone. They are on the `PilotRoster` like players, so they have a name, a score and new aircraft. Every friend who joins takes the place of one of them.
 
+## Tournament
+
+"Kartal Turnuvası" (`TOURNAMENT_NAME`) is a dogfight with a `Ladder` (`domain/mission/ladder.ts`): the aircraft in hangar order, and the kills each one needs. A pilot's points alone say which aircraft they are in (`rungAt`), so there is no second state to keep in step, and a new model in `PLAYER_MODELS` joins the tournament by itself. `GameSimulation.promotePilots` replaces the aircraft in the air, as good as new, and reports `aircraftChanged`. A crash costs a point, but not below the start of the current aircraft. Wishes for another aircraft are ignored. The ladder travels in `MissionStatus`, so guests show the same progress.
+
 ## Team battle
 
 With `mode: 'teams'` the faction of a pilot is their team, `gold` or `blue`. Everything that asks for friend or foe therefore works without knowing about teams.

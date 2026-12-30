@@ -64,6 +64,10 @@ export class PilotRoster {
     return this.records.get(id)?.team ?? null;
   }
 
+  pointsOf(id: string): number {
+    return this.records.get(id)?.points ?? 0;
+  }
+
   creditKill(id: string): void {
     this.update(id, (r) => ({ kills: r.kills + 1 }));
   }

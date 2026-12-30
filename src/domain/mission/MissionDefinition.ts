@@ -2,6 +2,7 @@ import type { AircraftModel, PlayerModel } from '../aircraft/AircraftSpec';
 import type { SkillLevel } from '../enemy/EnemyAI';
 import type { Faction } from '../shared/Faction';
 import type { Vec3 } from '../shared/math';
+import type { Ladder } from './ladder';
 import type { BotPlan } from './teams';
 import type { MapId } from '../world/maps/WorldMap';
 
@@ -86,4 +87,6 @@ export interface MissionDefinition {
   readonly rivals?: readonly Rival[];
   /** Only for team battles. Equal teams if left out. */
   readonly bots?: BotPlan;
+  /** Only for tournaments: the aircraft everybody works through. */
+  readonly ladder?: Ladder;
 }

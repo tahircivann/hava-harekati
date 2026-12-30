@@ -8,7 +8,7 @@ import type { GuestNetwork, HostNetwork, VoiceLine } from '../src/application/ne
 import { decodeGuestMessage, encode, packInput, PROTOCOL_VERSION, unpackInput } from '../src/application/protocol';
 import { HOMING_ROCKET, type PlayerModel } from '../src/domain/aircraft/AircraftSpec';
 import { NEUTRAL_INPUT, type ControlInput } from '../src/domain/flight/ControlInput';
-import { CAMPAIGN, campaignIndex, DOGFIGHT, findMission, TEAM_BATTLE, withRules } from '../src/domain/mission/missions';
+import { CAMPAIGN, campaignIndex, DOGFIGHT, findMission, STANDARD_RULES, TEAM_BATTLE, TOURNAMENT, withRules, type BattleRules } from '../src/domain/mission/missions';
 import type { GameEvent } from '../src/domain/shared/events';
 import { addScaled, distance, forwardOf, scale } from '../src/domain/shared/math';
 import { createRandom } from '../src/domain/shared/random';
@@ -400,14 +400,14 @@ describe('flying together over a slow connection', () => {
 });
 
 describe('friends in one battle', () => {
-  const SHORT = { minutes: 3, points: null } as const;
+  const SHORT = { ...STANDARD_RULES, minutes: 3, points: null };
 
-  const battle = (rules = { minutes: 8, points: 10 } as { minutes: number; points: number | null }) => {
+  const battle = (rules: BattleRules = STANDARD_RULES, mission = DOGFIGHT) => {
     const internet = new FakeInternet(0.04, 0);
     const room = openHostRoom(internet);
     const { room: guestRoom, joined } = joinAs(internet, 'ann');
     internet.pass(0.2);
-    const session = room.start(withRules(DOGFIGHT, rules), 'noon') as HostSession;
+    const session = room.start(withRules(mission, rules), 'noon') as HostSession;
     internet.pass(0.2);
     const fly = (seconds: number): void => {
       for (let i = 0; i < seconds / TICK; i++) {
@@ -418,7 +418,7 @@ describe('friends in one battle', () => {
     };
     const simulation = (session as unknown as { simulation: GameSimulation }).simulation;
     const world = (simulation as unknown as { world: WorldManager }).world;
-    return { internet, room, guestRoom, joined, session, fly, world };
+    return { internet, room, guestRoom, joined, session, fly, world, simulation };
   };
 
   it('lasts as long as the host wants, for everybody', () => {
@@ -429,6 +429,21 @@ describe('friends in one battle', () => {
     expect(joined.session!.frame().mission.label).toBe('Most points when the time is up wins');
     expect(withRules(DOGFIGHT, SHORT).briefing).toContain('after 3 minutes');
     expect(withRules(CAMPAIGN[0]!, SHORT)).toBe(CAMPAIGN[0]);
+  });
+
+  it('gives a guest the next aircraft of a tournament in the middle of the fight, by the rules of the host', () => {
+    const { joined, guestRoom, fly, world, simulation } = battle({ ...STANDARD_RULES, killsEach: 2 }, TOURNAMENT);
+    guestRoom.chooseAircraft('f16');
+    fly(1);
+    const seen = () => joined.session!.frame();
+    expect(seen().own!.aircraft.model).toBe('kestrel');
+    expect(seen().mission.ladder!.killsEach).toBe(2);
+    const { id } = [...world.aircraft].find((a) => a.id !== 'ann')!;
+    for (let i = 0; i < 2; i++) simulation.mission.observe({ type: 'aircraftDestroyed', id, by: 'ann', position: { x: 0, y: 0, z: 0 } });
+    fly(0.5);
+    expect(world.findAircraft('ann')!.spec.model).toBe('swift');
+    expect(seen().own!.aircraft.model).toBe('swift');
+    expect(seen().aircraft.find((a) => a.id === 'ann')!.model).toBe('swift');
   });
 
   it('gives a guest another aircraft with the next launch, not in the middle of the fight', () => {

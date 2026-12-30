@@ -6,6 +6,8 @@ import { RAIDERS, TEAMS, type Team } from '../shared/Faction';
 import { addScaled, headingOf, subtract, vec3, type Vec3 } from '../shared/math';
 import type { WorldManager } from '../world/WorldManager';
 import type { MissionDefinition, Objective, SquadronOrder } from './MissionDefinition';
+import type { PlayerModel } from '../aircraft/AircraftSpec';
+import { rungAt, type Ladder } from './ladder';
 import { PilotRoster, type PilotRecord } from './PilotRoster';
 
 export type MissionPhase = 'active' | 'completed' | 'failed';
@@ -30,6 +32,8 @@ export interface MissionStatus {
   readonly pilots: readonly PilotRecord[];
   /** Score of both teams. Empty unless this is a team battle. */
   readonly teams: readonly TeamScore[];
+  /** Null unless this is a tournament. */
+  readonly ladder: Ladder | null;
   /** Places the current objective wants pilots to go to. */
   readonly markers: readonly Vec3[];
 }
@@ -93,7 +97,11 @@ export class MissionManager {
     // The first one at the limit has won, even if somebody else gets there in the same moment.
     if (objective?.kind !== 'duel' || this.isAchieved(objective)) return;
     // Whoever is shot down has already given a point to the enemy. Only crashing costs one of their own.
-    if (killer === null) this.addPoints(victim, CRASH_POINTS);
+    if (killer === null) {
+      // In a tournament nobody falls back to an aircraft they have already mastered.
+      const { ladder } = this.definition;
+      if (!ladder || rungAt(ladder, this.roster.pointsOf(victim)).kills > 0) this.addPoints(victim, CRASH_POINTS);
+    }
     else this.addPoints(killer, KILL_POINTS);
   }
 
@@ -131,8 +139,15 @@ export class MissionManager {
       elapsed: this.elapsed,
       pilots: this.roster.pilots,
       teams: [...this.teamPoints].map(([team, points]) => ({ team, points })),
+      ladder: this.definition.ladder ?? null,
       markers: objective && this.phase === 'active' ? this.markersFor(objective) : [],
     };
+  }
+
+  /** What a pilot has to fly now. Null unless this is a tournament. */
+  aircraftFor(id: string): PlayerModel | null {
+    const { ladder } = this.definition;
+    return ladder ? rungAt(ladder, this.roster.pointsOf(id)).model : null;
   }
 
   private get current(): Objective | undefined {

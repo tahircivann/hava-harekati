@@ -44,7 +44,7 @@ export interface Moment {
  * stays on this machine until the player copies the report.
  */
 export class Diagnostics {
-  readonly root = h('p', { className: 'speed', hidden: true });
+  readonly root = h('p', { className: 'frame-rate', hidden: true });
   private seconds: Second[] = [];
   private elapsed = 0;
   private frames = 0;

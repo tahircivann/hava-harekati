@@ -550,7 +550,7 @@ button.primary:disabled {
 
 /* Speed and reports */
 
-.speed {
+.frame-rate {
   position: fixed;
   left: 50%;
   bottom: calc(2px + env(safe-area-inset-bottom));
@@ -1105,7 +1105,14 @@ button.primary:disabled {
     font-size: 17px;
   }
   .messages {
-    top: 80px;
+    top: 92px;
+  }
+  /* Four pilots fit above the buttons. */
+  .scores li {
+    margin-bottom: 2px;
+    padding: 0 10px;
+    font-size: 15px;
+    line-height: 1.35;
   }
   .messages p {
     font-size: 22px;
@@ -1163,7 +1170,7 @@ button.primary:disabled {
       top: 190px;
     }
     .side {
-      top: 250px;
+      top: 280px;
     }
     .panel.left,
     .panel.right {

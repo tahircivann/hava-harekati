@@ -34,6 +34,7 @@ export interface Settings {
 /** What a host can choose from. Without points only the time counts. */
 export const BATTLE_MINUTES = [3, 5, 8, 12, 20] as const;
 export const BATTLE_POINTS = [5, 10, 20, null] as const;
+export const TOURNAMENT_KILLS = [1, 2, 3, 5] as const;
 
 const KEY = 'hava-harekati';
 export const DEFAULTS: Settings = {
@@ -65,6 +66,7 @@ export const loadSettings = (): Settings => {
       rules: {
         minutes: BATTLE_MINUTES.find((minutes) => minutes === settings.rules.minutes) ?? STANDARD_RULES.minutes,
         points: BATTLE_POINTS.find((points) => points === settings.rules.points) ?? null,
+        killsEach: TOURNAMENT_KILLS.find((kills) => kills === settings.rules.killsEach) ?? STANDARD_RULES.killsEach,
       },
       map: MAP_IDS.find((map) => map === settings.map) ?? 'bay',
     };

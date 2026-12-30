@@ -1,7 +1,8 @@
-import type { PlayerModel } from '../aircraft/AircraftSpec';
+import { AIRCRAFT_SPECS, PLAYER_MODELS, type PlayerModel } from '../aircraft/AircraftSpec';
 import { GUARD } from '../shared/Faction';
 import { vec3, type Vec3 } from '../shared/math';
 import type { MapId } from '../world/maps/WorldMap';
+import { topOf, type Ladder } from './ladder';
 import type { MissionDefinition, Objective, SquadronOrder } from './MissionDefinition';
 
 const circuit = (x: number, z: number, radius: number, height: number): Vec3[] =>
@@ -345,8 +346,10 @@ export interface BattleRules {
   readonly minutes: number;
   /** Null: only the time counts. */
   readonly points: number | null;
+  /** Only for tournaments: kills with every aircraft. */
+  readonly killsEach: number;
 }
-export const STANDARD_RULES: BattleRules = { minutes: 8, points: 10 };
+export const STANDARD_RULES: BattleRules = { minutes: 8, points: 10, killsEach: 5 };
 
 const endOf = (winner: string, better: string, { minutes, points }: BattleRules): string =>
   points === null ? `Whoever has the most points after ${minutes} minutes wins.` : `The first ${winner} with ${points} points wins, or ${better} after ${minutes} minutes.`;
@@ -385,6 +388,23 @@ const PLACES: readonly (readonly [map: MapId, suffix: string, place: string])[] 
   ['kackar', '-kackar', 'the Kaçkar mountains, where valleys and gorges give cover from homing rockets'],
 ];
 
+export const TOURNAMENT_NAME = 'Kartal Turnuvası';
+
+const createTournament = (map: MapId, id: string, place: string, { killsEach }: BattleRules = STANDARD_RULES): MissionDefinition => {
+  const ladder: Ladder = { models: PLAYER_MODELS, killsEach };
+  const first = AIRCRAFT_SPECS[ladder.models[0]!].name;
+  const last = AIRCRAFT_SPECS[ladder.models.at(-1)!].name;
+  return {
+    ...createDogfight(map, id, place),
+    title: TOURNAMENT_NAME,
+    briefing: `Master every aircraft over ${place}. Everybody starts in the ${first}. After ${countOf(killsEach)} you change to the next aircraft in the middle of the fight, as good as new. Whoever first gets ${countOf(killsEach)} in the last one, the ${last}, wins. Crashing on your own costs one kill, but never an aircraft. There is no time limit. Alone you fight three computer pilots.`,
+    objectives: [{ kind: 'duel', label: `${countOf(killsEach)} with every aircraft`, points: topOf(ladder), seconds: Infinity }],
+    ladder,
+  };
+};
+
+const countOf = (kills: number): string => (kills === 1 ? '1 kill' : `${kills} kills`);
+
 const createTeamBattle = (map: MapId, id: string, place: string, rules = STANDARD_RULES): MissionDefinition => ({
   id,
   title: 'Team battle',
@@ -410,15 +430,18 @@ const createTeamBattle = (map: MapId, id: string, place: string, rules = STANDAR
 const battlesBy = (rules?: BattleRules): MissionDefinition[] => [
   ...PLACES.map(([map, suffix, place]) => createDogfight(map, `dogfight${suffix}`, place, rules)),
   ...PLACES.map(([map, suffix, place]) => createTeamBattle(map, `teams${suffix}`, place, rules)),
+  ...PLACES.map(([map, suffix, place]) => createTournament(map, `tournament${suffix}`, place, rules)),
 ];
 const BATTLES: readonly MissionDefinition[] = battlesBy();
 export const DOGFIGHT = BATTLES[0]!;
 export const TEAM_BATTLE = BATTLES[PLACES.length]!;
+export const TOURNAMENT = BATTLES[PLACES.length * 2]!;
 
 /** Null for missions against raiders. */
-export const rulesOf = ({ objectives }: MissionDefinition): BattleRules | null => {
+export const rulesOf = ({ objectives, ladder }: MissionDefinition): BattleRules | null => {
+  if (ladder) return { ...STANDARD_RULES, killsEach: ladder.killsEach };
   const [first] = objectives;
-  return first?.kind === 'duel' ? { minutes: first.seconds / 60, points: Number.isFinite(first.points) ? first.points : null } : null;
+  return first?.kind === 'duel' ? { minutes: first.seconds / 60, points: Number.isFinite(first.points) ? first.points : null, killsEach: STANDARD_RULES.killsEach } : null;
 };
 
 /** The same battle with another length. Missions against raiders have none and stay as they are. */

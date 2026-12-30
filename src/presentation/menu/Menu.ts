@@ -11,7 +11,8 @@ import { h, setText } from '../dom';
 import { computerPilots, MAX_TEAM_SIZE, type BotPlan } from '../../domain/mission/teams';
 import { TEAMS, type Team } from '../../domain/shared/Faction';
 import { liveryOf, TEAM_COLOURS, TEAM_NAMES } from '../liveries';
-import { BATTLE_MINUTES, BATTLE_POINTS, type Quality, type Settings } from '../settings';
+import { shortRung } from '../ladder';
+import { BATTLE_MINUTES, BATTLE_POINTS, TOURNAMENT_KILLS, type Quality, type Settings } from '../settings';
 
 /** What the menu can ask the application to do. */
 export interface MenuActions {
@@ -234,7 +235,7 @@ export class Menu {
     const teams = this.teamSetup(lobby);
     teams.hidden = this.lobbyChoice.mode !== 'teams';
     const rules = this.rulesPicker(() => (briefing.textContent = withRules(this.lobbyChoice, this.settings.rules).briefing));
-    rules.hidden = this.lobbyChoice.mode === 'coop';
+    rules.show(this.lobbyChoice);
     const copy = button('Copy invite link', () => {
       void navigator.clipboard.writeText(lobby.inviteLink).then(
         () => (copy.textContent = 'Link copied'),
@@ -253,10 +254,10 @@ export class Menu {
         this.lobbyChoice = mission;
         briefing.textContent = withRules(mission, this.settings.rules).briefing;
         teams.hidden = mission.mode !== 'teams';
-        rules.hidden = mission.mode === 'coop';
+        rules.show(mission);
       }),
       briefing,
-      rules,
+      rules.root,
       teams,
       this.skyPicker(),
       ...this.takeOffButtons(lobby.waitingFor),
@@ -331,7 +332,8 @@ export class Menu {
       context.role === 'solo' ? h('p', {}, context.mission.title) : h('p', {}, 'The battle goes on while this menu is open.'),
       button('Back to the cockpit', () => this.actions.resume(), 'primary'),
       context.role === 'solo' ? button('Restart mission', () => this.actions.restart()) : null,
-      button('Change aircraft', () => this.showHangar(back)),
+      // A tournament hands out the aircraft itself.
+      context.mission.ladder ? null : button('Change aircraft', () => this.showHangar(back)),
       context.role === 'solo' ? null : this.voice,
       button('Controls and settings', () => this.showSettings(back)),
       button('Not turning, or stuttering?', () => this.showReport(back)),
@@ -359,10 +361,11 @@ export class Menu {
     const ranked = [...status.pilots].sort((a, b) => scoreOf(b) - scoreOf(a));
     const teams = [...status.teams].sort((a, b) => b.points - a.points);
     const winners = teams[0]?.team ?? null;
+    const { ladder } = status;
     if (winners) ranked.sort((a, b) => Number(b.team === winners) - Number(a.team === winners));
     const best = winners ? ranked.some((p) => p.id === context.pilotId && p.team === winners) : ranked[0]?.id === context.pilotId;
     const winner = winners ? `${TEAM_NAMES[winners]} team` : (ranked[0]?.callsign ?? 'Nobody');
-    const title = versus ? (best ? (winners ? 'Your team wins' : 'You win') : `${winner} wins`) : won ? 'Mission complete' : 'Mission failed';
+    const title = versus ? (best ? (winners ? 'Your team wins' : ladder ? 'You win the tournament' : 'You win') : `${winner} wins`) : won ? 'Mission complete' : 'Mission failed';
     const minutes = Math.floor(status.elapsed / 60);
     const seconds = String(Math.floor(status.elapsed % 60)).padStart(2, '0');
     this.show(
@@ -372,7 +375,7 @@ export class Menu {
       h(
         'table',
         {},
-        h('thead', {}, h('tr', {}, h('th', {}, 'Pilot'), versus ? h('th', {}, 'Points') : null, h('th', {}, 'Aircraft'), versus ? null : h('th', {}, 'Targets'), h('th', {}, 'Lost'))),
+        h('thead', {}, h('tr', {}, h('th', {}, 'Pilot'), versus ? h('th', {}, ladder ? 'Reached' : 'Points') : null, h('th', {}, ladder ? 'Kills' : 'Aircraft'), versus ? null : h('th', {}, 'Targets'), h('th', {}, 'Lost'))),
         h(
           'tbody',
           {},
@@ -381,7 +384,7 @@ export class Menu {
               'tr',
               { style: `--livery:${liveryOf(p.id, status.pilots)}` },
               h('th', {}, p.callsign),
-              versus ? h('td', {}, String(p.points)) : null,
+              versus ? h('td', {}, ladder ? shortRung(ladder, p.points) : String(p.points)) : null,
               h('td', {}, String(p.kills)),
               versus ? null : h('td', {}, String(p.structures)),
               h('td', {}, String(p.losses)),
@@ -548,15 +551,15 @@ export class Menu {
     });
   }
 
-  /** How long a battle in the host's room lasts. */
-  private rulesPicker(changed: () => void): HTMLElement {
+  /** How long a battle in the host's room lasts. A tournament has another choice than the other battles. */
+  private rulesPicker(changed: () => void): { root: HTMLElement; show: (mission: MissionDefinition) => void } {
     const { settings } = this;
     const change = (rules: Partial<BattleRules>): void => {
       settings.rules = { ...settings.rules, ...rules };
       this.actions.rulesChanged();
       changed();
     };
-    return h(
+    const battle = h(
       'div',
       { className: 'rules' },
       chips('minutes', 'Length of the battle', BATTLE_MINUTES.map((minutes) => [String(minutes), `${minutes} min`] as const), String(settings.rules.minutes), (choice) => change({ minutes: Number(choice) })),
@@ -564,6 +567,18 @@ export class Menu {
         change({ points: choice === 'null' ? null : Number(choice) }),
       ),
     );
+    const tournament = h(
+      'div',
+      { className: 'rules' },
+      chips('kills', 'Kills with every aircraft', TOURNAMENT_KILLS.map((kills) => [String(kills), String(kills)] as const), String(settings.rules.killsEach), (choice) => change({ killsEach: Number(choice) })),
+    );
+    return {
+      root: h('div', {}, battle, tournament),
+      show: ({ mode, ladder }) => {
+        battle.hidden = mode === 'coop' || ladder !== undefined;
+        tournament.hidden = ladder === undefined;
+      },
+    };
   }
 
   /** Other maps have other missions, so `refresh` has to show the screen again. */
