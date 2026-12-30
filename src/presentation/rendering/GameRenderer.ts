@@ -54,7 +54,7 @@ const SHROUD_PUFFS = 26;
 const ROCKET_PUFF_GAP = 3;
 const GUARD_TRACER = new Color('#ffe48a');
 const RAIDER_TRACER = new Color('#ff6a3d');
-const WING_TIP: Readonly<Record<AircraftFrame['model'], number>> = { kestrel: 5.3, swift: 4.7, heron: 7.6, f16: 4.6, shrike: 4.8, pelican: 10.5 };
+const WING_TIP: Readonly<Record<AircraftFrame['model'], number>> = { kestrel: 5.4, swift: 5, heron: 7.7, f16: 4.7, shrike: 5, pelican: 10.4 };
 
 interface AircraftView {
   readonly object: Object3D;
