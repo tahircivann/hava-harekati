@@ -1,6 +1,7 @@
 import { cleanCallsign, NO_NAME } from '../application/protocol';
 import { PLAYER_MODELS, toPlayerModel, type PlayerModel } from '../domain/aircraft/AircraftSpec';
 import { TIMES_OF_DAY, type TimeOfDay } from '../domain/mission/MissionDefinition';
+import { inOrder } from '../domain/mission/ladder';
 import { STANDARD_RULES, type BattleRules } from '../domain/mission/missions';
 import { MAP_IDS, type MapId } from '../domain/world/maps/WorldMap';
 import { LANGUAGES, type Language } from './language/language';
@@ -81,6 +82,7 @@ export const loadSettings = (): Settings => {
         minutes: BATTLE_MINUTES.find((minutes) => minutes === rules.minutes) ?? STANDARD_RULES.minutes,
         points: BATTLE_POINTS.find((points) => points === rules.points) ?? null,
         killsEach: TOURNAMENT_KILLS.find((kills) => kills === rules.killsEach) ?? STANDARD_RULES.killsEach,
+        order: inOrder(rules.order.filter((model) => PLAYER_MODELS.includes(model))),
         leftOut: PLAYER_MODELS.filter((model) => rules.leftOut.includes(model)),
         rewards: rules.rewards !== false,
       },

@@ -1,10 +1,11 @@
 import type { Pilot } from '../../application/GameSimulation';
+import type { ConnectionCheck } from '../../application/network';
 import { cleanCallsign } from '../../application/protocol';
 import { AIRCRAFT_SPECS, PLAYER_MODELS, type PlayerModel } from '../../domain/aircraft/AircraftSpec';
 import type { MissionDefinition } from '../../domain/mission/MissionDefinition';
 import type { PilotRecord } from '../../domain/mission/PilotRoster';
 import type { MissionStatus } from '../../domain/mission/MissionManager';
-import { modelsWithout } from '../../domain/mission/ladder';
+import { inOrder, lineUp } from '../../domain/mission/ladder';
 import { FULL_AFTER } from '../../domain/mission/rewards';
 import { CAMPAIGN, missionsOn, nextMission, STANDARD_RULES, withRules, type BattleRules } from '../../domain/mission/missions';
 import { WORLD_MAPS } from '../../domain/world/maps';
@@ -25,6 +26,7 @@ export interface MenuActions {
   flySolo(mission: MissionDefinition): void;
   openRoom(): void;
   joinRoom(code: string): void;
+  checkConnection(): Promise<ConnectionCheck>;
   startInRoom(mission: MissionDefinition): void;
   returnToLobby(): void;
   resume(): void;
@@ -44,9 +46,14 @@ export interface MenuActions {
   report(): string;
 }
 
-export interface LobbyView {
+/** How more friends come into the room. */
+export interface Invitation {
   readonly code: string;
-  readonly inviteLink: string;
+  readonly link: string;
+}
+
+export interface LobbyView {
+  readonly invitation: Invitation;
   readonly pilots: readonly Pilot[];
   readonly bots: BotPlan;
   /** Nemeses, streaks, bounties and awards are on in this room. */
@@ -63,6 +70,8 @@ export interface LobbyView {
 export interface FlightContext {
   readonly mission: MissionDefinition;
   readonly role: 'solo' | 'host' | 'guest';
+  /** Null without a room. */
+  readonly invitation: Invitation | null;
   readonly pilotId: string;
   readonly waitingFor: readonly string[];
   readonly ready: boolean;
@@ -177,8 +186,8 @@ export class Menu {
     let chosen = missions[next]!;
     /** Alone, the player only sets up tournaments. */
     const planned = (): MissionDefinition => {
-      const { killsEach, leftOut } = this.settings.rules;
-      return chosen.ladder ? withRules(chosen, { ...STANDARD_RULES, killsEach, leftOut }) : chosen;
+      const { killsEach, order, leftOut } = this.settings.rules;
+      return chosen.ladder ? withRules(chosen, { ...STANDARD_RULES, killsEach, order, leftOut }) : chosen;
     };
     const briefing = h('p', { className: 'briefing' }, tell(planned().briefing));
     const tournament = this.tournamentPicker(() => (briefing.textContent = tell(planned().briefing)));
@@ -244,8 +253,29 @@ export class Menu {
         input,
         h('button', { type: 'submit', className: code ? 'primary' : '' }, t('Join')),
       ),
+      ...this.connectionTest(),
       this.back(() => this.showTitle()),
     );
+  }
+
+  /** Says before the game whether friends can get through, and if not, on whose side it is. */
+  private connectionTest(): HTMLElement[] {
+    const result = h('p', { id: 'connection-result', role: 'status', hidden: true });
+    const test = button(t('Test my connection'), () => {
+      test.disabled = true;
+      result.hidden = false;
+      setText(result, t('This takes a few seconds.'));
+      void this.actions.checkConnection().then(({ direct, relays }) => {
+        const verdict = relays.some(({ works }) => works)
+          ? t('All good: if there is no direct way to a friend, a relay passes the game on.')
+          : direct
+            ? t('You can connect directly, but no relay answers. With friends on a strict or mobile network it may fail.')
+            : t('Your network blocks games between browsers. Try another one, such as a mobile hotspot, or switch off your VPN.');
+        setText(result, `${verdict} (${[`direct ${direct ? '+' : '-'}`, ...relays.map(({ name, works }) => `${name} ${works ? '+' : '-'}`)].join(', ')})`);
+        test.disabled = false;
+      });
+    });
+    return [test, result];
   }
 
   /** `problem` is what went wrong before this try. */
@@ -273,6 +303,7 @@ export class Menu {
     if (!lobby.isHost) {
       this.show(
         h('h2', {}, t('On the airfield')),
+        ...invite(lobby.invitation),
         roster,
         h('p', {}, lobby.rivalry ? t('Rivalry is on in battles: {0}.', t(RIVALRY)) : t('The host has turned rivalry off.')),
         this.voice,
@@ -289,16 +320,9 @@ export class Menu {
     teams.hidden = this.lobbyChoice.mode !== 'teams';
     const rules = this.rulesPicker(() => (briefing.textContent = tell(withRules(this.lobbyChoice, this.settings.rules).briefing)));
     rules.show(this.lobbyChoice);
-    const copy = button(t('Copy invite link'), () => {
-      void navigator.clipboard.writeText(lobby.inviteLink).then(
-        () => (copy.textContent = t('Link copied')),
-        () => (copy.textContent = t('Copying is blocked. Send the code instead.')),
-      );
-    });
     this.show(
       h('h2', {}, t('Your room')),
-      h('p', { className: 'code' }, h('span', {}, t('Code')), h('b', {}, lobby.code)),
-      copy,
+      ...invite(lobby.invitation),
       roster,
       this.voice,
       this.aircraftPicker(),
@@ -384,6 +408,7 @@ export class Menu {
     this.show(
       h('h2', {}, context.role === 'solo' ? t('Paused') : t('Menu')),
       context.role === 'solo' ? h('p', {}, tell(context.mission.title)) : h('p', {}, t('The battle goes on while this menu is open.')),
+      ...(context.invitation ? invite(context.invitation) : []),
       button(t('Back to the cockpit'), () => this.actions.resume(), 'primary'),
       context.role === 'solo' ? button(t('Restart mission'), () => this.actions.restart()) : null,
       // A tournament hands out the aircraft itself.
@@ -711,33 +736,57 @@ export class Menu {
     changed();
   }
 
-  /** Which aircraft are in the tournament, and how many kills each one takes. */
+  /** Which aircraft are in the tournament, one after the other, and how many kills each one takes. */
   private tournamentPicker(changed: () => void): HTMLElement {
     const { rules } = this.settings;
-    const inside = modelsWithout(rules.leftOut);
-    const boxes = PLAYER_MODELS.map((model) => ({
-      model,
-      input: h('input', { id: `tournament-${model}`, type: 'checkbox', checked: inside.includes(model), onchange: () => choose() }),
-    }));
-    /** The last aircraft has to stay. */
-    const keepOne = (): void => {
-      const { length } = boxes.filter(({ input }) => input.checked);
-      for (const { input } of boxes) input.disabled = length === 1 && input.checked;
-    };
+    let order = [...inOrder(rules.order)];
+    const inside = lineUp(rules.order, rules.leftOut);
     const choose = (): void => {
-      keepOne();
-      this.changeRules({ leftOut: boxes.filter(({ input }) => !input.checked).map(({ model }) => model) }, changed);
+      number();
+      this.changeRules({ order, leftOut: order.filter((model) => !rows.get(model)!.input.checked) }, changed);
     };
-    keepOne();
+    const move = (model: PlayerModel, by: -1 | 1): void => {
+      const from = order.indexOf(model);
+      const rest = order.filter((each) => each !== model);
+      order = [...rest.slice(0, from + by), model, ...rest.slice(from + by)];
+      list.append(...order.map((each) => rows.get(each)!.root));
+      choose();
+      const { earlier, later } = rows.get(model)!;
+      const [pressed, other] = by < 0 ? [earlier, later] : [later, earlier];
+      (pressed.disabled ? other : pressed).focus();
+    };
+    const arrow = (model: PlayerModel, by: -1 | 1): HTMLButtonElement => {
+      const step = button(by < 0 ? '↑' : '↓', () => move(model, by));
+      step.id = `tournament-${model}-${by < 0 ? 'earlier' : 'later'}`;
+      step.ariaLabel = t(by < 0 ? '{0} earlier' : '{0} later', AIRCRAFT_SPECS[model].name);
+      return step;
+    };
+    const rows = new Map(
+      order.map((model) => {
+        const place = h('b', {});
+        const input = h('input', { id: `tournament-${model}`, type: 'checkbox', checked: inside.includes(model), onchange: choose });
+        const [earlier, later] = [arrow(model, -1), arrow(model, 1)];
+        return [model, { root: h('li', {}, h('label', { className: 'check' }, input, place, AIRCRAFT_SPECS[model].name), earlier, later), place, input, earlier, later }];
+      }),
+    );
+    const number = (): void => {
+      const taking = order.filter((model) => rows.get(model)!.input.checked);
+      for (const [i, model] of order.entries()) {
+        const { root, place, input, earlier, later } = rows.get(model)!;
+        root.className = input.checked ? 'inside' : '';
+        setText(place, input.checked ? String(taking.indexOf(model) + 1) : '');
+        // The last aircraft has to stay.
+        input.disabled = taking.length === 1 && input.checked;
+        earlier.disabled = i === 0;
+        later.disabled = i === order.length - 1;
+      }
+    };
+    const list = h('ol', { className: 'line-up' }, ...[...rows.values()].map(({ root }) => root));
+    number();
     return h(
       'div',
       { className: 'rules' },
-      h(
-        'fieldset',
-        { className: 'chips' },
-        h('legend', {}, t('Aircraft in the tournament, in this order')),
-        ...boxes.map(({ model, input }) => h('label', {}, input, AIRCRAFT_SPECS[model].name)),
-      ),
+      h('fieldset', { className: 'chips' }, h('legend', {}, t('Aircraft in the tournament, in this order')), list),
       chips('kills', t('Kills with every aircraft'), TOURNAMENT_KILLS.map((kills) => [String(kills), String(kills)] as const), String(rules.killsEach), (choice) => this.changeRules({ killsEach: Number(choice) }, changed)),
     );
   }
@@ -818,6 +867,16 @@ export class Menu {
 
 const button = (label: string, action: () => void, className = ''): HTMLButtonElement =>
   h('button', { type: 'button', className, onclick: action }, label);
+
+const invite = ({ code, link }: Invitation): HTMLElement[] => {
+  const copy = button(t('Copy invite link'), () => {
+    void navigator.clipboard.writeText(link).then(
+      () => (copy.textContent = t('Link copied')),
+      () => (copy.textContent = t('Copying is blocked. Send the code instead.')),
+    );
+  });
+  return [h('p', { className: 'code' }, h('span', {}, t('Room code')), h('b', {}, code)), copy];
+};
 
 /** Copies what is in the field, or says how to do it by hand. */
 const copyButton = (label: string, text: HTMLTextAreaElement, className = ''): HTMLButtonElement => {

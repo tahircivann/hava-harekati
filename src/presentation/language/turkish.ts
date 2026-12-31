@@ -61,7 +61,12 @@ export const TURKISH = {
   'The host has turned rivalry off.': 'Oda sahibi rekabeti kapattı.',
   Leave: 'Ayrıl',
   'Your room': 'Odan',
-  Code: 'Kod',
+  'Test my connection': 'Bağlantımı test et',
+  'All good: if there is no direct way to a friend, a relay passes the game on.': 'Her şey yolunda: arkadaşına doğrudan yol yoksa oyunu bir aktarma sunucusu taşır.',
+  'You can connect directly, but no relay answers. With friends on a strict or mobile network it may fail.':
+    'Doğrudan bağlanabiliyorsun ama aktarma sunucuları cevap vermiyor. Sıkı veya mobil ağdaki arkadaşlarla bağlantı kurulamayabilir.',
+  'Your network blocks games between browsers. Try another one, such as a mobile hotspot, or switch off your VPN.':
+    'Ağın tarayıcılar arası oyunu engelliyor. Telefonun interneti gibi başka bir ağ dene ya da VPN’i kapat.',
   'Copy invite link': 'Davet bağlantısını kopyala',
   'Link copied': 'Bağlantı kopyalandı',
   'Copying is blocked. Send the code instead.': 'Kopyalama engellendi. Onun yerine kodu gönder.',
@@ -92,6 +97,8 @@ export const TURKISH = {
   'Only time counts': 'Sadece süre',
   'Kills with every aircraft': 'Her uçakla kaç vuruş',
   'Aircraft in the tournament, in this order': 'Turnuvadaki uçaklar, bu sırayla',
+  '{0} earlier': '{0} daha önce',
+  '{0} later': '{0} daha sonra',
   'Rewards: kills repair and rearm': 'Ödüller: vurdukça can ve cephane dolar',
   'Every kill gives back a quarter of the hull, the rounds and the rockets. Every {0} kills in one life, everything is full again.':
     'Her vuruş canın, mermilerin ve füzelerin dörtte birini geri verir. Ölmeden her {0} vuruşta her şey tamamen dolar.',

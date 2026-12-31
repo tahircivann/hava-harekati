@@ -51,12 +51,22 @@ export class ConnectionError extends Error {
   }
 }
 
-/** Brings players into one room. Both reject with a `ConnectionError`. */
+/** What the network of this player lets through. */
+export interface ConnectionCheck {
+  /** Friends can probably connect to this browser without help. */
+  readonly direct: boolean;
+  /** Servers that pass the game on where there is no direct way. */
+  readonly relays: readonly { readonly name: string; readonly works: boolean }[];
+}
+
+/** Brings players into one room. Opening and joining reject with a `ConnectionError`. */
 export interface Matchmaking {
   /** Opens a room that friends can join. The same host gets the same code again if possible, so that old links go on working. */
   openRoom(): Promise<HostNetwork>;
   /** Connects to a friend's room. */
   joinRoom(roomCode: string): Promise<GuestNetwork>;
+  /** Takes a few seconds. */
+  checkConnection(): Promise<ConnectionCheck>;
 }
 
 /** Room codes are typed by hand, so case, spaces and dashes do not matter. */

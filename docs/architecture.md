@@ -81,7 +81,7 @@ A mission with `mode: 'versus'` makes every pilot a faction of their own. `rival
 
 ## Tournament
 
-"Kartal Turnuvası" (`TOURNAMENT_NAME`) is a dogfight with a `Ladder` (`domain/mission/ladder.ts`): the aircraft in hangar order, and the kills each one needs. A pilot's points alone say which aircraft they are in (`rungAt`), so there is no second state to keep in step, and a new model in `PLAYER_MODELS` joins the tournament by itself. The host can leave aircraft out (`BattleRules.leftOut`, `modelsWithout`); the rules name those left out, not those inside, so saved settings do not lock out new models. `GameSimulation.promotePilots` replaces the aircraft in the air, as good as new, and reports `aircraftChanged`. A crash costs a point, but not below the start of the current aircraft. Wishes for another aircraft are ignored. The ladder travels in `MissionStatus`, so guests show the same progress.
+"Kartal Turnuvası" (`TOURNAMENT_NAME`) is a dogfight with a `Ladder` (`domain/mission/ladder.ts`): the aircraft one after the other, and the kills each one needs. A pilot's points alone say which aircraft they are in (`rungAt`), so there is no second state to keep in step, and a new model in `PLAYER_MODELS` joins the tournament by itself. The host can put them in another order and leave some out (`BattleRules.order` and `leftOut`, `lineUp`); the rules name those left out, not those inside, so saved settings do not lock out new models. `GameSimulation.promotePilots` replaces the aircraft in the air, as good as new, and reports `aircraftChanged`. A crash costs a point, but not below the start of the current aircraft. Wishes for another aircraft are ignored. The ladder travels in `MissionStatus`, so guests show the same progress.
 
 ## Team battle
 

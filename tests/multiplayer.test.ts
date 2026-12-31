@@ -570,12 +570,12 @@ describe('friends in one battle', () => {
   });
 
   it('gives a guest the next aircraft of a tournament in the middle of the fight, by the rules of the host', () => {
-    const { joined, guestRoom, fly, world, simulation } = battle({ ...STANDARD_RULES, killsEach: 2, leftOut: ['swift', 'heron'] }, TOURNAMENT);
+    const { joined, guestRoom, fly, world, simulation } = battle({ ...STANDARD_RULES, killsEach: 2, order: ['kestrel', 'f16', 'kaan'], leftOut: ['swift', 'heron'] }, TOURNAMENT);
     guestRoom.chooseAircraft('heron');
     fly(1);
     const seen = () => joined.session!.frame();
     expect(seen().own!.aircraft.model).toBe('kestrel');
-    expect(seen().mission.ladder).toEqual({ killsEach: 2, models: ['kestrel', 'f16', 'spitfire', 'bf109', 'kaan'] });
+    expect(seen().mission.ladder).toEqual({ killsEach: 2, models: ['kestrel', 'f16', 'kaan', 'spitfire', 'bf109'] });
     const { id } = [...world.aircraft].find((a) => a.id !== 'ann')!;
     for (let i = 0; i < 2; i++) simulation.mission.observe({ type: 'aircraftDestroyed', id, by: 'ann', position: { x: 0, y: 0, z: 0 } });
     fly(0.5);

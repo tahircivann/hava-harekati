@@ -71,7 +71,7 @@ There are four missions on the island bay, played in order, and two on each city
 
 In all battles, a kill also repairs and rearms you in the air: a quarter of the hull, the rounds and the rockets (at least one). After every third kill in one life, everything is full again. The host can switch these rewards off in the lobby.
 
-**Kartal Turnuvası** is a tournament on every map. Everybody starts in the first aircraft. After 5 kills you change to the next one in the middle of the fight, fully repaired and armed, and whoever first gets 5 kills in the last aircraft wins. Crashing on your own costs one kill, but you never go back an aircraft. There is no time limit. You choose which aircraft take part, even a single one, and whether each takes 1, 2, 3 or 5 kills; with friends, the host chooses for everybody.
+**Kartal Turnuvası** is a tournament on every map. Everybody starts in the first aircraft. After 5 kills you change to the next one in the middle of the fight, fully repaired and armed, and whoever first gets 5 kills in the last aircraft wins. Crashing on your own costs one kill, but you never go back an aircraft. There is no time limit. You choose which aircraft take part, even a single one, and in which order, and whether each takes 1, 2, 3 or 5 kills; with friends, the host chooses for everybody.
 
 ## Play with friends
 
@@ -80,6 +80,10 @@ In all battles, a kill also repairs and rearms you in the air: a quarter of the 
 3. Everyone chooses an aircraft in the lobby.
 4. Pick a map (Island bay, Istanbul, Warsaw or the Kaçkar mountains, which only have battles), then a mission (you fly together), **Dogfight** (first to 10 points), **Team battle** (first team to 10 points) or **Kartal Turnuvası** (5 kills with every aircraft, or only with those you pick). For a team battle the host decides who flies for Gold or Blue and how many computer pilots each team gets. You can also choose the time of day: dawn, day, sunset or night.
 5. Your friends press **Ready**. When everyone is ready, choose **Take off together**. You can also start without waiting.
+
+The room code and the invite link are also in the menu during the battle (Esc), for everybody in the room.
+
+**Nobody gets in?** **Fly with friends**, then **Test my connection** says whether your network lets games through, and whether a relay answers for networks that do not let each other in.
 
 **Voice chat:** press Space in the room, or choose **Turn on voice chat** there or in the flight menu, and allow the microphone. Friends hear you only while you hold Space (on a phone: tap **Talk** to start and again to stop). Listening needs no microphone.
 
@@ -96,7 +100,7 @@ No server of your own is needed. Browsers find each other through the free publi
 - Direct connections show the players' IP addresses to each other, so share codes only with people you know.
 - Some company, school and mobile networks block direct connections. If joining fails, try another network.
 
-Nearly all networks that refuse a direct connection work with a TURN server, which passes the game on. The free public ones of PeerJS are used unless you set `VITE_TURN_URLS` (separated by commas), `VITE_TURN_USERNAME` and `VITE_TURN_CREDENTIAL` when building. Everybody can read these in the published page, so use an account that costs nothing when its limit is reached.
+Nearly all networks that refuse a direct connection work with a TURN server, which passes the game on. The free public ones of the Open Relay Project and PeerJS are used, which come without any promise, unless you set `VITE_TURN_URLS` (separated by commas), `VITE_TURN_USERNAME` and `VITE_TURN_CREDENTIAL` when building. Everybody can read these in the published page, so use an account that costs nothing when its limit is reached.
 
 To use your own broker, run a [PeerServer](https://github.com/peers/peerjs-server) and set `VITE_PEER_HOST` and `VITE_PEER_PORT` when building. For GitHub Pages, add all of these as repository variables.
 

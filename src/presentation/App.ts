@@ -5,7 +5,7 @@ import { GuestRoom } from '../application/GuestRoom';
 import { GuestSession } from '../application/GuestSession';
 import { HostRoom } from '../application/HostRoom';
 import { HostSession } from '../application/HostSession';
-import { HOST_ID, normalizeCode, type ConnectionError, type Matchmaking } from '../application/network';
+import { HOST_ID, normalizeCode, type ConnectionCheck, type ConnectionError, type Matchmaking } from '../application/network';
 import type { Pilot } from '../application/GameSimulation';
 import { NO_NAME } from '../application/protocol';
 import type { CollisionWorld } from '../domain/combat/CollisionWorld';
@@ -22,7 +22,7 @@ import { CameraController } from './camera/CameraController';
 import { GameHUD } from './hud/GameHUD';
 import type { ScreenPoint } from './hud/MarkerLayer';
 import { InputController } from './input/InputController';
-import { Menu, type FlightContext, type MenuActions } from './menu/Menu';
+import { Menu, type FlightContext, type Invitation, type MenuActions } from './menu/Menu';
 import { Diagnostics } from './Diagnostics';
 import { FullScreen } from './FullScreen';
 import { Radio } from './Radio';
@@ -35,9 +35,17 @@ import { saveSettings, type Settings } from './settings';
 type Company =
   | { readonly role: 'solo' }
   | { readonly role: 'host'; readonly room: HostRoom }
-  | { readonly role: 'guest'; readonly room: GuestRoom };
+  | { readonly role: 'guest'; readonly room: GuestRoom; readonly code: string };
 
 const SOLO: Company = { role: 'solo' };
+/** Everybody in the room can pass it on. */
+const invitationTo = (code: string): Invitation => {
+  const link = new URL(location.href);
+  link.search = `?join=${code}`;
+  link.hash = '';
+  return { code, link: link.href };
+};
+
 const DEBRIEF_DELAY = 2800;
 /** How long friends wait for a room, and the pause between two tries, in milliseconds. */
 const JOIN_PATIENCE = 180_000;
@@ -216,6 +224,10 @@ export class App implements MenuActions {
     this.enterRoom(normalizeCode(rawCode), '');
   }
 
+  checkConnection(): Promise<ConnectionCheck> {
+    return this.matchmaking.checkConnection();
+  }
+
   /** Goes on trying for a while, so friends may come before the host, and find back after a break. `problem` is why there is no connection yet. */
   private enterRoom(code: string, problem: string, giveUpAt = performance.now() + JOIN_PATIENCE): void {
     const attempt = ++this.attempt;
@@ -229,10 +241,10 @@ export class App implements MenuActions {
           (definition, pilotId, send) =>
             new GuestSession(definition, ...this.placeOf(definition), pilotId, send),
         );
-        this.company = { role: 'guest', room };
+        this.company = { role: 'guest', room, code };
         this.radio.join(room);
         const showLobby = (): void =>
-          this.menu.showLobby({ code, inviteLink: '', bots: 'equal', waitingFor: [], isHost: false, ready: room.ready, pilots: this.roommates, rivalry: room.rivalry, tallies: this.tallies() });
+          this.menu.showLobby({ invitation: invitationTo(code), bots: 'equal', waitingFor: [], isHost: false, ready: room.ready, pilots: this.roommates, rivalry: room.rivalry, tallies: this.tallies() });
         room.onRosterChanged = (pilots) => {
           this.roommates = pilots;
           this.radio.meet(pilots);
@@ -432,6 +444,7 @@ export class App implements MenuActions {
     return {
       mission: this.session.definition,
       role: company.role,
+      invitation: company.role === 'solo' ? null : invitationTo(company.role === 'host' ? company.room.code : company.code),
       pilotId: this.session.pilotId,
       waitingFor: company.role === 'host' ? company.room.waitingFor : [],
       ready: company.role === 'guest' && company.room.ready,
@@ -510,10 +523,7 @@ export class App implements MenuActions {
   private showLobby(): void {
     if (this.company.role !== 'host') return;
     const { code, pilots, bots, waitingFor, rivalry } = this.company.room;
-    const link = new URL(location.href);
-    link.search = `?join=${code}`;
-    link.hash = '';
-    this.menu.showLobby({ code, inviteLink: link.href, pilots, bots, waitingFor, rivalry, tallies: this.tallies(), ready: true, isHost: true });
+    this.menu.showLobby({ invitation: invitationTo(code), pilots, bots, waitingFor, rivalry, tallies: this.tallies(), ready: true, isHost: true });
   }
 
   private readonly project = (point: Vec3): ScreenPoint => {

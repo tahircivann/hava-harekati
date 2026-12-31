@@ -4,7 +4,7 @@ import type { Aircraft } from '../src/domain/aircraft/Aircraft';
 import { PLAYER_MODELS, type PlayerModel } from '../src/domain/aircraft/AircraftSpec';
 import { NEUTRAL_INPUT, type ControlInput } from '../src/domain/flight/ControlInput';
 import type { MissionDefinition } from '../src/domain/mission/MissionDefinition';
-import { ALL_MISSIONS, CAMPAIGN, DOGFIGHT, missionsOn, nextMission, STANDARD_RULES, TEAM_BATTLE, TOURNAMENT, findMission, withRules } from '../src/domain/mission/missions';
+import { ALL_MISSIONS, CAMPAIGN, DOGFIGHT, missionsOn, nextMission, rulesOf, STANDARD_RULES, TEAM_BATTLE, TOURNAMENT, findMission, withRules } from '../src/domain/mission/missions';
 import { interceptPoint } from '../src/domain/shared/ballistics';
 import type { GameEvent } from '../src/domain/shared/events';
 import {
@@ -372,6 +372,20 @@ describe('tournament', () => {
       expect(modelOf(simulation)).toBe(model);
       expect(simulation.mission.status().phase).toBe('active');
       kill(simulation, 2);
+      step(simulation);
+    }
+    expect(simulation.mission.status().phase).toBe('completed');
+  });
+
+  it('flies the aircraft in the order that the host wants, new ones last', () => {
+    const chosen = withRules(TOURNAMENT, { ...STANDARD_RULES, killsEach: 1, order: ['kaan', 'swift', 'kestrel'], leftOut: ['swift', 'f16', 'heron'] });
+    expect(chosen.ladder!.models).toEqual(['kaan', 'kestrel', 'spitfire', 'bf109']);
+    expect(rulesOf(chosen)).toMatchObject({ order: ['kaan', 'kestrel', 'spitfire', 'bf109', 'swift', 'heron', 'f16'], leftOut: ['swift', 'heron', 'f16'] });
+    const simulation = createSimulation(chosen, 2);
+    step(simulation);
+    for (const model of ['kaan', 'kestrel', 'spitfire', 'bf109']) {
+      expect(modelOf(simulation)).toBe(model);
+      kill(simulation, 1);
       step(simulation);
     }
     expect(simulation.mission.status().phase).toBe('completed');

@@ -14,10 +14,14 @@ export interface Rung {
   readonly kills: number;
 }
 
-/** The aircraft of a tournament, in hangar order. There has to be one, so leaving out all of them leaves out none. */
-export const modelsWithout = (leftOut: readonly PlayerModel[]): readonly PlayerModel[] => {
-  const models = PLAYER_MODELS.filter((model) => !leftOut.includes(model));
-  return models.length > 0 ? models : PLAYER_MODELS;
+/** All aircraft, first those that have been put in order. The others follow as in the hangar. */
+export const inOrder = (order: readonly PlayerModel[]): readonly PlayerModel[] => [...new Set([...order, ...PLAYER_MODELS])];
+
+/** The aircraft of a tournament. There has to be one, so leaving out all of them leaves out none. */
+export const lineUp = (order: readonly PlayerModel[], leftOut: readonly PlayerModel[]): readonly PlayerModel[] => {
+  const all = inOrder(order);
+  const models = all.filter((model) => !leftOut.includes(model));
+  return models.length > 0 ? models : all;
 };
 
 /** Points it takes to win. One point is one kill. */

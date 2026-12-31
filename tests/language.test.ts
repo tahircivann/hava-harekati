@@ -48,11 +48,11 @@ describe('Turkish', () => {
   });
 
   it('knows every tournament, whatever aircraft the host picks', () => {
-    const picks = PLAYER_MODELS.flatMap((first, i) => [[first], ...PLAYER_MODELS.slice(i + 1).map((last) => [first, last])]);
+    const picks = PLAYER_MODELS.flatMap((first, i) => [[first], ...PLAYER_MODELS.slice(i + 1).flatMap((last) => [[first, last], [last, first]])]);
     for (const mission of ALL_MISSIONS.filter(({ ladder }) => ladder)) {
       for (const pick of picks) {
         for (const killsEach of [1, 5]) {
-          const { briefing, objectives } = withRules(mission, { ...STANDARD_RULES, killsEach, leftOut: PLAYER_MODELS.filter((model) => !pick.includes(model)) });
+          const { briefing, objectives } = withRules(mission, { ...STANDARD_RULES, killsEach, order: pick, leftOut: PLAYER_MODELS.filter((model) => !pick.includes(model)) });
           for (const text of [briefing, objectives[0]!.label]) expectTurkish(text);
         }
       }

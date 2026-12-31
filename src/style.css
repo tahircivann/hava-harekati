@@ -519,6 +519,38 @@ button.primary:disabled {
   background: var(--teal-lit);
 }
 
+/* Aircraft of a tournament, one after the other */
+.line-up {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.line-up li {
+  display: flex;
+  gap: 4px;
+  background: #0a232c;
+}
+.line-up li.inside {
+  background: var(--teal-lit);
+}
+.line-up .check {
+  flex: 1;
+  background: none;
+}
+.line-up b {
+  min-width: 0.8em;
+  color: var(--yellow);
+}
+.line-up button {
+  min-width: 48px;
+  text-align: center;
+  clip-path: none;
+  background: rgb(0 0 0 / 0.18);
+}
+
 .rules {
   display: grid;
   gap: 10px;

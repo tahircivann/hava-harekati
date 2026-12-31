@@ -1,13 +1,15 @@
 import { Peer, type DataConnection, type PeerOptions } from 'peerjs';
 import { ConnectionError, HOST_ID, normalizeCode, type GuestNetwork, type HostNetwork, type Matchmaking } from '../../application/network';
 import { FastLane } from './fastLane';
+import { checkConnection, iceServers } from './iceServers';
 import { PeerVoice } from './peerVoice';
 
 const ID_PREFIX = 'hava-harekati-';
 // No letters or digits that are easy to confuse when read out loud.
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 5;
-const CONNECT_TIMEOUT = 15_000;
+/** The way through a relay is found last. */
+const CONNECT_TIMEOUT = 20_000;
 /** Where a browser remembers the room it opens, and how often it tries before it takes another one. */
 const ROOM_KEY = 'hava-harekati-room';
 const OPEN_TRIES = 4;
@@ -17,29 +19,13 @@ const OPEN_AGAIN = 1500;
 const LONG_AWAY = 20_000;
 
 /**
- * STUN servers tell a browser its address on the internet. If two networks do not let each other in
- * all the same, only a TURN server helps, which passes everything on. The free public ones of PeerJS come
- * without any promise; set VITE_TURN_URLS (separated by commas), VITE_TURN_USERNAME and VITE_TURN_CREDENTIAL
- * at build time to add your own. They end up in the published page, where everybody can read them.
- */
-const iceServers = (): RTCIceServer[] => {
-  const { VITE_TURN_URLS: urls, VITE_TURN_USERNAME: username = '', VITE_TURN_CREDENTIAL: credential = '' } = import.meta.env as Record<string, string | undefined>;
-  return [
-    { urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
-    ...(urls
-      ? [{ urls: urls.split(',').map((url) => url.trim()), username, credential }]
-      : [{ urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' }]),
-  ];
-};
-
-/**
  * Browsers find each other through a PeerJS broker and then talk directly over WebRTC. By default
  * this is the free public broker; set VITE_PEER_HOST (and VITE_PEER_PORT) at build time to use
  * your own.
  */
-const brokerOptions = (): PeerOptions => {
+const brokerOptions = async (): Promise<PeerOptions> => {
   const host: string | undefined = import.meta.env.VITE_PEER_HOST;
-  const config = { iceServers: iceServers() };
+  const config = { iceServers: await iceServers() };
   if (!host) return { config };
   const port = Number(import.meta.env.VITE_PEER_PORT || 443);
   return { host, port, path: '/', secure: port === 443, config };
@@ -80,11 +66,11 @@ const errorOf = (type: string): ConnectionError => {
   }
 };
 
-/** Which ways out of the own network the browser has found, for reports: "relay" is a TURN server. */
-const waysOut = (connection: RTCPeerConnection): string => {
-  const sdp = connection.localDescription?.sdp ?? '';
-  return ['host', 'srflx', 'relay'].filter((type) => sdp.includes(`typ ${type}`)).join(' ') || 'none';
-};
+/** Which ways out of the network of this player and that of the host were found, for reports: "relay" is a TURN server. */
+const waysOut = ({ localDescription, remoteDescription }: RTCPeerConnection): string =>
+  [localDescription, remoteDescription]
+    .map((side) => ['host', 'srflx', 'relay'].filter((type) => side?.sdp.includes(`typ ${type}`)).join(' ') || 'none')
+    .join(', ');
 
 /** Why nothing came of a connection to a room that exists. */
 const failureOf = (connection: RTCPeerConnection): ConnectionError =>
@@ -106,10 +92,11 @@ const renew = (peer: Peer): void => {
   peer.reconnect();
 };
 
-const openRoom = (): Promise<HostNetwork> =>
-  new Promise((resolve, reject) => {
+const openRoom = async (): Promise<HostNetwork> => {
+  const options = await brokerOptions();
+  return new Promise((resolve, reject) => {
     const attempt = (roomCode: string, triesLeft: number): void => {
-      const peer = new Peer(ID_PREFIX + roomCode, brokerOptions());
+      const peer = new Peer(ID_PREFIX + roomCode, options);
       const connections = new Map<string, DataConnection>();
       const fastLanes = new Map<string, FastLane>();
       const network: HostNetwork = {
@@ -188,10 +175,12 @@ const openRoom = (): Promise<HostNetwork> =>
     };
     attempt(rememberedCode() ?? randomCode(), OPEN_TRIES - 1);
   });
+};
 
-const joinRoom = (roomCode: string): Promise<GuestNetwork> =>
-  new Promise((resolve, reject) => {
-    const peer = new Peer(brokerOptions());
+const joinRoom = async (roomCode: string): Promise<GuestNetwork> => {
+  const options = await brokerOptions();
+  return new Promise((resolve, reject) => {
+    const peer = new Peer(options);
     let connected = false;
     let connection: RTCPeerConnection | null = null;
     const fail = (reason: ConnectionError): void => {
@@ -243,5 +232,6 @@ const joinRoom = (roomCode: string): Promise<GuestNetwork> =>
       });
     });
   });
+};
 
-export const peerMatchmaking: Matchmaking = { openRoom, joinRoom };
+export const peerMatchmaking: Matchmaking = { openRoom, joinRoom, checkConnection };
