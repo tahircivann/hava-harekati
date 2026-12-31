@@ -1,4 +1,5 @@
 import '@fontsource/saira-stencil-one/latin-400.css';
+import '@fontsource/saira-stencil-one/latin-ext-400.css';
 import '@fontsource/saira-semi-condensed/latin-400.css';
 import '@fontsource/saira-semi-condensed/latin-ext-400.css';
 import '@fontsource/saira-semi-condensed/latin-600.css';
@@ -9,10 +10,15 @@ import { loadRapier, RapierCollisionWorld } from './infrastructure/physics/Rapie
 import { App } from './presentation/App';
 import { h } from './presentation/dom';
 import { startGameLoop } from './presentation/GameLoop';
+import { currentLanguage, inEveryLanguage, setLanguage, t } from './presentation/language/language';
 import { ModelLibrary } from './presentation/rendering/ModelLibrary';
 import { loadSettings } from './presentation/settings';
 
 const stage = document.querySelector<HTMLElement>('#game')!;
+
+const settings = loadSettings();
+setLanguage(settings.language);
+inEveryLanguage(() => (document.documentElement.lang = currentLanguage()));
 
 const start = async (): Promise<void> => {
   const bar = h('i');
@@ -22,7 +28,7 @@ const start = async (): Promise<void> => {
     loadRapier(),
     document.fonts.load('600 13px "Saira Semi Condensed"'),
   ]);
-  const app = new App(stage, models, (terrain) => new RapierCollisionWorld(terrain), peerMatchmaking, loadSettings());
+  const app = new App(stage, models, (terrain) => new RapierCollisionWorld(terrain), peerMatchmaking, settings);
   app.open(new URLSearchParams(location.search).get('join'));
   startGameLoop(
     (seconds) => app.advance(seconds),
@@ -37,8 +43,8 @@ start().catch((error: unknown) => {
     h(
       'div',
       { className: 'loading' },
-      h('p', {}, 'The game could not start'),
-      h('small', {}, 'It needs a browser with WebGL 2 and WebAssembly. Update your browser, or turn on hardware acceleration, and reload.'),
+      h('p', {}, t('The game could not start')),
+      h('small', {}, t('It needs a browser with WebGL 2 and WebAssembly. Update your browser, or turn on hardware acceleration, and reload.')),
     ),
   );
 });

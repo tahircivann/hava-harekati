@@ -5,7 +5,7 @@ import { FlightController } from '../src/domain/flight/FlightController';
 import { vec3, wrapAngle } from '../src/domain/shared/math';
 import { Sightings } from '../src/presentation/hud/Sightings';
 import { InputController } from '../src/presentation/input/InputController';
-import { DEFAULTS } from '../src/presentation/settings';
+import { DEFAULTS, type Settings } from '../src/presentation/settings';
 
 vi.mock('../src/presentation/input/TouchControls', () => ({
   TouchControls: class {
@@ -36,7 +36,7 @@ const fly = (input: InputController, seconds: number): { turned: number; climbed
 };
 
 let clock = 0;
-const settings = { ...DEFAULTS };
+const settings: Settings = { ...DEFAULTS, language: 'en' };
 
 /** A window whose browser refuses to lock the mouse. */
 const start = (): InputController => {

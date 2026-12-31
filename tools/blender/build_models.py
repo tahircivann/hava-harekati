@@ -1543,9 +1543,9 @@ def spitfire():
     paint_undersides(p, done)
     p.finish()
     pointed_propeller("Prop", at(0.6), radius=1.62, hub=0.365, length=0.8)
-    # One rocket under each wing, and the left one goes first.
-    for i, sx in enumerate((1, -1)):
-        single_rocket(f"Rocket{i + 1}", sx * 3.0, 0.65, spitfire_wing(3.0)[0][2] - 0.36)
+    # Two rockets under each wing. The outer ones go first, and the left one of each pair.
+    for i, (far, side) in enumerate((far, side) for far in (3.0, 3.5) for side in (1, -1)):
+        single_rocket(f"Rocket{i + 1}", side * far, 0.65, spitfire_wing(far)[0][2] - 0.36)
 
 
 def single_rocket(name, x, y, z):
@@ -1953,6 +1953,8 @@ def kaan():
 PALETTE.update({"Dusk": "#757c7f", "Frost": "#a9bcc6"})
 UNDERSIDE["Dusk"] = "Frost"
 BF109_NOSE = 4.1
+# How far from the middle its launch tubes hang.
+BF109_TUBES = (2.55, 3.05)
 
 
 def bf109_canopy(p, at):
@@ -2039,10 +2041,11 @@ def bf109():
         p.box((side * x, 0.895, z - 0.005), (0.7, 0.03, 0.1), "Dark", lean)
         p.box((side * x, 0.27, z + 0.02), (0.7, 0.02, 0.13), "Dark", lean)
         # Launch tubes, open at both ends
-        tube = wing.under(2.55, 1.1) - 0.27
-        p.tube([(1.6, 0.135), (1.6, 0.155), (0.3, 0.155), (0.3, 0.135), (1.6, 0.135)], "Dusk", side * 2.55, tube, 18, ["Dark", "Dusk", "Dark", "Dark"])
-        for y in (1.3, 0.7):
-            p.box((side * 2.55, y, tube + 0.21), (0.04, 0.08, 0.16), "Metal")
+        for far in BF109_TUBES:
+            tube = wing.under(far, 1.1) - 0.27
+            p.tube([(1.6, 0.135), (1.6, 0.155), (0.3, 0.155), (0.3, 0.135), (1.6, 0.135)], "Dusk", side * far, tube, 18, ["Dark", "Dusk", "Dark", "Dark"])
+            for y in (1.3, 0.7):
+                p.box((side * far, y, tube + 0.21), (0.04, 0.08, 0.16), "Metal")
 
         # The bulges that gave it its nickname, and the guns in front of them
         p.skin(Hull([(at(2.36), 0.36, 0.48, 0.03), (at(2.45), 0.25, 0.605, 0.13), (at(2.62), 0.2, 0.66, 0.175), (at(2.78), 0.2, 0.665, 0.175), (at(2.94), 0.26, 0.63, 0.12), (at(3.02), 0.36, 0.5, 0.03)], x=side * 0.3, steps=3), "Dusk", 16)
@@ -2077,9 +2080,9 @@ def bf109():
     p.fittings((0, at(4.72), 0.88, 0.42), (-4.3, 1.62, 0.05), (4.88, 1.2, 0.12))
     p.finish()
     pointed_propeller("Prop", at(0.41), radius=1.5, hub=0.362, length=0.61, blades=3, tips="Dark", spiral="Ivory")
-    # One rocket in each tube, and the left one goes first.
-    for i, side in enumerate((1, -1)):
-        x, y, z = side * 2.55, 0.92, wing.under(2.55, 1.1) - 0.27
+    # One rocket in each tube. The outer ones go first, and the left one of each pair.
+    for i, (far, side) in enumerate((far, side) for far in BF109_TUBES for side in (1, -1)):
+        x, y, z = side * far, 0.92, wing.under(far, 1.1) - 0.27
         r = Part(f"Rocket{i + 1}", (x, y, z))
         r.tube([(y - 0.55, 0.06), (y - 0.5, 0.115), (y + 0.55, 0.115), (y + 0.72, 0.1), (y + 0.92, 0.055), (y + 1.0, 0.004)], "Metal", x, z, 14, ["Dark", "Metal", "Amber", "Metal", "Dark"])
         r.finish()

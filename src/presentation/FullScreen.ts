@@ -1,4 +1,5 @@
 import { h, setText } from './dom';
+import { inEveryLanguage, t } from './language/language';
 
 type LockableOrientation = ScreenOrientation & { lock?: (to: string) => Promise<void> };
 
@@ -16,7 +17,7 @@ export class FullScreen {
       else void document.exitFullscreen().catch(() => {});
     });
     document.addEventListener('fullscreenchange', () => this.label());
-    this.label();
+    inEveryLanguage(() => this.label());
   }
 
   /**
@@ -41,7 +42,7 @@ export class FullScreen {
   }
 
   private label(): void {
-    const text = this.active ? 'Leave full screen' : 'Full screen';
+    const text = t(this.active ? 'Leave full screen' : 'Full screen');
     this.button.classList.toggle('active', this.active);
     this.button.ariaLabel = text;
     setText(this.button.querySelector('span')!, text);

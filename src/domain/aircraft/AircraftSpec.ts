@@ -177,7 +177,7 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
     maxHealth: 86,
     maxAmmo: 300,
     maxBombs: 0,
-    maxRockets: 2,
+    maxRockets: 4,
     rocket: PLAIN_ROCKET,
     maxSmoke: 3,
     // Cannon: few rounds, but every one of them hurts.
@@ -207,7 +207,7 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
     maxHealth: 84,
     maxAmmo: 340,
     maxBombs: 0,
-    maxRockets: 2,
+    maxRockets: 4,
     rocket: PLAIN_ROCKET,
     maxSmoke: 3,
     // One cannon that fires through the hub of the propeller: it hits exactly where the nose points.

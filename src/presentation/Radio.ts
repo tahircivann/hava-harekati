@@ -1,6 +1,7 @@
 import type { VoiceLine } from '../application/network';
 import type { Pilot } from '../application/GameSimulation';
 import { h } from './dom';
+import { inEveryLanguage, t, tell, type Phrase } from './language/language';
 
 /** What the radio needs from a room of friends, on the host's side as well as on a guest's. */
 export interface RadioRoom {
@@ -58,6 +59,7 @@ export class Radio {
       // On the window: the button may be redrawn while it is held.
       window.addEventListener(end, () => this.holding && this.talk(false));
     }
+    inEveryLanguage(() => this.draw());
   }
 
   private holding = false;
@@ -127,7 +129,7 @@ export class Radio {
     this.state = state;
     this.problem = problem;
     this.draw();
-    if (this.cockpit.inCockpit()) this.cockpit.hint(problem || 'Voice chat is on: hold Space to talk');
+    if (this.cockpit.inCockpit()) this.cockpit.hint(problem ? tell(problem) : t('Voice chat is on: hold Space to talk'));
     else if (problem) this.panel.scrollIntoView({ block: 'nearest' });
     if (state === 'on' && this.wanted && performance.now() - this.wanted < AT_ONCE) this.talk(true);
     this.wanted = 0;
@@ -144,15 +146,15 @@ export class Radio {
     const self = this.room?.selfId;
     this.cockpit.duck(ids.some((id) => id !== self));
     this.talkers.replaceChildren(
-      ...ids.map((id) => h('li', { className: id === self ? 'self' : '' }, id === self ? 'You are talking' : `${this.pilots.find((p) => p.id === id)?.callsign ?? 'A friend'} is talking`)),
+      ...ids.map((id) => h('li', { className: id === self ? 'self' : '' }, id === self ? t('You are talking') : t('{0} is talking', this.pilots.find((p) => p.id === id)?.callsign ?? t('A friend')))),
     );
   }
 
   private draw(): void {
     const { state, problem } = this;
     this.cockpit.showButton(this.room && state === 'on' ? this.talking : null);
-    const button = (id: string, label: string, action: () => void): HTMLButtonElement => h('button', { type: 'button', id, onclick: action }, label);
-    const hold = h('button', { type: 'button', id: 'voice-hold' }, 'Hold to talk');
+    const button = (id: string, text: Phrase, action: () => void): HTMLButtonElement => h('button', { type: 'button', id, onclick: action }, t(text));
+    const hold = h('button', { type: 'button', id: 'voice-hold' }, t('Hold to talk'));
     hold.addEventListener('pointerdown', () => {
       this.talk(true);
       this.holding = true;
@@ -161,16 +163,16 @@ export class Radio {
     this.panel.replaceChildren(
       ...(state === 'on'
         ? [
-            h('p', {}, this.cockpit.usesTouch() ? 'Voice chat is on. In the air, tap Talk to start and again to stop.' : 'Voice chat is on. Hold Space to talk, here and in the air.'),
+            h('p', {}, t(this.cockpit.usesTouch() ? 'Voice chat is on. In the air, tap Talk to start and again to stop.' : 'Voice chat is on. Hold Space to talk, here and in the air.')),
             hold,
             button('voice-off', 'Turn off the microphone', () => this.turnOff()),
           ]
         : state === 'asking'
-          ? [h('p', {}, 'Allow the microphone in the question from your browser.')]
+          ? [h('p', {}, t('Allow the microphone in the question from your browser.'))]
           : [
-              ...(problem ? [h('p', { className: 'problem', role: 'alert' }, problem)] : []),
+              ...(problem ? [h('p', { className: 'problem', role: 'alert' }, tell(problem))] : []),
               button('voice-on', 'Turn on voice chat', () => this.turnOn()),
-              h('p', {}, `${this.cockpit.usesTouch() ? '' : 'Or press Space. '}You hear your friends without it. They hear you only while you hold the ${this.cockpit.usesTouch() ? 'button' : 'key'}.`),
+              h('p', {}, t(this.cockpit.usesTouch() ? 'You hear your friends without it. They hear you only while you hold the button.' : 'Or press Space. You hear your friends without it. They hear you only while you hold the key.')),
             ]),
     );
   }

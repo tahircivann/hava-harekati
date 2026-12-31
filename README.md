@@ -58,9 +58,11 @@ You can choose between seven aircraft:
 | Swift | Fast and nimble, but fragile, 4 plain rockets |
 | Heron | Tough and slow to turn, 16 plain rockets |
 | F-16 | Fast jet with four homing rockets. Light armour, and it turns wide |
-| Spitfire | Turns tightest of all and its cannon hit hard. Light armour, little ammunition, 2 plain rockets |
-| Bf 109 | Gains speed quickly. One precise cannon in the nose, 2 plain rockets. Light armour, and it turns wider than a Spitfire |
+| Spitfire | Turns tightest of all and its cannon hit hard. Light armour, little ammunition, 4 plain rockets |
+| Bf 109 | Gains speed quickly. One precise cannon in the nose, 4 plain rockets. Light armour, and it turns wider than a Spitfire |
 | KAAN | Stealth jet with two engines, the fastest of all. Homing rockets need twice as long to lock on to it. It carries four of its own inside, but it is a large target |
+
+The game speaks English and Turkish. It starts in the language of your browser; the main menu and **Controls and settings** change it. Friends in one room can use different languages.
 
 The graphics adapt to the speed of your device. You can set a fixed level under **Controls and settings**.
 

@@ -1,19 +1,19 @@
 import type { Feud, Honour, RivalryStatus } from '../domain/mission/rivalry';
+import { t, type Phrase } from './language/language';
 import type { Tally } from './RivalBook';
 
-export const HONOURS: Readonly<Record<Honour, { readonly title: string; readonly describe: (value: number) => string }>> = {
-  sharpshooter: { title: 'Sharpshooter', describe: (value) => `${value}% of shots hit` },
-  streak: { title: 'Longest run', describe: (value) => `${value} in a row` },
-  avenger: { title: 'Sweetest revenge', describe: (value) => (value === 1 ? 'one score settled' : `${value} scores settled`) },
-  hunter: { title: 'Bounty hunter', describe: (value) => (value === 1 ? 'ended one run' : `ended ${value} runs`) },
-  diver: { title: 'Lawn dart', describe: (value) => `crashed ${value} times` },
+export const HONOURS: Readonly<Record<Honour, { readonly title: Phrase; readonly describe: (value: number) => string }>> = {
+  sharpshooter: { title: 'Sharpshooter', describe: (value) => t('{0}% of shots hit', value) },
+  streak: { title: 'Longest run', describe: (value) => t('{0} in a row', value) },
+  avenger: { title: 'Sweetest revenge', describe: (value) => t(value === 1 ? 'one score settled' : '{0} scores settled', value) },
+  hunter: { title: 'Bounty hunter', describe: (value) => t(value === 1 ? 'ended one run' : 'ended {0} runs', value) },
+  diver: { title: 'Lawn dart', describe: (value) => t('crashed {0} times', value) },
 };
 
 /** The score of many evenings, from this player's side. `name` goes in where the friend is not named already. */
 export const describeTally = ({ won, lost }: Tally, name = ''): string => {
-  const who = name && ` ${name}`;
-  if (won === lost) return name ? `you and ${name} are level at ${won}–${lost}` : `level at ${won}–${lost}`;
-  return won > lost ? `you lead${who} ${won}–${lost}` : `you trail${who} ${won}–${lost}`;
+  if (!name) return t(won === lost ? 'level at {0}–{1}' : won > lost ? 'you lead {0}–{1}' : 'you trail {0}–{1}', won, lost);
+  return t(won === lost ? 'you and {0} are level at {1}–{2}' : won > lost ? 'you lead {0} {1}–{2}' : 'you trail {0} {1}–{2}', name, won, lost);
 };
 
 /** ' +1', or nothing where only honour counts. */
@@ -23,7 +23,7 @@ export const bonusOf = (points: number): string => (points > 0 ? ` +${points}` :
 export const tagOf = (rivalry: RivalryStatus | null, id: string, ownId: string): string => {
   if (!rivalry) return '';
   const streak = rivalry.streaks.find((s) => s.id === id);
-  return [isNemesis(rivalry, id, ownId) ? 'Nemesis' : '', streak ? `${streak.kills} in a row` : ''].filter(Boolean).join(', ');
+  return [isNemesis(rivalry, id, ownId) ? t('Nemesis') : '', streak ? t('{0} in a row', streak.kills) : ''].filter(Boolean).join(', ');
 };
 
 export const isNemesis = (rivalry: RivalryStatus | null, id: string, ownId: string): boolean =>

@@ -10,10 +10,11 @@ import type { Reward } from '../../domain/mission/rewards';
 import type { PilotRecord } from '../../domain/mission/PilotRoster';
 import { rungAt, type Ladder } from '../../domain/mission/ladder';
 import { TOURNAMENT_NAME } from '../../domain/mission/missions';
+import { inEveryLanguage, label, t, tell, type Phrase } from '../language/language';
 import { shortRung } from '../ladder';
 import { describeReward } from '../reward';
 import { bonusOf, isNemesis } from '../rivalry';
-import { liveryOf, TEAM_COLOURS, TEAM_NAMES } from '../liveries';
+import { liveryOf, TEAM_COLOURS, teamName } from '../liveries';
 import { MarkerLayer, type Steering, type ViewProjection } from './MarkerLayer';
 import { Radar } from './Radar';
 import { GStrain } from './strain';
@@ -31,7 +32,7 @@ class Dial {
   private readonly value = h('b');
   private readonly arc: SVGCircleElement;
 
-  constructor(className: string, unit: string) {
+  constructor(className: string, unit: Phrase) {
     const svg = document.createElementNS(SVG, 'svg');
     svg.setAttribute('viewBox', '0 0 120 120');
     const circle = (name: string): SVGCircleElement => {
@@ -47,7 +48,7 @@ class Dial {
     };
     circle('track').style.strokeDasharray = `${DIAL_SWEEP} 1`;
     this.arc = circle('fill');
-    this.root = h('div', { className: `dial ${className}` }, svg, h('p', {}, this.value, h('span', {}, unit)));
+    this.root = h('div', { className: `dial ${className}` }, svg, h('p', {}, this.value, h('span', {}, label(unit))));
   }
 
   set(text: string, fraction: number, alarm = false): void {
@@ -84,7 +85,7 @@ class FlapGauge {
   set(flaps: number): void {
     const degrees = Math.round(flaps * FLAP_ANGLE);
     this.flap.setAttribute('transform', `rotate(${degrees} 43 8.5)`);
-    setText(this.angle, flaps < 0.02 ? 'Up' : `${degrees}°`);
+    setText(this.angle, flaps < 0.02 ? t('Up') : `${degrees}°`);
     this.root.classList.toggle('down', flaps >= 0.02);
   }
 }
@@ -123,6 +124,8 @@ export class GameHUD {
   private rivalry: boolean | null = null;
 
   constructor() {
+    // The table of scores is only written when it changes.
+    inEveryLanguage(() => (this.scoreText = ''));
     this.root = h(
       'div',
       { className: 'hud', hidden: true },
@@ -141,20 +144,20 @@ export class GameHUD {
         h(
           'dl',
           {},
-          h('dt', {}, 'Altitude'),
+          h('dt', {}, label('Altitude')),
           h('dd', {}, this.altitude, ' m'),
-          h('dt', {}, 'Load'),
+          h('dt', {}, label('Load')),
           h('dd', {}, this.load, ' g'),
-          h('dt', {}, 'Throttle'),
+          h('dt', {}, label('Throttle')),
           h('dd', { className: 'bar' }, this.throttle),
-          h('dt', {}, 'Boost'),
+          h('dt', {}, label('Boost')),
           h('dd', { className: 'bar boost' }, this.boost),
-          h('dt', {}, 'Flaps'),
+          h('dt', {}, label('Flaps')),
           h('dd', { className: 'flaps' }, this.flaps.root),
         ),
       ),
-      h('div', { className: 'panel middle' }, h('span', {}, 'Hull'), h('div', { className: 'bar hull' }, this.hull), this.spares),
-      h('div', { className: 'panel right' }, h('div', { className: 'load' }, h('span', {}, 'Rockets'), this.rockets, h('span', {}, 'Smoke'), this.smoke), this.ammo.root),
+      h('div', { className: 'panel middle' }, h('span', {}, label('Hull')), h('div', { className: 'bar hull' }, this.hull), this.spares),
+      h('div', { className: 'panel right' }, h('div', { className: 'load' }, h('span', {}, label('Rockets')), this.rockets, h('span', {}, label('Smoke')), this.smoke), this.ammo.root),
     );
   }
 
@@ -169,7 +172,7 @@ export class GameHUD {
 
   notice(events: readonly GameEvent[], frame: Frame, ownId: string): void {
     const nameOf = (id: string): string =>
-      frame.mission.pilots.find((p) => p.id === id)?.callsign ?? (frame.structures.some((s) => s.id === id) ? 'Flak' : 'Raider');
+      frame.mission.pilots.find((p) => p.id === id)?.callsign ?? (frame.structures.some((s) => s.id === id) ? t('Flak') : t('Raider'));
     const battle = frame.mission.kind === 'duel';
     const won = battle ? ` +${KILL_POINTS}` : '';
     const lost = battle ? ` −${-CRASH_POINTS}` : '';
@@ -184,32 +187,32 @@ export class GameHUD {
           break;
         case 'aircraftDestroyed': {
           if (event.by === ownId) this.markers.confirmHit(true);
-          if (event.id === ownId) this.report(event.by === null ? `You crashed${lost}` : `${nameOf(event.by)} shot you down`, true);
-          else if (event.by === ownId) this.report(`You shot down ${withArticle(nameOf(event.id))}${won}`, true);
-          else this.report(event.by === null ? `${nameOf(event.id)} crashed` : `${nameOf(event.by)} shot down ${withArticle(nameOf(event.id))}`, false);
+          if (event.id === ownId) this.report(event.by === null ? t('You crashed') + lost : t('{0} shot you down', nameOf(event.by)), true);
+          else if (event.by === ownId) this.report(t('You shot down {0}', withArticle(nameOf(event.id))) + won, true);
+          else this.report(event.by === null ? t('{0} crashed', nameOf(event.id)) : t('{0} shot down {1}', nameOf(event.by), withArticle(nameOf(event.id))), false);
           break;
         }
         case 'nemesisFound': {
           const { nemesis, victim } = event;
-          if (victim === ownId) this.say(`${nameOf(nemesis)} is now your nemesis. Take revenge!`);
-          else if (nemesis === ownId) this.say(`You are now the nemesis of ${nameOf(victim)}`, true);
-          else this.report(`${nameOf(nemesis)} is now the nemesis of ${nameOf(victim)}`, false);
+          if (victim === ownId) this.say(t('{0} is now your nemesis. Take revenge!', nameOf(nemesis)));
+          else if (nemesis === ownId) this.say(t('You are now the nemesis of {0}', nameOf(victim)), true);
+          else this.report(t('{0} is now the nemesis of {1}', nameOf(nemesis), nameOf(victim)), false);
           break;
         }
         case 'revengeTaken':
-          if (event.by === ownId) this.say(`Revenge on ${nameOf(event.on)}!${bonusOf(event.points)}`, true);
-          else if (event.on === ownId) this.say(`${nameOf(event.by)} took revenge on you`);
-          else this.report(`${nameOf(event.by)} took revenge on ${nameOf(event.on)}`, false);
+          if (event.by === ownId) this.say(t('Revenge on {0}!', nameOf(event.on)) + bonusOf(event.points), true);
+          else if (event.on === ownId) this.say(t('{0} took revenge on you', nameOf(event.by)));
+          else this.report(t('{0} took revenge on {1}', nameOf(event.by), nameOf(event.on)), false);
           break;
         case 'streakReached': {
-          const bonus = bonusOf(frame.mission.rivalry?.bonus ?? 0);
-          if (event.by === ownId) this.say(`${event.kills} in a row! Now everybody is after you`, true);
-          else this.say(`${nameOf(event.by)}: ${event.kills} in a row. Stop them${bonus && ` for${bonus}`}!`);
+          const bonus = bonusOf(frame.mission.rivalry?.bonus ?? 0).trim();
+          if (event.by === ownId) this.say(t('{0} in a row! Now everybody is after you', event.kills), true);
+          else this.say(t(bonus ? '{0}: {1} in a row. Stop them for {2}!' : '{0}: {1} in a row. Stop them!', nameOf(event.by), event.kills, bonus));
           break;
         }
         case 'bountyClaimed':
-          if (event.by === ownId) this.say(`You ended the run of ${nameOf(event.on)}!${bonusOf(event.points)}`, true);
-          else this.report(`${nameOf(event.by)} ended ${event.on === ownId ? 'your run' : `the run of ${nameOf(event.on)}`}`, event.on === ownId);
+          if (event.by === ownId) this.say(t('You ended the run of {0}!', nameOf(event.on)) + bonusOf(event.points), true);
+          else this.report(event.on === ownId ? t('{0} ended your run', nameOf(event.by)) : t('{0} ended the run of {1}', nameOf(event.by), nameOf(event.on)), event.on === ownId);
           break;
         case 'killRewarded':
           if (event.id === ownId) this.reward(event);
@@ -218,20 +221,20 @@ export class GameHUD {
           if (event.by === ownId) this.markers.confirmHit(true);
           break;
         case 'objectiveCompleted':
-          this.say('Objective complete', true);
+          this.say(t('Objective complete'), true);
           break;
         case 'reinforcements':
-          this.say(event.text);
+          this.say(tell(event.text));
           break;
         case 'resupplied':
-          if (event.id === ownId) this.say('Repaired and rearmed', true);
+          if (event.id === ownId) this.say(t('Repaired and rearmed'), true);
           break;
         case 'aircraftChanged':
           this.announceAircraft(event.id, frame);
           break;
         case 'missionEnded':
-          if (frame.mission.kind === 'duel') this.say(frame.mission.ladder ? 'The tournament is over' : frame.mission.teams.length > 0 ? 'The battle is over' : 'The dogfight is over', true);
-          else this.say(event.outcome === 'completed' ? 'Mission complete' : 'Mission failed', event.outcome === 'completed');
+          if (frame.mission.kind === 'duel') this.say(t(frame.mission.ladder ? 'The tournament is over' : frame.mission.teams.length > 0 ? 'The battle is over' : 'The dogfight is over'), true);
+          else this.say(t(event.outcome === 'completed' ? 'Mission complete' : 'Mission failed'), event.outcome === 'completed');
           break;
         default:
           break;
@@ -267,7 +270,7 @@ export class GameHUD {
     this.updateMission(frame.mission, frame.own?.aircraft.id);
     if (frame.own) this.updateInstruments(frame.own);
     this.alert.classList.toggle('danger', frame.own?.threat != null && !frame.own.aircraft.smoking);
-    setText(this.alert, this.alertFor(frame, steering) || (steering.flaps && frame.own?.flapsHeldUp ? 'Too fast for flaps' : ''));
+    setText(this.alert, this.alertFor(frame, steering) || (steering.flaps && frame.own?.flapsHeldUp ? t('Too fast for flaps') : ''));
   }
 
   private updateInstruments(own: OwnFrame): void {
@@ -293,14 +296,14 @@ export class GameHUD {
     const pilot = mission.pilots.find((p) => p.id === id);
     const mine = own?.aircraft.id === id;
     if (!mission.ladder || !pilot) {
-      if (mine && own) this.say(`You now fly the ${AIRCRAFT_SPECS[own.aircraft.model].name}`, true);
+      if (mine && own) this.say(t('You now fly the {0}', AIRCRAFT_SPECS[own.aircraft.model].name), true);
       return;
     }
     const { model, next } = rungAt(mission.ladder, pilot.points);
     const { name } = AIRCRAFT_SPECS[model];
-    if (mine) this.say(next ? `Next aircraft: ${name}` : `Last aircraft: ${name}. Finish it!`, true);
-    else if (next) this.report(`${pilot.callsign} moves up to the ${name}`, false);
-    else this.say(`${pilot.callsign} is in the last aircraft!`);
+    if (mine) this.say(t(next ? 'Next aircraft: {0}' : 'Last aircraft: {0}. Finish it!', name), true);
+    else if (next) this.report(t('{0} moves up to the {1}', pilot.callsign, name), false);
+    else this.say(t('{0} is in the last aircraft!', pilot.callsign));
   }
 
   private updateMission(mission: MissionStatus, ownId?: string): void {
@@ -308,12 +311,13 @@ export class GameHUD {
     const { ladder, rivalry } = mission;
     if (versus && mission.pilots.length > 0) {
       const on = rivalry !== null;
-      if (this.rivalry !== null && this.rivalry !== on) this.say(on ? 'Rivalry is on' : 'Rivalry is off', on);
+      if (this.rivalry !== null && this.rivalry !== on) this.say(t(on ? 'Rivalry is on' : 'Rivalry is off'), on);
       this.rivalry = on;
     }
-    setText(this.step, versus ? (ladder ? TOURNAMENT_NAME : mission.teams.length > 0 ? 'Team battle' : 'Dogfight') : `Objective ${mission.objective + 1} of ${mission.objectiveCount}`);
-    if (this.objective.textContent !== mission.label) {
-      setText(this.objective, mission.label);
+    setText(this.step, versus ? (ladder ? TOURNAMENT_NAME : t(mission.teams.length > 0 ? 'Team battle' : 'Dogfight')) : t('Objective {0} of {1}', mission.objective + 1, mission.objectiveCount));
+    const objective = tell(mission.label);
+    if (this.objective.textContent !== objective) {
+      setText(this.objective, objective);
       const banner = this.objective.parentElement;
       banner?.getAnimations().forEach((animation) => animation.cancel());
       banner?.animate([{ scale: 1.35, color: '#ffc94a' }, { scale: 1 }], { duration: 1400, easing: 'ease-out' });
@@ -321,8 +325,8 @@ export class GameHUD {
     const counted = mission.total > 1 && !versus && mission.kind !== 'returnToBase';
     setText(this.progress, counted ? `${mission.done}/${mission.total}` : '');
     const self = mission.pilots.find((p) => p.id === ownId);
-    setText(this.note, ladder && self ? describeRung(ladder, self.points) : mission.note);
-    setText(this.spares, mission.spares === null ? '' : `${mission.spares} spare aircraft`);
+    setText(this.note, ladder && self ? describeRung(ladder, self.points) : tell(mission.note));
+    setText(this.spares, mission.spares === null ? '' : t('{0} spare aircraft', mission.spares));
 
     const scoreOf = (p: PilotRecord): number => (versus ? p.points : p.kills);
     const text = mission.pilots.length > 1 ? JSON.stringify([mission.teams, mission.pilots.map((p) => [p.id, scoreOf(p)]), rivalry?.streaks, rivalry?.feuds]) : '';
@@ -330,7 +334,7 @@ export class GameHUD {
       this.scoreText = text;
       const ranked = text ? [...mission.pilots].sort((a, b) => scoreOf(b) - scoreOf(a)) : [];
       const row = (name: string, score: number | string, livery: string, className = '', streak = 0): HTMLElement =>
-        h('li', { className, style: `--livery:${livery}` }, h('span', {}, name), streak > 0 ? h('em', {}, `${streak} in a row`) : null, h('b', {}, String(score)));
+        h('li', { className, style: `--livery:${livery}` }, h('span', {}, name), streak > 0 ? h('em', {}, t('{0} in a row', streak)) : null, h('b', {}, String(score)));
       // Small screens have room for four: the best, and always the own one.
       const place = ranked.findIndex((p) => p.id === ownId);
       const short = (p: PilotRecord): boolean => ranked.indexOf(p) < (place < SHORT_LIST ? SHORT_LIST : SHORT_LIST - 1) || p.id === ownId;
@@ -338,7 +342,7 @@ export class GameHUD {
         pilots.map((p) => row(p.callsign, ladder ? shortRung(ladder, p.points) : scoreOf(p), liveryOf(p.id, mission.pilots), `${short(p) ? '' : 'rest'} ${isNemesis(rivalry, p.id, ownId ?? '') ? 'nemesis' : ''}`, rivalry?.streaks.find(({ id }) => id === p.id)?.kills));
       this.scores.replaceChildren(
         ...mission.teams.flatMap(({ team, points }) => [
-          row(TEAM_NAMES[team], points, TEAM_COLOURS[team], 'team'),
+          row(teamName(team), points, TEAM_COLOURS[team], 'team'),
           ...rowsOf(ranked.filter((p) => p.team === team)),
         ]),
         ...rowsOf(ranked.filter((p) => p.team === null)),
@@ -351,18 +355,18 @@ export class GameHUD {
     if (!own || mission.phase !== 'active') return '';
     if (!own.aircraft.alive) {
       const record = mission.pilots.find((p) => p.id === own.aircraft.id);
-      if (record?.grounded) return 'No spare aircraft left. Your friends are still flying.';
-      return `New aircraft in ${Math.ceil(record?.relaunchIn ?? 0)}`;
+      if (record?.grounded) return t('No spare aircraft left. Your friends are still flying.');
+      return t('New aircraft in {0}', Math.ceil(record?.relaunchIn ?? 0));
     }
-    if (own.aircraft.smoking) return 'Hidden in smoke';
+    if (own.aircraft.smoking) return t('Hidden in smoke');
     if (own.threat !== null) {
-      return own.smoke > 0 ? `Rocket! Lay smoke${steering.usesTouch ? '' : ' with R'}` : 'Rocket! Turn hard';
+      return t(own.smoke === 0 ? 'Rocket! Turn hard' : steering.usesTouch ? 'Rocket! Lay smoke' : 'Rocket! Lay smoke with R');
     }
-    if (own.outsideAirspace) return 'Turning back to the battle';
-    if (own.stalling) return 'Too slow: lower the nose';
+    if (own.outsideAirspace) return t('Turning back to the battle');
+    if (own.stalling) return t('Too slow: lower the nose');
     const needsService = own.ammo < own.maxAmmo * 0.95 || own.rockets < own.maxRockets || own.smoke < own.maxSmoke || own.aircraft.health < 1;
-    if (own.overBase && needsService) return 'Repairing and rearming';
-    if (own.ammo === 0) return 'Out of ammunition. Rearm low over the runway.';
+    if (own.overBase && needsService) return t('Repairing and rearming');
+    if (own.ammo === 0) return t('Out of ammunition. Rearm low over the runway.');
     return '';
   }
 
@@ -384,11 +388,11 @@ export class GameHUD {
 /** Of the pilot at the screen. */
 const describeRung = (ladder: Ladder, points: number): string => {
   const { model, next, kills } = rungAt(ladder, points);
-  const after = next ? `then ${AIRCRAFT_SPECS[next].name}` : 'last aircraft';
-  return `${AIRCRAFT_SPECS[model].name} ${kills} of ${ladder.killsEach}, ${after}`;
+  const { name } = AIRCRAFT_SPECS[model];
+  return next ? t('{0} {1} of {2}, then {3}', name, kills, ladder.killsEach, AIRCRAFT_SPECS[next].name) : t('{0} {1} of {2}, last aircraft', name, kills, ladder.killsEach);
 };
 
-const withArticle = (name: string): string => (name === 'Raider' ? 'a raider' : name);
+const withArticle = (name: string): string => (name === t('Raider') ? t('a raider') : name);
 
 /** One mark for each rocket or smoke screen, faded when used. */
 const showPips = (box: HTMLElement, left: number, most: number): void => {

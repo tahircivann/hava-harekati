@@ -1,4 +1,5 @@
 import { h } from '../dom';
+import { inEveryLanguage, label, t, type Phrase } from '../language/language';
 
 const STICK_REACH = 58;
 
@@ -49,7 +50,7 @@ export class TouchControls {
       this.talk,
       tapButton('pause', 'Menu', () => this.onPause()),
       tapButton('look', 'View', () => this.onView()),
-      h('p', { className: 'rotate' }, 'Turn your phone sideways for a wider view.'),
+      h('p', { className: 'rotate' }, label('Turn your phone sideways for a wider view.')),
     );
     this.talk.hidden = true;
     // Without this the browser would also send mouse events, zoom, or select text.
@@ -110,8 +111,9 @@ export class TouchControls {
     this.base.classList.remove('held');
   }
 
-  private holdButton(control: Hold, label: string, spoken = label): HTMLButtonElement {
-    const button = h('button', { type: 'button', className: `touch-button ${control}`, ariaLabel: spoken }, label);
+  private holdButton(control: Hold, text: Phrase | '←' | '→', spoken?: Phrase): HTMLButtonElement {
+    const button = h('button', { type: 'button', className: `touch-button ${control}` }, text === '←' || text === '→' ? text : label(text));
+    if (spoken) inEveryLanguage(() => (button.ariaLabel = t(spoken)));
     button.addEventListener('pointerdown', (e) => {
       button.setPointerCapture(e.pointerId);
       button.classList.add('held');
@@ -127,8 +129,8 @@ export class TouchControls {
   }
 }
 
-const tapButton = (name: string, label: string, action: () => void): HTMLButtonElement => {
-  const button = h('button', { type: 'button', className: `touch-button ${name}` }, label);
+const tapButton = (name: string, text: Phrase, action: () => void): HTMLButtonElement => {
+  const button = h('button', { type: 'button', className: `touch-button ${name}` }, label(text));
   button.addEventListener('pointerup', action);
   return button;
 };

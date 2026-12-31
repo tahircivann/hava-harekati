@@ -26,6 +26,7 @@ import { Menu, type FlightContext, type MenuActions } from './menu/Menu';
 import { Diagnostics } from './Diagnostics';
 import { FullScreen } from './FullScreen';
 import { Radio } from './Radio';
+import { setLanguage } from './language/language';
 import { RivalBook, type Tally } from './RivalBook';
 import { GameRenderer } from './rendering/GameRenderer';
 import type { ModelLibrary } from './rendering/ModelLibrary';
@@ -320,6 +321,11 @@ export class App implements MenuActions {
   mapChanged(): void {
     saveSettings(this.settings);
     this.replaceSession(this.createDemo());
+  }
+
+  languageChanged(): void {
+    setLanguage(this.settings.language);
+    saveSettings(this.settings);
   }
 
   rulesChanged(): void {

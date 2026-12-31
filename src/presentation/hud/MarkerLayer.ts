@@ -4,6 +4,7 @@ import { interceptPoint } from '../../domain/shared/ballistics';
 import { addScaled, distance, forwardOf, type Vec3 } from '../../domain/shared/math';
 import { h } from '../dom';
 import { liveryOf } from '../liveries';
+import { t } from '../language/language';
 import { isNemesis, tagOf } from '../rivalry';
 
 export interface ScreenPoint {
@@ -143,7 +144,7 @@ export class MarkerLayer {
     const p = view(friend.position);
     if (!p.inFront) return;
     this.g.fillStyle = liveryOf(friend.id, frame.mission.pilots);
-    this.g.fillText(friend.callsign || 'Wingman', p.x, p.y - 20);
+    this.g.fillText(friend.callsign || t('Wingman'), p.x, p.y - 20);
   }
 
   /** Where to shoot so that the bullets meet the closest target ahead. */
@@ -191,7 +192,7 @@ export class MarkerLayer {
     g.stroke();
     if (onTarget) {
       g.fillStyle = YELLOW;
-      g.fillText('Fire rockets', p.x, p.y + r + 30);
+      g.fillText(t('Fire rockets'), p.x, p.y + r + 30);
     }
     g.lineWidth = 1.6;
     g.globalAlpha = 1;
@@ -280,7 +281,7 @@ export class MarkerLayer {
     g.lineWidth = 1.6;
     if (!locked) return;
     g.fillStyle = RED;
-    g.fillText('Locked', p.x, p.y - r - 8);
+    g.fillText(t('Locked on'), p.x, p.y - r - 8);
   }
 
   /** Rockets that follow the own aircraft. */

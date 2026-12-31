@@ -3,7 +3,8 @@ import type { Link } from '../application/GameSession';
 import type { ControlInput } from '../domain/flight/ControlInput';
 import { clamp, dot, forwardOf, wrapAngle } from '../domain/shared/math';
 import { h, setText } from './dom';
-import { VERSION } from './version';
+import { t } from './language/language';
+import { version } from './version';
 
 /** Seconds the report looks back. */
 const MEMORY = 60;
@@ -106,7 +107,7 @@ export class Diagnostics {
       this.wantedBefore = much;
       if (this.seconds.length > MEMORY) this.seconds.shift();
     }
-    setText(this.root, `${Math.round(fps)} FPS${delay === null ? '' : `, ${delay} ms to the host`}`);
+    setText(this.root, delay === null ? t('{0} FPS', Math.round(fps)) : t('{0} FPS, {1} ms to the host', Math.round(fps), delay));
     this.watchPace(fps);
     this.elapsed = 0;
     this.frames = 0;
@@ -118,12 +119,12 @@ export class Diagnostics {
     this.slowFor = fps < SLOW ? this.slowFor + 1 : 0;
     if (this.slowFor < SLOW_FOR || this.toldSlow) return;
     this.toldSlow = true;
-    this.tell(SOFTWARE.test(this.card) ? 'Turn on hardware acceleration in your browser' : 'The game runs slowly here: close other tabs');
+    this.tell(t(SOFTWARE.test(this.card) ? 'Turn on hardware acceleration in your browser' : 'The game runs slowly here: close other tabs'));
   }
 
   private watchHost(link: Link | null): void {
     const silent = (link?.silence ?? 0) > SILENCE;
-    if (silent && !this.toldSilence) this.tell('No word from the host: the connection is slow');
+    if (silent && !this.toldSilence) this.tell(t('No word from the host: the connection is slow'));
     this.toldSilence = silent;
   }
 
@@ -148,7 +149,7 @@ export class Diagnostics {
         .join(' ');
     return [
       'Hava Harekati report',
-      VERSION,
+      version(),
       ...Object.entries(facts).map(([name, value]) => `${name}: ${value}`),
       `graphics: ${this.card}`,
       `browser: ${navigator.userAgent}`,

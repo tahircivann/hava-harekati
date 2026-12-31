@@ -142,6 +142,7 @@ Raise `PROTOCOL_VERSION` in `src/application/protocol.ts` whenever messages or r
 | Handling, health or weapons of an aircraft | `src/domain/aircraft/AircraftSpec.ts` |
 | Aircraft that players can choose | `PLAYER_MODELS` in the same file, `MODEL_NAMES`, `NOZZLES` for a jet, `WING_TIP`, `ENGINE` and `PITCH`, and `CHARACTER` in the menu. The model comes from `tools/blender/build_models.py` |
 | Rockets | `ProjectileSystem.ts` (flight), `WeaponSystem.ts` (lock), `DamageResolver.ts` (damage) in `src/domain/combat/` |
+| Texts and their Turkish translation | `src/presentation/language/`. `t` is for texts of the interface: the compiler asks for a translation of every new one. The domain, the host and the network speak English, and `tell` translates that where it is shown, sentence by sentence, so friends in one room can use different languages |
 | Buildings, ships and flak | `src/domain/world/Structure.ts` |
 | How an aircraft follows the mouse or the stick | `src/domain/flight/FlightController.ts` |
 | Missions, and the rivals in a dogfight | `src/domain/mission/missions.ts` |
