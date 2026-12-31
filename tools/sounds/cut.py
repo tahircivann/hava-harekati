@@ -60,6 +60,16 @@ def even(x, seconds):
     return x / np.sqrt(power + 1e-9)
 
 
+def fading(x, seconds):
+    """Lets a sound die away steadily. What came back from hills and walls in the recording would else be heard as an echo."""
+    steady = even(x, 0.12)
+    t = np.arange(len(x)) / RATE
+    # The bang itself stays as it was.
+    start = np.minimum(1, np.maximum(0, (t - 0.05) / 0.06))
+    level_then = np.sqrt((x[round(0.03 * RATE) : round(0.11 * RATE)] ** 2).mean())
+    return x * (1 - start) + steady * level_then * np.exp(-(t - 0.05).clip(0) / seconds) * start
+
+
 def onsets(x, gap, share=0.45):
     """Where something bangs: jumps in loudness at least `gap` seconds apart."""
     step = RATE // 500
@@ -102,26 +112,27 @@ def machine_guns():
     heavy = load('249146', 12.48, 0.35)
     for n, start in enumerate(starts[1:7]):
         shot = ending(burst[round(start * RATE) :][: round(0.082 * RATE)], 0.03)
-        out = np.zeros(round(0.33 * RATE))
+        out = np.zeros(round(0.2 * RATE))
         add(out, shot)
         # What rings on after a shot can only be heard after the last one.
         tail = last[: len(out)].copy()
         ramp = round(0.052 * RATE)
         tail[:ramp] = 0
         tail[ramp : ramp + round(0.03 * RATE)] *= np.linspace(0, 1, round(0.03 * RATE)) ** 0.5
+        tail *= np.exp(-np.arange(len(tail)) / RATE / 0.07)
         add(out, tail)
-        add(out, ending(level(band(heavy, 0, 130)), 0.25), 0.45)
-        add(out, ending(level(band(heavy, 130, 900)), 0.2), 0.3)
-        save(f'machineGun{n + 1}', level(ending(np.tanh(out * 1.5), 0.12)))
+        add(out, ending(level(band(heavy, 0, 130)), 0.25)[: len(out)], 0.45)
+        add(out, ending(level(band(heavy, 130, 900)), 0.25)[: len(out)], 0.3)
+        save(f'machineGun{n + 1}', level(ending(np.tanh(out * 1.5), 0.11)))
 
 
 def cannons():
     burst = load('854186')
     for n, start in enumerate(onsets(burst, 0.2)[:3]):
-        shot = burst[round(start * RATE) :][: round(0.26 * RATE)]
+        shot = burst[round(start * RATE) :][: round(0.2 * RATE)]
         shot = level(shot + band(shot, 0, 120) * 1.3 + band(shot, 500) * 0.7)
         add(shot, crack(1500), 0.4)
-        save(f'cannon{n + 1}', level(ending(shot, 0.12)))
+        save(f'cannon{n + 1}', level(ending(shot, 0.13)))
 
 
 def rotary_cannon():
@@ -148,7 +159,9 @@ def rotary_cannon():
 def explosions():
     grenade = load('752629', 0, 0.35)
     for n, (name, start, speed) in enumerate((('187767', 0.13, 0.85), ('187767', 6.36, 0.8), ('187767', 0.13, 0.7))):
-        out = ending(load(name, start, 3.6, speed), 1.4)
+        whole = load(name, start, 2.6, speed)
+        # The crack is over at once, the deep rumble lasts.
+        out = ending(fading(band(whole, 700), 0.16) + fading(band(whole, 150, 700), 0.32) + fading(band(whole, 0, 150), 0.6), 1.2)
         out = level(out + band(out, 0, 90) * 0.5 + band(out, 700) * 0.9)
         add(out, ending(grenade, 0.2), 0.9, np.argmax(np.abs(out) > 0.4 * np.abs(out).max()) / RATE)
         save(f'explosion{n + 1}', level(np.tanh(out * 2.6), 0.98))

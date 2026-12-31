@@ -90,6 +90,7 @@ export class App implements MenuActions {
     this.input = new InputController(canvas, settings);
     this.renderer = new GameRenderer(canvas, models, terrain, this.input.usesTouch);
     this.renderer.chooseQuality(settings.quality);
+    this.renderer.flashes = settings.flashes;
     this.diagnostics = new Diagnostics(this.renderer.context, (text) => this.hud.say(text));
     this.sound = new SoundSystem(settings.volume);
     this.radio = new Radio({
@@ -348,6 +349,7 @@ export class App implements MenuActions {
     this.muted = false;
     this.showSpeed();
     this.renderer.chooseQuality(this.settings.quality);
+    this.renderer.flashes = this.settings.flashes;
     this.sound.setVolume(this.settings.volume);
     saveSettings(this.settings);
   }

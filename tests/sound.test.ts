@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { nextShot } from '../src/presentation/audio/cadence';
 import { closeLoop, filesOf, LOOP_SECONDS, RECORDED, trimStart } from '../src/presentation/audio/recordings';
 import type { ShotName } from '../src/presentation/audio/SoundBank';
-import { echo, engineLoop, explosion, gunShot, hitMark, jetLoop, metalHit, RATE, rocketLaunch, servo, smokeRelease, turbineLoop, windLoop, type Sound } from '../src/presentation/audio/synth';
+import { engineLoop, explosion, gunShot, hitMark, jetLoop, metalHit, RATE, rocketLaunch, servo, smokeRelease, turbineLoop, windLoop, type Sound } from '../src/presentation/audio/synth';
 
 const LOOPS: Record<string, Sound> = { radial: engineLoop('radial'), inline: engineLoop('inline'), twin: engineLoop('twin'), jet: jetLoop(false), afterburner: jetLoop(true), turbine: turbineLoop(), wind: windLoop() };
 const SHOTS: Record<string, Sound> = {
@@ -11,7 +11,6 @@ const SHOTS: Record<string, Sound> = {
   cannon: gunShot('cannon', 0),
   gatling: gunShot('gatling', 0),
   explosion: explosion(0),
-  echo: echo(),
   missile: rocketLaunch(true),
   rocket: rocketLaunch(false),
   metal: metalHit(0),

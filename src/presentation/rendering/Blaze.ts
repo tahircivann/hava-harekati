@@ -148,8 +148,11 @@ const fragmentShader = /* glsl */ `
         // The largest of all, so it has to be simple.
         if (r > 0.97) discard;
         float body = 1.0 - r;
-        colour = glowOf(vState.y + body * 0.5);
-        alpha = body * body * (1.0 + body * body * 2.0) * vState.z * (1.0 - t) * (1.0 - t);
+        // White in the middle, orange around it, with a few rays.
+        colour = glowOf(vState.y * (0.35 + body * 1.1) + body * 0.4);
+        vec2 ray = abs(mat2(vSeed.z, vSeed.w, -vSeed.w, vSeed.z) * vUv);
+        float rays = exp(-ray.x * 26.0) + exp(-ray.y * 26.0) + 0.6 * exp(-abs(ray.x - ray.y) * 22.0);
+        alpha = min(1.0, body * body * (0.45 + body * body * 2.6 + rays * 0.9)) * vState.z * (1.0 - t) * (1.0 - t);
       } else {
         if (r < 0.72 || r > 1.0) discard;
         float edge = smoothstep(0.7, 0.98, r) * smoothstep(1.0, 0.97, r);

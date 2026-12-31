@@ -527,6 +527,7 @@ export class Menu {
       slider('volume', 'Volume', 0, 1, settings.volume, (v) => (settings.volume = v)),
       check(touch ? 'Pulling the stick down raises the nose' : 'Mouse down raises the nose', settings.invertY, (on) => (settings.invertY = on)),
       touch ? null : check('A and D turn the aircraft instead of rolling it', settings.keysTurn, (on) => (settings.keysTurn = on)),
+      check('Bright flash when something explodes', settings.flashes, (on) => (settings.flashes = on)),
       check('Show frames per second (FPS) while flying', settings.showSpeed, (on) => (settings.showSpeed = on)),
       button('Your rivals', () => this.showRivals(() => this.showSettings(back))),
       button('Report a problem', () => this.showReport(() => this.showSettings(back))),

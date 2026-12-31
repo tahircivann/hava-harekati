@@ -83,6 +83,9 @@ interface Scenery {
   readonly sea: Sea;
 }
 
+/** Brightness of the picture, and how much a blast right in front adds to it for a moment. */
+const EXPOSURE = 1.02;
+const DAZZLED = 1.7;
 /** A rocket that hit an aircraft exploded this close to its middle, m. */
 const ROCKET_REACH = 20;
 /** How often an aircraft that was shot down with guns blows up at once. */
@@ -113,6 +116,7 @@ export class GameRenderer {
   private readonly wrecks: Wrecks;
   private lastFrame: Frame | null = null;
   private time = 0;
+  private readonly look = new Vector3();
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -124,7 +128,7 @@ export class GameRenderer {
     this.quality = new QualityGovernor(weakDevice);
     this.webgl = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.webgl.toneMapping = ACESFilmicToneMapping;
-    this.webgl.toneMappingExposure = 1.02;
+    this.webgl.toneMappingExposure = EXPOSURE;
     this.webgl.shadowMap.enabled = true;
     this.webgl.shadowMap.type = PCFShadowMap;
 
@@ -165,6 +169,11 @@ export class GameRenderer {
   get levelName(): string {
     const { pixelRatio, shadows } = this.quality.level;
     return `${pixelRatio}x${shadows ? '' : ' without shadows'}`;
+  }
+
+  /** Whether explosions light up the whole picture. */
+  set flashes(on: boolean) {
+    this.effects.dazzle.enabled = on;
   }
 
   chooseQuality(quality: Quality): void {
@@ -221,6 +230,7 @@ export class GameRenderer {
   render(frame: Frame, events: readonly GameEvent[], camera: PerspectiveCamera, hideOwn: boolean, dt: number, still = false): void {
     this.time += dt;
     if (this.quality.observe(dt)) this.applyQuality();
+    this.effects.watch(camera.position, camera.getWorldDirection(this.look));
     markHits(events, frame.aircraft, (id) => this.aircraft.get(id)?.skin);
     for (const event of events) this.show(event, events, frame);
     this.drawAircraft(frame, camera.position, dt, still);
@@ -232,6 +242,7 @@ export class GameRenderer {
     this.landingZone.visible = frame.mission.kind === 'returnToBase' && frame.mission.phase === 'active';
     this.landingZone.material.uniforms.uTime!.value = this.time;
     this.effects.update(dt);
+    this.webgl.toneMappingExposure = EXPOSURE * (1 + DAZZLED * this.effects.dazzle.level);
     this.scenery.sea.update(camera.position, dt);
     this.scenery.landscape.update(camera.position);
     const focus = frame.own?.aircraft.position ?? camera.position;

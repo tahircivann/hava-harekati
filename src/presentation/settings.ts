@@ -27,6 +27,8 @@ export interface Settings {
   keysTurn: boolean;
   /** Shows frames per second and the delay to the host. */
   showSpeed: boolean;
+  /** Explosions light up the whole picture for a moment. */
+  flashes: boolean;
   /** 0 .. 1 */
   volume: number;
   /** Number of campaign missions completed in a row from the start. */
@@ -51,6 +53,7 @@ export const DEFAULTS: Settings = {
   invertY: false,
   keysTurn: false,
   showSpeed: false,
+  flashes: true,
   volume: 0.7,
   progress: 0,
 };
@@ -72,6 +75,7 @@ export const loadSettings = (): Settings => {
         killsEach: TOURNAMENT_KILLS.find((kills) => kills === settings.rules.killsEach) ?? STANDARD_RULES.killsEach,
       },
       rivalry: settings.rivalry !== false,
+      flashes: settings.flashes !== false,
       map: MAP_IDS.find((map) => map === settings.map) ?? 'bay',
     };
   } catch {

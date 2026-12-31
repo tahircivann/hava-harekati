@@ -1,6 +1,7 @@
-import { Color, Object3D, type Texture, type Vector3 } from 'three';
-import { add, vec3, type Vec3 } from '../../domain/shared/math';
+import { Color, Object3D, Vector3, type Texture } from 'three';
+import { add, clamp, vec3, type Vec3 } from '../../domain/shared/math';
 import { Blaze, KIND, type Puff } from './Blaze';
+import { Dazzle } from './Dazzle';
 import { Sprites } from './Sprites';
 
 const CAPACITY = 2600;
@@ -14,6 +15,10 @@ const DUST = new Color('#b99f74');
 const SPRAY = new Color('#eef7f6');
 
 const STILL = vec3(0, 0, 0);
+
+/** The light of an explosion looks no smaller beyond this distance, m, up to the given factor. */
+const GLARE_DISTANCE = 170;
+const GLARE_MOST = 3;
 
 /** What a blast has around it. */
 export type Where = 'air' | 'ground' | 'water';
@@ -46,6 +51,9 @@ export class Effects {
   readonly object = new Object3D();
   /** Share of the pieces of an explosion that are drawn, for weak machines. */
   detail = 1;
+  readonly dazzle = new Dazzle();
+  private readonly eye = new Vector3();
+  private readonly look = new Vector3(0, 0, -1);
   /** Everything that burns or was thrown up by something heavy. */
   private readonly blaze: Blaze;
   /** Small and short-lived things. */
@@ -61,6 +69,12 @@ export class Effects {
       mesh.renderOrder = 6;
       this.object.add(mesh);
     }
+  }
+
+  /** From where the player looks where to. Call before anything explodes. */
+  watch(eye: Vector3, look: Vector3): void {
+    this.eye.copy(eye);
+    this.look.copy(look);
   }
 
   /** Gunfire then does without, or it would push out the smoke of burning things. */
@@ -80,12 +94,14 @@ export class Effects {
 
   clear(): void {
     this.blaze.clear();
+    this.dazzle.clear();
     this.particles.length = 0;
     this.oldest = 0;
   }
 
   update(dt: number): void {
     this.blaze.update(dt);
+    this.dazzle.step(dt);
     let count = 0;
     const { particles } = this;
     for (let i = 0; i < particles.length; i++) {
@@ -120,12 +136,16 @@ export class Effects {
     const reach = Math.sqrt(scale);
     const high = where !== 'air';
     const start = { at: high ? vec3(at.x, at.y + 3 * scale, at.z) : at, delay };
+    const way = new Vector3(at.x, at.y, at.z).sub(this.eye);
+    const gap = way.length();
+    if (delay === 0) this.dazzle.flash(scale, gap, gap > 1 ? way.dot(this.look) / gap : 1);
     /** The ground would cut a large glow in half. */
-    const glare = high ? 0.6 * scale : scale;
+    const glare = (high ? 0.6 * scale : scale) * clamp(gap / GLARE_DISTANCE, 1, GLARE_MOST) * (this.dazzle.enabled ? 1 : 0.5);
     /** Hot air has only one way to go there. */
     const lift = high ? 13 : 6;
-    this.puff({ ...start, kind: KIND.flash, life: 0.13, from: 58 * glare, to: 74 * glare, heat: 1.3 });
-    this.puff({ ...start, kind: KIND.flash, life: 0.45, from: 72 * glare, to: 88 * glare, heat: 0.4, opacity: 0.35 });
+    this.puff({ ...start, kind: KIND.flash, life: 0.2, from: 34 * glare, to: 46 * glare, heat: 1.7 });
+    this.puff({ ...start, kind: KIND.flash, life: 0.32, from: 80 * glare, to: 104 * glare, heat: 1.2 });
+    this.puff({ ...start, kind: KIND.flash, life: 0.8, from: 84 * glare, to: 100 * glare, heat: 0.5, opacity: 0.45 });
     if (delay === 0) this.puff({ ...start, kind: KIND.ring, life: 0.32, from: 12 * scale, to: 95 * scale, opacity: 0.13 });
 
     /** Off the ground, a blast has only one half to go to. */

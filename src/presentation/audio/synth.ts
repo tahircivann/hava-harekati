@@ -261,7 +261,7 @@ const GUNS: Readonly<Record<GunKind, Gun>> = {
   gatling: { seconds: 0.3, width: 0.0016, gas: 0.009, frame: 96, rounds: [0, 1, 2, 3, 4].map((n) => n * ROTARY), loose: 0.0006 },
 };
 
-/** One shot as the pilot hears it: blast, reflections, burning gas, the shaken airframe and the breech. The echo comes from echo(). */
+/** One shot as the pilot hears it: blast, reflections, burning gas, the shaken airframe and the breech. */
 export const gunShot = (kind: GunKind, variant: number): Sound => {
   const { seconds, width, gas, frame, rounds, loose } = GUNS[kind];
   const random = createRandom(200 + variant * 7 + Math.round(width * 1e5));
@@ -287,28 +287,6 @@ export const gunShot = (kind: GunKind, variant: number): Sound => {
   mix(loud, fading(closing(noise(seconds, random), 2200, 300, 0.07), seconds * 0.2, 0.01), 0.9);
   const end = loud.length;
   return level([filter(loud, 'highpass', 32).map((x, i) => x * Math.min(1, (end - i) / (RATE * 0.12)))], 0.95);
-};
-
-/** What hills, water and clouds give back of one sharp bang: single echoes that melt into a long roll. For a convolver. */
-export const echo = (): Sound => {
-  const seconds = 2.8;
-  return level(
-    [0, 1].map((side) => {
-      const random = createRandom(610 + side);
-      const roll = closing(noise(seconds, random), 3000, 260, 0.45);
-      const waves = wander(roll.length, 9, 0.75, random);
-      const out = roll.map((x, i) => {
-        const t = i / RATE;
-        return x * waves[i]! * Math.min(1, t / 0.09) * Math.exp(-t / 0.52) * Math.min(1, (seconds - t) / 0.5);
-      });
-      // Not at the same moment for both ears, so they come from somewhere.
-      for (const [at, gain] of [[0.085, 0.8], [0.17, 0.65], [0.29, 0.5], [0.46, 0.38], [0.71, 0.24]] as const) {
-        mix(out, fading(closing(noise(0.12, random), 2600 - at * 2400, 300, 0.05), 0.022, 0.004), gain, at * (1 + side * 0.13) + random() * 0.02);
-      }
-      return out;
-    }),
-    0.9,
-  );
 };
 
 /** Bang, burning fuel, a long rumble and falling pieces. */

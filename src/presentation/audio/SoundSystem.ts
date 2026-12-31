@@ -1,11 +1,10 @@
 import type { AircraftFrame, Frame } from '../../application/Frame';
 import { AIRCRAFT_SPECS } from '../../domain/aircraft/AircraftSpec';
 import type { GameEvent } from '../../domain/shared/events';
-import { clamp, distance, dot, lerp, scale, subtract, ZERO, type Vec3 } from '../../domain/shared/math';
+import { clamp, distance, dot, scale, subtract, ZERO, type Vec3 } from '../../domain/shared/math';
 import { nextShot } from './cadence';
 import { EngineVoice } from './EngineVoice';
 import { SoundBank, type ShotName } from './SoundBank';
-import { echo, RATE } from './synth';
 
 /** Where the player listens from: the camera. */
 export interface Listener {
@@ -14,9 +13,11 @@ export interface Listener {
 }
 
 const SPEED_OF_SOUND = 340;
+/** An explosion is heard sooner than in nature, or nobody would feel that flash and bang belong together. */
+const SPEED_OF_BANG = 1500;
 /** Metres at which a sound has half its volume, and at which it is gone. */
 const GUN = { half: 90, reach: 1100 };
-const BANG = { half: 190, reach: 3200 };
+const BANG = { half: 280, reach: 3200 };
 const ENGINE = { half: 70, reach: 650 };
 /** Other aircraft whose engines are heard at the same time. */
 const NEIGHBOURS = 2;
@@ -24,11 +25,6 @@ const NEIGHBOURS = 2;
 const MOST_SHOTS = 26;
 /** Share of the volume that is left while a friend talks. */
 const DUCKED = 0.35;
-/** How strongly the landscape answers. Things that are not in here are not loud enough. */
-const ECHO: Readonly<Partial<Record<ShotName, number>>> = { machineGun: 1, cannon: 1.3, gatling: 1, explosion: 1.3, rocket: 0.7, missile: 0.8 };
-/** Height in metres above which little of an echo comes back, and how much that is. */
-const ECHO_HEIGHT = 900;
-const ECHO_HIGH = 0.35;
 /** Leaves everything below `knee` alone and bends the rest so that it never reaches 1. */
 const CEILING_INPUT = 2;
 const CEILING = Float32Array.from({ length: 2049 }, (_, i) => {
@@ -48,7 +44,6 @@ export class SoundSystem {
   private master: GainNode | null = null;
   private ears: BiquadFilterNode | null = null;
   private bank: SoundBank | null = null;
-  private landscape: GainNode | null = null;
   /** When the last shot of everybody who fires was played. */
   private readonly bursts = new Map<string, number>();
   private wind: { source: AudioBufferSourceNode; tone: BiquadFilterNode; gain: GainNode } | null = null;
@@ -93,11 +88,6 @@ export class SoundSystem {
     ceiling.curve = CEILING;
     limiter.connect(half).connect(ceiling).connect(context.destination);
     this.bank = new SoundBank(context);
-    this.landscape = context.createGain();
-    const convolver = context.createConvolver();
-    this.landscape.connect(convolver).connect(this.master);
-    // Takes a moment to compute, which the click that started all this should not have to wait for.
-    setTimeout(() => (convolver.buffer = echoBuffer(context)), 200);
   }
 
   setVolume(volume: number): void {
@@ -125,7 +115,7 @@ export class SoundSystem {
           const now = this.context.currentTime;
           const at = nextShot(this.bursts.get(event.by) ?? 0, now, 1 / (model ? AIRCRAFT_SPECS[model].gun.roundsPerSecond : FLAK_RATE));
           this.bursts.set(event.by, at);
-          if (event.by === ownId) this.shot(gun, gun === 'cannon' ? 0.62 : 0.5, 1, 0, 16000, at - now);
+          if (event.by === ownId) this.shot(gun, gun === 'cannon' ? 0.8 : 0.62, 1, 0, 16000, at - now);
           else this.shotFrom(gun, 0.8, event.origin, listener, GUN, 1, at - now);
           break;
         }
@@ -207,7 +197,6 @@ export class SoundSystem {
       this.own ??= new EngineVoice(context, bank, master, own.aircraft.model);
       this.own.set({ throttle: own.throttle, speed: own.aircraft.speed, boosting: own.aircraft.boosting, volume: 0.5, doppler: 1, pan: 0, clarity: 16000 });
     }
-    this.landscape?.gain.setTargetAtTime(lerp(1, ECHO_HIGH, clamp(listener.position.y / ECHO_HEIGHT, 0, 1)), now, 0.3);
     this.hearNeighbours(frame, muted, listener);
     this.blow(own?.aircraft ?? null, now);
     this.warn(own, now);
@@ -295,7 +284,7 @@ export class SoundSystem {
   private shotFrom(name: ShotName, volume: number, at: Vec3, { position, right }: Listener, range: typeof GUN, rate = 1, delay = 0): void {
     const gap = distance(at, position);
     const pan = gap > 1 ? (dot(subtract(at, position), right) / gap) * 0.8 : 0;
-    this.shot(name, volume * loudness(gap, range), rate, pan, clarity(gap), delay + gap / SPEED_OF_SOUND);
+    this.shot(name, volume * loudness(gap, range), rate, pan, clarity(gap), delay + gap / (range === BANG ? SPEED_OF_BANG : SPEED_OF_SOUND));
   }
 
   private shot(name: ShotName, volume: number, rate = 1, pan = 0, highest = 16000, delay = 0): void {
@@ -320,13 +309,6 @@ export class SoundSystem {
       end = end.connect(place);
     }
     end.connect(master);
-    const answer = ECHO[name];
-    if (answer && this.landscape) {
-      const send = context.createGain();
-      send.gain.value = answer;
-      end.connect(send).connect(this.landscape);
-      end = send;
-    }
     this.playing += 1;
     source.onended = () => {
       this.playing -= 1;
@@ -371,21 +353,6 @@ export class SoundSystem {
 }
 
 const loudness = (gap: number, { half, reach }: typeof GUN): number => (half / (half + gap)) * clamp((reach - gap) / (reach * 0.3), 0, 1);
-
-/** A convolver only takes the rate of the context. The echo has no high notes, so straight lines between its samples will do. */
-const echoBuffer = (context: BaseAudioContext): AudioBuffer => {
-  const channels = echo();
-  const step = RATE / context.sampleRate;
-  const buffer = context.createBuffer(channels.length, Math.floor((channels[0]!.length - 1) / step), context.sampleRate);
-  channels.forEach((channel, c) => {
-    const data = buffer.getChannelData(c);
-    for (let i = 0; i < data.length; i++) {
-      const at = Math.floor(i * step);
-      data[i] = lerp(channel[at]!, channel[at + 1]!, i * step - at);
-    }
-  });
-  return buffer;
-};
 
 /** Air swallows the high notes first. */
 const clarity = (gap: number): number => 350 + 15000 * Math.exp(-gap / 330);

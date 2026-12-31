@@ -31,7 +31,9 @@ const PUSH_FOV = 7;
 const PUSH_BACK = 0.6;
 const PUSH_SHAKE = 0.1;
 /** From how far one feels an explosion, m. */
-const BLAST_REACH: Partial<Record<GameEvent['type'], number>> = { bombExploded: 420, structureDestroyed: 420, aircraftDestroyed: 260, rocketExploded: 130 };
+const BLAST_REACH: Partial<Record<GameEvent['type'], number>> = { bombExploded: 700, structureDestroyed: 900, aircraftDestroyed: 700, rocketExploded: 220 };
+/** Extra jolt for the one who did it. */
+const OWN_WORK = 0.2;
 
 export class CameraController {
   readonly camera = new PerspectiveCamera(BASE_FOV, 1, 2, 12000);
@@ -87,8 +89,9 @@ export class CameraController {
       if (event.type === 'playerLaunched' && event.id === ownId) this.settled = false;
       const reach = BLAST_REACH[event.type];
       if (reach && 'position' in event) {
-        const near = 1 - distance(event.position, this.camera.position) / reach;
-        this.shake = Math.min(1, this.shake + Math.max(0, near) * 0.7);
+        const near = Math.sqrt(Math.max(0, 1 - distance(event.position, this.camera.position) / reach));
+        const mine = near > 0 && 'by' in event && event.by === ownId ? OWN_WORK : 0;
+        this.shake = Math.max(this.shake, Math.min(1, near * 0.75 + mine));
       }
     }
   }
