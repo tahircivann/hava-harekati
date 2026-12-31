@@ -2,10 +2,10 @@ import type { FlightProfile } from '../flight/FlightController';
 import { vec3, type Vec3 } from '../shared/math';
 
 /** Aircraft that players can choose. */
-export type PlayerModel = 'kestrel' | 'swift' | 'heron' | 'f16' | 'spitfire' | 'kaan';
+export type PlayerModel = 'kestrel' | 'swift' | 'heron' | 'f16' | 'spitfire' | 'bf109' | 'kaan';
 export type AircraftModel = PlayerModel | 'shrike' | 'pelican';
 
-export const PLAYER_MODELS: readonly PlayerModel[] = ['kestrel', 'swift', 'heron', 'f16', 'spitfire', 'kaan'];
+export const PLAYER_MODELS: readonly PlayerModel[] = ['kestrel', 'swift', 'heron', 'f16', 'spitfire', 'bf109', 'kaan'];
 
 /** Choices come from other machines and from storage. Anything unknown becomes the all-rounder. */
 export const toPlayerModel = (raw: unknown): PlayerModel => PLAYER_MODELS.find((model) => model === raw) ?? 'kestrel';
@@ -200,6 +200,36 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
       response: 5.8,
     },
     hull: vec3(5.6, 1.5, 4.8),
+  },
+  bf109: {
+    model: 'bf109',
+    name: 'Bf 109',
+    maxHealth: 84,
+    maxAmmo: 340,
+    maxBombs: 0,
+    maxRockets: 2,
+    rocket: PLAIN_ROCKET,
+    maxSmoke: 3,
+    // One cannon that fires through the hub of the propeller: it hits exactly where the nose points.
+    gun: {
+      damage: 11,
+      roundsPerSecond: 10,
+      muzzleSpeed: 480,
+      spread: 0.002,
+      muzzles: [vec3(0, 0, -4.2)],
+    },
+    // Small wings and a strong engine: it gains speed and height quickly, but needs more room to turn than a Spitfire.
+    flight: {
+      maxSpeed: 105,
+      boostSpeed: 150,
+      boostSeconds: PROPELLER_BOOST,
+      acceleration: 9.8,
+      maxLoad: 7.3,
+      cornerSpeed: 74,
+      rollRate: 3.2,
+      response: 5.2,
+    },
+    hull: vec3(5, 1.5, 4.6),
   },
   kaan: {
     model: 'kaan',

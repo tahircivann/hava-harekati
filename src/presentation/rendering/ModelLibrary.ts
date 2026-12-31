@@ -29,6 +29,7 @@ const MODEL_NAMES: readonly ModelName[] = [
   'heron',
   'f16',
   'spitfire',
+  'bf109',
   'kaan',
   'shrike',
   'pelican',
@@ -73,7 +74,7 @@ const CAMOUFLAGE_ROUGHNESS = 0.46;
 const COATED = 'Falcon';
 const COATED_ROUGHNESS = 0.49;
 /** GLB materials of aircraft that get a camouflage pattern, and those that are not painted at all. */
-const CAMOUFLAGED: ReadonlySet<string> = new Set(['Drab', 'Slate', 'Maroon', 'Olive', 'Earth']);
+const CAMOUFLAGED: ReadonlySet<string> = new Set(['Drab', 'Slate', 'Maroon', 'Olive', 'Earth', 'Dusk']);
 const BARE: ReadonlySet<string> = new Set(['Silver', 'Steel']);
 /** The pilot is not made of sheet metal, and no wear shows on the flag. */
 const SOFT: ReadonlySet<string> = new Set(['Leather', 'Skin', 'Flag', 'FlagWhite']);

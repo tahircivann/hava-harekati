@@ -420,7 +420,7 @@ const createTeamBattle = (map: MapId, id: string, place: string, rules = STANDAR
     { callsign: 'Poyraz', model: 'kestrel', skill: 'regular' },
     { callsign: 'Lodos', model: 'f16', skill: 'regular' },
     { callsign: 'Karayel', model: 'heron', skill: 'regular' },
-    { callsign: 'Meltem', model: 'kestrel', skill: 'rookie' },
+    { callsign: 'Meltem', model: 'bf109', skill: 'rookie' },
     { callsign: 'Bora', model: 'kaan', skill: 'rookie' },
     { callsign: 'Samyeli', model: 'spitfire', skill: 'regular' },
     { callsign: 'Tayfun', model: 'heron', skill: 'rookie' },

@@ -103,6 +103,7 @@ const CHARACTER: Readonly<Record<PlayerModel, string>> = {
   heron: 'Tough, with sixteen rockets, but it turns slowly',
   f16: 'Jet with four homing rockets, one hit each, but it turns wide',
   spitfire: 'Turns tightest of all with hard-hitting cannon, but little ammunition',
+  bf109: 'Gains speed quickly, with one precise cannon in the nose, but it turns wider than a Spitfire',
   kaan: 'Fastest of all, and homing rockets need twice as long to lock on to it. Four of its own, but it is a large target',
 };
 

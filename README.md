@@ -38,7 +38,7 @@ On phones and tablets, steer with the left thumb and use the buttons on the righ
 - **Rudder (Q / E):** swings the nose sideways with the wings nearly level, and the yellow ring goes along. Good for small aiming corrections. It costs some speed.
 - **Flaps (G):** lower them for slow, tight turns and raise them to go fast. You can see them move on the wings and in the **Flaps** gauge. Above about 300 km/h the air pushes them back up.
 - **Aiming:** shoot at the yellow circle ahead of a raider, not at the raider.
-- **Plain rockets (Kestrel, Swift, Heron, Spitfire):** they fly straight to where the nose points. Dive at a target on the ground, and fire when the ring around the crosshair turns yellow. Hold the button for a salvo. They are hard to hit an aircraft with, but one brings down a light one and two any other.
+- **Plain rockets (Kestrel, Swift, Heron, Spitfire, Bf 109):** they fly straight to where the nose points. Dive at a target on the ground, and fire when the ring around the crosshair turns yellow. Hold the button for a salvo. They are hard to hit an aircraft with, but one brings down a light one and two any other.
 - **Homing rockets (F-16 and KAAN):** keep an enemy near the crosshair until the diamond turns red and says **Locked**, then fire. The rocket follows its target. One hit brings down any aircraft. Without a lock it flies straight ahead. It cannot lock through hills or smoke. In missions it also locks on buildings and ships.
 - **Smoke (R):** for four seconds nobody can aim at you, you vanish from enemy radar, and rockets lose you. Use it when you see **Rocket!**, not before.
 - **Hiding (Kaçkar mountains):** in battles you cannot see or lock enemies behind a mountain, and neither can they. The radar shows where you last saw them. If you have seen nobody for a while, it shows everybody again.
@@ -50,7 +50,7 @@ Pause and choose **Not turning, or stuttering?**. The page shows a short report 
 
 Press **I** to see the frames per second while you fly. If you want A and D to turn the aircraft like the arrow keys instead of rolling it, switch that on under **Controls and settings**.
 
-You can choose between six aircraft:
+You can choose between seven aircraft:
 
 | Aircraft | Character |
 | --- | --- |
@@ -59,6 +59,7 @@ You can choose between six aircraft:
 | Heron | Tough and slow to turn, 16 plain rockets |
 | F-16 | Fast jet with four homing rockets. Light armour, and it turns wide |
 | Spitfire | Turns tightest of all and its cannon hit hard. Light armour, little ammunition, 2 plain rockets |
+| Bf 109 | Gains speed quickly. One precise cannon in the nose, 2 plain rockets. Light armour, and it turns wider than a Spitfire |
 | KAAN | Stealth jet with two engines, the fastest of all. Homing rockets need twice as long to lock on to it. It carries four of its own inside, but it is a large target |
 
 The graphics adapt to the speed of your device. You can set a fixed level under **Controls and settings**.

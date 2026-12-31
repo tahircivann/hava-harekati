@@ -11,7 +11,7 @@ import type { Faction } from '../domain/shared/Faction';
 import type { Pilot } from './GameSimulation';
 
 /** Raise whenever messages or game rules change, so old and new builds do not meet in one room. */
-export const PROTOCOL_VERSION = 24;
+export const PROTOCOL_VERSION = 25;
 
 export interface AircraftState {
   readonly id: string;

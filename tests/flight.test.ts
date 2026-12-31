@@ -313,12 +313,22 @@ describe('the choice of aircraft', () => {
     expect(turned('f16')).toBeGreaterThan(turned('kaan'));
   });
 
+  it('has a price: the Bf 109 runs away from a Spitfire, but turns wider than it and than the Swift, and carries little', () => {
+    const { bf109, spitfire, swift, kestrel } = AIRCRAFT_SPECS;
+    expect(bf109.flight.boostSpeed).toBeGreaterThan(spitfire.flight.boostSpeed);
+    expect(bf109.flight.acceleration).toBeGreaterThan(spitfire.flight.acceleration);
+    expect(bf109.gun.spread).toBeLessThan(spitfire.gun.spread);
+    expect(turned('bf109')).toBeLessThan(turned('swift'));
+    expect(bf109.flight.boostSpeed).toBeLessThan(swift.flight.boostSpeed);
+    expect(bf109.maxHealth).toBeLessThan(kestrel.maxHealth);
+  });
+
   it('has a price: the Spitfire turns best, but others are faster, tougher and carry more', () => {
     const { flight, maxHealth, maxAmmo, maxRockets } = AIRCRAFT_SPECS.spitfire;
     for (const model of PLAYER_MODELS.filter((m) => m !== 'spitfire')) {
       expect(turned('spitfire')).toBeGreaterThan(turned(model));
       expect(maxAmmo).toBeLessThan(AIRCRAFT_SPECS[model].maxAmmo);
-      expect(maxRockets).toBeLessThan(AIRCRAFT_SPECS[model].maxRockets);
+      expect(maxRockets).toBeLessThanOrEqual(AIRCRAFT_SPECS[model].maxRockets);
     }
     expect(flight.boostSpeed).toBeLessThan(AIRCRAFT_SPECS.swift.flight.boostSpeed);
     expect(maxHealth).toBeLessThan(AIRCRAFT_SPECS.kestrel.maxHealth);

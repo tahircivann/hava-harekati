@@ -31,10 +31,10 @@ There are no audio files. `audio/synth.ts` computes every sound as plain numbers
 ### Words used in the code
 
 - **Guard**: the players' side. **Raiders**: the enemy side.
-- **Kestrel**, **Swift**, **Heron**, **F-16**, **Spitfire**, **KAAN**: the aircraft players can choose (`PLAYER_MODELS`). **Shrike**: the raider fighter. **Pelican**: the raider bomber.
+- **Kestrel**, **Swift**, **Heron**, **F-16**, **Spitfire**, **Bf 109**, **KAAN**: the aircraft players can choose (`PLAYER_MODELS`). **Shrike**: the raider fighter. **Pelican**: the raider bomber.
 - **Structure**: anything on the ground or at anchor that can be hit or defended.
 - **Group**: a name that mission objectives use for their targets.
-- **Rocket**: `PLAIN_ROCKET` flies straight ahead (Kestrel, Swift, Heron, Spitfire). `HOMING_ROCKET` follows a target (F-16, KAAN), and its **seeker** needs a **lock** first.
+- **Rocket**: `PLAIN_ROCKET` flies straight ahead (Kestrel, Swift, Heron, Spitfire, Bf 109). `HOMING_ROCKET` follows a target (F-16, KAAN), and its **seeker** needs a **lock** first.
 - **Stealth**: seekers need twice as long to lock on to such an aircraft (KAAN), and it carries its rockets inside.
 - **Bomb**: only the Pelican still carries them.
 - **Smoke**: a screen that hides the aircraft that lays it (`Aircraft.hidden`).
