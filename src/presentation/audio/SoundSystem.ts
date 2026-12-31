@@ -25,7 +25,7 @@ const MOST_SHOTS = 26;
 /** Share of the volume that is left while a friend talks. */
 const DUCKED = 0.35;
 /** How strongly the landscape answers. Things that are not in here are not loud enough. */
-const ECHO: Readonly<Partial<Record<ShotName, number>>> = { machineGun: 1.3, cannon: 1.9, gatling: 1.2, explosion: 1.7, rocket: 0.7, missile: 0.8 };
+const ECHO: Readonly<Partial<Record<ShotName, number>>> = { machineGun: 1, cannon: 1.3, gatling: 1, explosion: 1.3, rocket: 0.7, missile: 0.8 };
 /** Height in metres above which little of an echo comes back, and how much that is. */
 const ECHO_HEIGHT = 900;
 const ECHO_HIGH = 0.35;
@@ -42,7 +42,7 @@ const FLAK_RATE = 4;
 
 const GUNS: Readonly<Partial<Record<AircraftFrame['model'], ShotName>>> = { spitfire: 'cannon', bf109: 'cannon', heron: 'cannon', f16: 'gatling', kaan: 'gatling' };
 
-/** All sounds are computed when the game starts (see synth.ts), so there are no audio files to load or license. */
+/** Turns what happens into sound: recordings (recordings.ts) for guns, engines and explosions, computed sounds (synth.ts) for the rest. */
 export class SoundSystem {
   private context: AudioContext | null = null;
   private master: GainNode | null = null;

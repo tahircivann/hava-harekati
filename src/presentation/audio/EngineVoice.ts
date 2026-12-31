@@ -70,7 +70,7 @@ export class EngineVoice {
     this.place.pan.setTargetAtTime(clamp(pan, -1, 1), now, 0.05);
     if (ENGINE[this.model] === 'jet') {
       this.run('jet', (0.8 + throttle * 0.28) * pitch, 0.42 + throttle * 0.3);
-      this.run('turbine', (0.72 + throttle * 0.36) * pitch, 0.05);
+      this.run('turbine', (0.72 + throttle * 0.36) * pitch, 0.04);
       this.run('afterburner', pitch, boost * 0.75);
       this.tone.frequency.setTargetAtTime(Math.min(clarity, 2600 + throttle * 4200 + boost * 5000), now, 0.2);
       return;
