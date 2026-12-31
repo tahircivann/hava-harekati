@@ -17,15 +17,32 @@ const OPEN_AGAIN = 1500;
 const LONG_AWAY = 20_000;
 
 /**
+ * STUN servers tell a browser its address on the internet. If two networks do not let each other in
+ * all the same, only a TURN server helps, which passes everything on. The free public ones of PeerJS come
+ * without any promise; set VITE_TURN_URLS (separated by commas), VITE_TURN_USERNAME and VITE_TURN_CREDENTIAL
+ * at build time to add your own. They end up in the published page, where everybody can read them.
+ */
+const iceServers = (): RTCIceServer[] => {
+  const { VITE_TURN_URLS: urls, VITE_TURN_USERNAME: username = '', VITE_TURN_CREDENTIAL: credential = '' } = import.meta.env as Record<string, string | undefined>;
+  return [
+    { urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
+    ...(urls
+      ? [{ urls: urls.split(',').map((url) => url.trim()), username, credential }]
+      : [{ urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' }]),
+  ];
+};
+
+/**
  * Browsers find each other through a PeerJS broker and then talk directly over WebRTC. By default
  * this is the free public broker; set VITE_PEER_HOST (and VITE_PEER_PORT) at build time to use
  * your own.
  */
 const brokerOptions = (): PeerOptions => {
   const host: string | undefined = import.meta.env.VITE_PEER_HOST;
-  if (!host) return {};
+  const config = { iceServers: iceServers() };
+  if (!host) return { config };
   const port = Number(import.meta.env.VITE_PEER_PORT || 443);
-  return { host, port, path: '/', secure: port === 443 };
+  return { host, port, path: '/', secure: port === 443, config };
 };
 
 const randomCode = (): string =>
@@ -62,6 +79,18 @@ const errorOf = (type: string): ConnectionError => {
       return new ConnectionError(`The connection service cannot be reached. Check your internet connection. (${type})`);
   }
 };
+
+/** Which ways out of the own network the browser has found, for reports: "relay" is a TURN server. */
+const waysOut = (connection: RTCPeerConnection): string => {
+  const sdp = connection.localDescription?.sdp ?? '';
+  return ['host', 'srflx', 'relay'].filter((type) => sdp.includes(`typ ${type}`)).join(' ') || 'none';
+};
+
+/** Why nothing came of a connection to a room that exists. */
+const failureOf = (connection: RTCPeerConnection): ConnectionError =>
+  connection.remoteDescription
+    ? new ConnectionError(`Your network and the network of the host do not let each other in. Try another network, such as a mobile hotspot, or let somebody else open the room. (${waysOut(connection)})`)
+    : new ConnectionError('The page of the host does not react. Ask the host to look at the game, and to reload the page if that does not help.');
 
 const stayReachable = (peer: Peer): void => {
   setTimeout(() => !peer.destroyed && peer.disconnected && peer.reconnect(), 2000);
@@ -164,6 +193,7 @@ const joinRoom = (roomCode: string): Promise<GuestNetwork> =>
   new Promise((resolve, reject) => {
     const peer = new Peer(brokerOptions());
     let connected = false;
+    let connection: RTCPeerConnection | null = null;
     const fail = (reason: ConnectionError): void => {
       if (connected) return;
       clearTimeout(timeout);
@@ -171,7 +201,7 @@ const joinRoom = (roomCode: string): Promise<GuestNetwork> =>
       reject(reason);
     };
     const timeout = setTimeout(
-      () => fail(peer.open ? new ConnectionError('The host did not answer. A strict firewall or mobile network can block direct connections. If it stays like this, let somebody else open the room.') : errorOf('timeout')),
+      () => fail(connection ? failureOf(connection) : errorOf('timeout')),
       CONNECT_TIMEOUT,
     );
     peer.on('error', (error) => fail(errorOf(error.type)));
@@ -179,32 +209,37 @@ const joinRoom = (roomCode: string): Promise<GuestNetwork> =>
     peer.on('disconnected', () => connected && stayReachable(peer));
     peer.on('open', () => {
       // Only once: reconnecting to the broker opens again.
-      if (connected) return;
+      if (connection) return;
       const hostPeer = ID_PREFIX + normalizeCode(roomCode);
-      const connection = peer.connect(hostPeer, { reliable: true, serialization: 'raw' });
+      const line = peer.connect(hostPeer, { reliable: true, serialization: 'raw' });
+      // PeerJS forgets it as soon as it fails.
+      const attempt = line.peerConnection;
+      connection = attempt;
       let fastLane: FastLane | null = null;
       const network: GuestNetwork = {
         voice: new PeerVoice(peer, (pilotId) => (pilotId === HOST_ID ? hostPeer : pilotId)),
         onMessage: () => {},
         onDisconnect: () => {},
         send: (text) => {
-          if (connection.open) connection.send(text);
+          if (line.open) line.send(text);
         },
         sendFast: (text) => fastLane?.send(text),
         close: () => peer.destroy(),
       };
-      connection.on('open', () => {
+      line.on('open', () => {
         connected = true;
         clearTimeout(timeout);
-        fastLane = new FastLane(connection, true, (text) => network.onMessage(text));
+        fastLane = new FastLane(line, true, (text) => network.onMessage(text));
         resolve(network);
       });
-      connection.on('data', (data) => {
+      line.on('data', (data) => {
         if (typeof data === 'string') network.onMessage(data);
       });
-      connection.on('close', () => network.onDisconnect());
-      connection.on('iceStateChanged', (state) => {
-        if (state === 'failed') network.onDisconnect();
+      line.on('close', () => network.onDisconnect());
+      line.on('iceStateChanged', (state) => {
+        if (state !== 'failed') return;
+        fail(failureOf(attempt));
+        network.onDisconnect();
       });
     });
   });

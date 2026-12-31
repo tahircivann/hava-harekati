@@ -50,7 +50,7 @@ describe('Turkish', () => {
     const files = ['application/HostRoom', 'application/GuestRoom', 'infrastructure/network/peerNetwork', 'infrastructure/network/peerVoice'];
     const complaints = files.flatMap((file) => [...readFileSync(`src/${file}.ts`, 'utf8').matchAll(/['`]([A-Z][^'`\n]* [^'`\n]*[.)])['`]/g)].map(([, text]) => text!));
     expect(complaints.length).toBeGreaterThan(8);
-    for (const text of complaints) expectTurkish(text.replace(' (${type})', '').replace('${MAX_PILOTS}', '8'));
+    for (const text of complaints) expectTurkish(text.replace(/ \(\$\{(type|waysOut\(connection\))\}\)/, '').replace('${MAX_PILOTS}', '8'));
     expect(tell('The connection service cannot be reached. Check your internet connection. (network)')).toBe('Bağlantı hizmetine ulaşılamıyor. İnternet bağlantını kontrol et. (network)');
   });
 

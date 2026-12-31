@@ -32,6 +32,10 @@ jobs:
           # Optional: your own PeerJS broker (Settings > Secrets and variables > Actions > Variables).
           VITE_PEER_HOST: ${{ vars.VITE_PEER_HOST }}
           VITE_PEER_PORT: ${{ vars.VITE_PEER_PORT }}
+          # Optional: your own TURN server.
+          VITE_TURN_URLS: ${{ vars.VITE_TURN_URLS }}
+          VITE_TURN_USERNAME: ${{ vars.VITE_TURN_USERNAME }}
+          VITE_TURN_CREDENTIAL: ${{ vars.VITE_TURN_CREDENTIAL }}
       - if: github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v5
         with:

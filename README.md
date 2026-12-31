@@ -96,7 +96,9 @@ No server of your own is needed. Browsers find each other through the free publi
 - Direct connections show the players' IP addresses to each other, so share codes only with people you know.
 - Some company, school and mobile networks block direct connections. If joining fails, try another network.
 
-To use your own broker, run a [PeerServer](https://github.com/peers/peerjs-server) and set `VITE_PEER_HOST` and `VITE_PEER_PORT` when building. For GitHub Pages, add them as repository variables.
+Nearly all networks that refuse a direct connection work with a TURN server, which passes the game on. The free public ones of PeerJS are used unless you set `VITE_TURN_URLS` (separated by commas), `VITE_TURN_USERNAME` and `VITE_TURN_CREDENTIAL` when building. Everybody can read these in the published page, so use an account that costs nothing when its limit is reached.
+
+To use your own broker, run a [PeerServer](https://github.com/peers/peerjs-server) and set `VITE_PEER_HOST` and `VITE_PEER_PORT` when building. For GitHub Pages, add all of these as repository variables.
 
 ## Develop
 
