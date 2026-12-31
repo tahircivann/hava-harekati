@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { PLAYER_MODELS } from '../src/domain/aircraft/AircraftSpec';
 import { ALL_MISSIONS, STANDARD_RULES, withRules } from '../src/domain/mission/missions';
 import { WORLD_MAPS } from '../src/domain/world/maps';
 import { setLanguage, t, tell } from '../src/presentation/language/language';
@@ -44,6 +45,18 @@ describe('Turkish', () => {
     }
     for (const { name } of Object.values(WORLD_MAPS)) expectTurkish(name);
     for (const note of ['7:05 left', '2 of 3 hangars standing', 'Wave 2 of 3 inbound', 'Time is up: the next point decides']) expectTurkish(note);
+  });
+
+  it('knows every tournament, whatever aircraft the host picks', () => {
+    const picks = PLAYER_MODELS.flatMap((first, i) => [[first], ...PLAYER_MODELS.slice(i + 1).map((last) => [first, last])]);
+    for (const mission of ALL_MISSIONS.filter(({ ladder }) => ladder)) {
+      for (const pick of picks) {
+        for (const killsEach of [1, 5]) {
+          const { briefing, objectives } = withRules(mission, { ...STANDARD_RULES, killsEach, leftOut: PLAYER_MODELS.filter((model) => !pick.includes(model)) });
+          for (const text of [briefing, objectives[0]!.label]) expectTurkish(text);
+        }
+      }
+    }
   });
 
   it('knows what the host and the network can complain about', () => {

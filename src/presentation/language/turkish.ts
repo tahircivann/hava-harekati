@@ -1,3 +1,5 @@
+import { AIRCRAFT_SPECS, PLAYER_MODELS } from '../../domain/aircraft/AircraftSpec';
+
 /** Every text of the user interface. {0}, {1} and so on stand for names and numbers. */
 export const TURKISH = {
   // Main menu and choosing a mission
@@ -89,6 +91,7 @@ export const TURKISH = {
   'Points to win': 'Kazanmak için puan',
   'Only time counts': 'Sadece süre',
   'Kills with every aircraft': 'Her uçakla kaç vuruş',
+  'Aircraft in the tournament, in this order': 'Turnuvadaki uçaklar, bu sırayla',
   'Rewards: kills repair and rearm': 'Ödüller: vurdukça can ve cephane dolar',
   'Every kill gives back a quarter of the hull, the rounds and the rockets. Every {0} kills in one life, everything is full again.':
     'Her vuruş canın, mermilerin ve füzelerin dörtte birini geri verir. Ölmeden her {0} vuruşta her şey tamamen dolar.',
@@ -355,6 +358,19 @@ export const TURKISH = {
     'WebGL 2 ve WebAssembly destekleyen bir tarayıcı gerekiyor. Tarayıcını güncelle veya donanım hızlandırmayı aç, sonra sayfayı yenile.',
 } as const;
 
+/** The host decides which aircraft a tournament starts and ends with. */
+const TOLD_OF_AIRCRAFT = Object.fromEntries(
+  PLAYER_MODELS.flatMap((model) => {
+    const name = AIRCRAFT_SPECS[model].name.replace(/\d+/g, '#');
+    return [
+      [`Everybody starts in the ${name}.`, `Herkes ${name} ile başlar.`],
+      [`Everybody flies the ${name}.`, `Herkes ${name} ile uçar.`],
+      [`Whoever first gets # kill in the last one, the ${name}, wins.`, `# vuruşu son uçak ${name} ile ilk yapan kazanır.`],
+      [`Whoever first gets # kills in the last one, the ${name}, wins.`, `# vuruşu son uçak ${name} ile ilk yapan kazanır.`],
+    ];
+  }),
+);
+
 /**
  * What comes from the missions, the host or the network, sentence by sentence. # stands for a number,
  * and the numbers keep their order.
@@ -430,6 +446,14 @@ export const TURKISH_TOLD: Readonly<Record<string, string>> = {
   'Master every aircraft over the Bosphorus.': 'Boğaz’ın üstünde bütün uçakların ustası ol.',
   'Master every aircraft over the Vistula.': 'Vistül’ün üstünde bütün uçakların ustası ol.',
   'Master every aircraft over the Kaçkar mountains, where valleys and gorges give cover from homing rockets.': 'Kaçkar Dağları’nda bütün uçakların ustası ol. Vadiler ve boğazlar güdümlü füzelerden korur.',
+  'Master the chosen aircraft over the bay.': 'Koyun üstünde seçilen uçakların ustası ol.',
+  'Master the chosen aircraft over the Bosphorus.': 'Boğaz’ın üstünde seçilen uçakların ustası ol.',
+  'Master the chosen aircraft over the Vistula.': 'Vistül’ün üstünde seçilen uçakların ustası ol.',
+  'Master the chosen aircraft over the Kaçkar mountains, where valleys and gorges give cover from homing rockets.': 'Kaçkar Dağları’nda seçilen uçakların ustası ol. Vadiler ve boğazlar güdümlü füzelerden korur.',
+  'The same aircraft for everybody over the bay.': 'Koyun üstünde herkese aynı uçak.',
+  'The same aircraft for everybody over the Bosphorus.': 'Boğaz’ın üstünde herkese aynı uçak.',
+  'The same aircraft for everybody over the Vistula.': 'Vistül’ün üstünde herkese aynı uçak.',
+  'The same aircraft for everybody over the Kaçkar mountains, where valleys and gorges give cover from homing rockets.': 'Kaçkar Dağları’nda herkese aynı uçak. Vadiler ve boğazlar güdümlü füzelerden korur.',
   'Whoever has the most points after # minutes wins.': '# dakika sonunda en çok puanı olan kazanır.',
   'The first pilot with # points wins, or the best after # minutes.': '# puana ilk ulaşan pilot kazanır, yoksa # dakika sonunda en iyi olan.',
   'The first team with # points wins, or the better one after # minutes.': '# puana ilk ulaşan takım kazanır, yoksa # dakika sonunda önde olan.',
@@ -439,11 +463,12 @@ export const TURKISH_TOLD: Readonly<Record<string, string>> = {
   'Alone you fight three computer pilots.': 'Tek başınaysan üç bilgisayar pilotuyla savaşırsın.',
   'You cannot hurt your own team.': 'Kendi takımına zarar veremezsin.',
   'Computer pilots fill the teams.': 'Bilgisayar pilotları takımları tamamlar.',
-  'Everybody starts in the Kestrel.': 'Herkes Kestrel ile başlar.',
   'After # kill you change to the next aircraft in the middle of the fight, as good as new.': '# vuruştan sonra savaşın ortasında sapasağlam bir sonraki uçağa geçersin.',
   'After # kills you change to the next aircraft in the middle of the fight, as good as new.': '# vuruştan sonra savaşın ortasında sapasağlam bir sonraki uçağa geçersin.',
-  'Whoever first gets # kill in the last one, the KAAN, wins.': 'Son uçak KAAN ile ilk # vuruşu yapan kazanır.',
-  'Whoever first gets # kills in the last one, the KAAN, wins.': 'Son uçak KAAN ile ilk # vuruşu yapan kazanır.',
+  ...TOLD_OF_AIRCRAFT,
+  'Whoever first gets # kill wins.': 'İlk # vuruşu yapan kazanır.',
+  'Whoever first gets # kills wins.': 'İlk # vuruşu yapan kazanır.',
+  'Crashing on your own costs one kill.': 'Kendi başına çakılmak bir vuruş götürür.',
   'Crashing on your own costs one kill, but never an aircraft.': 'Kendi başına çakılmak bir vuruş götürür ama uçağın geri gitmez.',
   'There is no time limit.': 'Süre sınırı yok.',
   'Most points when the time is up wins': 'Süre bitince en çok puanı olan kazanır',
@@ -451,6 +476,8 @@ export const TURKISH_TOLD: Readonly<Record<string, string>> = {
   'First team to # points wins': '# puana ilk ulaşan takım kazanır',
   '# kill with every aircraft': 'Her uçakla # vuruş',
   '# kills with every aircraft': 'Her uçakla # vuruş',
+  'First with # kill wins': 'İlk # vuruşu yapan kazanır',
+  'First with # kills wins': 'İlk # vuruşu yapan kazanır',
 
   'Time is up: the next point decides': 'Süre doldu: sıradaki puan belirler',
   '#:# left': 'Kalan #:#',

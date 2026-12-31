@@ -81,7 +81,7 @@ A mission with `mode: 'versus'` makes every pilot a faction of their own. `rival
 
 ## Tournament
 
-"Kartal Turnuvası" (`TOURNAMENT_NAME`) is a dogfight with a `Ladder` (`domain/mission/ladder.ts`): the aircraft in hangar order, and the kills each one needs. A pilot's points alone say which aircraft they are in (`rungAt`), so there is no second state to keep in step, and a new model in `PLAYER_MODELS` joins the tournament by itself. `GameSimulation.promotePilots` replaces the aircraft in the air, as good as new, and reports `aircraftChanged`. A crash costs a point, but not below the start of the current aircraft. Wishes for another aircraft are ignored. The ladder travels in `MissionStatus`, so guests show the same progress.
+"Kartal Turnuvası" (`TOURNAMENT_NAME`) is a dogfight with a `Ladder` (`domain/mission/ladder.ts`): the aircraft in hangar order, and the kills each one needs. A pilot's points alone say which aircraft they are in (`rungAt`), so there is no second state to keep in step, and a new model in `PLAYER_MODELS` joins the tournament by itself. The host can leave aircraft out (`BattleRules.leftOut`, `modelsWithout`); the rules name those left out, not those inside, so saved settings do not lock out new models. `GameSimulation.promotePilots` replaces the aircraft in the air, as good as new, and reports `aircraftChanged`. A crash costs a point, but not below the start of the current aircraft. Wishes for another aircraft are ignored. The ladder travels in `MissionStatus`, so guests show the same progress.
 
 ## Team battle
 
@@ -117,7 +117,7 @@ An aircraft in smoke is `hidden`: no lock, no aim assist, no marker or radar for
 - A worker timer keeps the host running while its tab is in the background.
 - `domain/mission/rivalry.ts` follows feuds, streaks and titles of one battle. The host decides (`HostRoom.setRivalry`), and `MissionStatus.rivalry` tells the guests, null while it is off. `presentation/RivalBook.ts` keeps the score of all evenings in `localStorage`. Friends are recognised by a random key that travels with `hello` and `roster`; every browser counts for itself.
 - `peerNetwork.ts` remembers the host's room code and tries several times before it gives up. `HostNetwork.refresh` renews the connection to the broker (after a battle, a change of network or a long time away), because a dead one looks alive to the browser. `App.enterRoom` lets friends wait for the host, before a room opens and after it was lost.
-- The `start` message carries the host's `BattleRules` (minutes, points and rewards). Both sides build the same mission with `withRules`.
+- The `start` message carries the host's `BattleRules` (minutes, points, tournament aircraft and kills, rewards). Both sides build the same mission with `withRules`.
 - `GameSimulation.changeAircraft` notes a wish and fulfils it at the next launch or over the base, with a new `Aircraft` under the same id and the same share of damage. Guests and the renderer replace theirs as soon as the model in the snapshot differs.
 - Voices go directly between friends (`VoiceLine` in `network.ts`, `PeerVoice` behind it), not through the host. Whoever has a microphone calls everybody else. The track is only enabled while the button is held. Who is talking is a message of its own, `talking`. `presentation/Radio.ts` owns the key and the panel.
 

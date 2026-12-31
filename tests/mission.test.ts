@@ -359,6 +359,34 @@ describe('tournament', () => {
     step(simulation);
     expect(simulation.mission.status().phase).toBe('completed');
   });
+
+  it('leads only through the aircraft that the host wants', () => {
+    const wanted: readonly PlayerModel[] = ['swift', 'f16', 'kaan'];
+    const chosen = withRules(TOURNAMENT, { ...STANDARD_RULES, killsEach: 2, leftOut: PLAYER_MODELS.filter((model) => !wanted.includes(model)) });
+    expect(chosen.briefing).toContain('starts in the Swift');
+    expect(chosen.briefing).toContain('the last one, the KAAN');
+    const simulation = createSimulation(chosen, 1);
+    step(simulation);
+    expect([...simulation.world.aircraft].map((a) => a.spec.model)).toEqual(Array(4).fill('swift'));
+    for (const model of wanted) {
+      expect(modelOf(simulation)).toBe(model);
+      expect(simulation.mission.status().phase).toBe('active');
+      kill(simulation, 2);
+      step(simulation);
+    }
+    expect(simulation.mission.status().phase).toBe('completed');
+  });
+
+  it('can be about one aircraft, but not about none', () => {
+    const without = (leftOut: readonly PlayerModel[]) => withRules(TOURNAMENT, { ...STANDARD_RULES, leftOut });
+    const simulation = createSimulation(without(PLAYER_MODELS.filter((model) => model !== 'kaan')), 2, 5, 'f16');
+    step(simulation);
+    expect(modelOf(simulation)).toBe('kaan');
+    kill(simulation, 5);
+    step(simulation);
+    expect(simulation.mission.status().phase).toBe('completed');
+    expect(without(PLAYER_MODELS).ladder!.models).toEqual(PLAYER_MODELS);
+  });
 });
 
 describe('team battle', () => {

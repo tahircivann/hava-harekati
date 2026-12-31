@@ -4,8 +4,9 @@ import { AIRCRAFT_SPECS, PLAYER_MODELS, type PlayerModel } from '../../domain/ai
 import type { MissionDefinition } from '../../domain/mission/MissionDefinition';
 import type { PilotRecord } from '../../domain/mission/PilotRoster';
 import type { MissionStatus } from '../../domain/mission/MissionManager';
+import { modelsWithout } from '../../domain/mission/ladder';
 import { FULL_AFTER } from '../../domain/mission/rewards';
-import { CAMPAIGN, missionsOn, nextMission, withRules, type BattleRules } from '../../domain/mission/missions';
+import { CAMPAIGN, missionsOn, nextMission, STANDARD_RULES, withRules, type BattleRules } from '../../domain/mission/missions';
 import { WORLD_MAPS } from '../../domain/world/maps';
 import { MAP_IDS } from '../../domain/world/maps/WorldMap';
 import { h, setText } from '../dom';
@@ -174,7 +175,14 @@ export class Menu {
     const next = map === 'bay' ? Math.min(progress, CAMPAIGN.length - 1) : 0;
     const done = map === 'bay' ? progress : 0;
     let chosen = missions[next]!;
-    const briefing = h('p', { className: 'briefing' }, tell(chosen.briefing));
+    /** Alone, the player only sets up tournaments. */
+    const planned = (): MissionDefinition => {
+      const { killsEach, leftOut } = this.settings.rules;
+      return chosen.ladder ? withRules(chosen, { ...STANDARD_RULES, killsEach, leftOut }) : chosen;
+    };
+    const briefing = h('p', { className: 'briefing' }, tell(planned().briefing));
+    const tournament = this.tournamentPicker(() => (briefing.textContent = tell(planned().briefing)));
+    tournament.hidden = !chosen.ladder;
     const rivalry = this.rivalryCheck();
     rivalry.hidden = chosen.mode === 'coop';
     this.show(
@@ -182,13 +190,15 @@ export class Menu {
       this.mapPicker(() => this.showMissions()),
       missionList(missions, chosen, open, (index) => index < done, (mission) => {
         chosen = mission;
-        briefing.textContent = tell(mission.briefing);
+        briefing.textContent = tell(planned().briefing);
+        tournament.hidden = !mission.ladder;
         rivalry.hidden = mission.mode === 'coop';
       }),
       briefing,
+      tournament,
       rivalry,
       this.aircraftPicker(),
-      button(t('Take off'), () => this.actions.flySolo(chosen), 'primary'),
+      button(t('Take off'), () => this.actions.flySolo(planned()), 'primary'),
       this.back(() => this.showTitle()),
     );
   }
@@ -662,11 +672,7 @@ export class Menu {
   /** How long a battle in the host's room lasts. A tournament has another choice than the other battles. */
   private rulesPicker(changed: () => void): { root: HTMLElement; show: (mission: MissionDefinition) => void } {
     const { settings } = this;
-    const change = (rules: Partial<BattleRules>): void => {
-      settings.rules = { ...settings.rules, ...rules };
-      this.actions.rulesChanged();
-      changed();
-    };
+    const change = (rules: Partial<BattleRules>): void => this.changeRules(rules, changed);
     const battle = h(
       'div',
       { className: 'rules' },
@@ -675,11 +681,7 @@ export class Menu {
         change({ points: choice === 'null' ? null : Number(choice) }),
       ),
     );
-    const tournament = h(
-      'div',
-      { className: 'rules' },
-      chips('kills', t('Kills with every aircraft'), TOURNAMENT_KILLS.map((kills) => [String(kills), String(kills)] as const), String(settings.rules.killsEach), (choice) => change({ killsEach: Number(choice) })),
-    );
+    const tournament = this.tournamentPicker(changed);
     const rewards = h(
       'div',
       { className: 'rivalry' },
@@ -701,6 +703,43 @@ export class Menu {
         rivalry.hidden = mode === 'coop';
       },
     };
+  }
+
+  private changeRules(rules: Partial<BattleRules>, changed: () => void): void {
+    this.settings.rules = { ...this.settings.rules, ...rules };
+    this.actions.rulesChanged();
+    changed();
+  }
+
+  /** Which aircraft are in the tournament, and how many kills each one takes. */
+  private tournamentPicker(changed: () => void): HTMLElement {
+    const { rules } = this.settings;
+    const inside = modelsWithout(rules.leftOut);
+    const boxes = PLAYER_MODELS.map((model) => ({
+      model,
+      input: h('input', { id: `tournament-${model}`, type: 'checkbox', checked: inside.includes(model), onchange: () => choose() }),
+    }));
+    /** The last aircraft has to stay. */
+    const keepOne = (): void => {
+      const { length } = boxes.filter(({ input }) => input.checked);
+      for (const { input } of boxes) input.disabled = length === 1 && input.checked;
+    };
+    const choose = (): void => {
+      keepOne();
+      this.changeRules({ leftOut: boxes.filter(({ input }) => !input.checked).map(({ model }) => model) }, changed);
+    };
+    keepOne();
+    return h(
+      'div',
+      { className: 'rules' },
+      h(
+        'fieldset',
+        { className: 'chips' },
+        h('legend', {}, t('Aircraft in the tournament, in this order')),
+        ...boxes.map(({ model, input }) => h('label', {}, input, AIRCRAFT_SPECS[model].name)),
+      ),
+      chips('kills', t('Kills with every aircraft'), TOURNAMENT_KILLS.map((kills) => [String(kills), String(kills)] as const), String(rules.killsEach), (choice) => this.changeRules({ killsEach: Number(choice) }, changed)),
+    );
   }
 
   private rivalryCheck(): HTMLElement {

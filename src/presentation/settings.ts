@@ -1,5 +1,5 @@
 import { cleanCallsign, NO_NAME } from '../application/protocol';
-import { toPlayerModel, type PlayerModel } from '../domain/aircraft/AircraftSpec';
+import { PLAYER_MODELS, toPlayerModel, type PlayerModel } from '../domain/aircraft/AircraftSpec';
 import { TIMES_OF_DAY, type TimeOfDay } from '../domain/mission/MissionDefinition';
 import { STANDARD_RULES, type BattleRules } from '../domain/mission/missions';
 import { MAP_IDS, type MapId } from '../domain/world/maps/WorldMap';
@@ -68,6 +68,8 @@ export const loadSettings = (): Settings => {
   try {
     const stored: unknown = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     const settings = { ...DEFAULTS, ...(stored as Partial<Settings>) };
+    // Older versions knew fewer rules.
+    const rules: BattleRules = { ...STANDARD_RULES, ...settings.rules };
     const callsign = cleanCallsign(settings.callsign);
     return {
       ...settings,
@@ -76,10 +78,11 @@ export const loadSettings = (): Settings => {
       aircraft: toPlayerModel(settings.aircraft),
       sky: TIMES_OF_DAY.find((time) => time === settings.sky) ?? 'mission',
       rules: {
-        minutes: BATTLE_MINUTES.find((minutes) => minutes === settings.rules.minutes) ?? STANDARD_RULES.minutes,
-        points: BATTLE_POINTS.find((points) => points === settings.rules.points) ?? null,
-        killsEach: TOURNAMENT_KILLS.find((kills) => kills === settings.rules.killsEach) ?? STANDARD_RULES.killsEach,
-        rewards: settings.rules.rewards !== false,
+        minutes: BATTLE_MINUTES.find((minutes) => minutes === rules.minutes) ?? STANDARD_RULES.minutes,
+        points: BATTLE_POINTS.find((points) => points === rules.points) ?? null,
+        killsEach: TOURNAMENT_KILLS.find((kills) => kills === rules.killsEach) ?? STANDARD_RULES.killsEach,
+        leftOut: PLAYER_MODELS.filter((model) => rules.leftOut.includes(model)),
+        rewards: rules.rewards !== false,
       },
       rivalry: settings.rivalry !== false,
       flashes: settings.flashes !== false,

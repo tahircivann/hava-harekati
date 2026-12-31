@@ -570,18 +570,18 @@ describe('friends in one battle', () => {
   });
 
   it('gives a guest the next aircraft of a tournament in the middle of the fight, by the rules of the host', () => {
-    const { joined, guestRoom, fly, world, simulation } = battle({ ...STANDARD_RULES, killsEach: 2 }, TOURNAMENT);
-    guestRoom.chooseAircraft('f16');
+    const { joined, guestRoom, fly, world, simulation } = battle({ ...STANDARD_RULES, killsEach: 2, leftOut: ['swift', 'heron'] }, TOURNAMENT);
+    guestRoom.chooseAircraft('heron');
     fly(1);
     const seen = () => joined.session!.frame();
     expect(seen().own!.aircraft.model).toBe('kestrel');
-    expect(seen().mission.ladder!.killsEach).toBe(2);
+    expect(seen().mission.ladder).toEqual({ killsEach: 2, models: ['kestrel', 'f16', 'spitfire', 'bf109', 'kaan'] });
     const { id } = [...world.aircraft].find((a) => a.id !== 'ann')!;
     for (let i = 0; i < 2; i++) simulation.mission.observe({ type: 'aircraftDestroyed', id, by: 'ann', position: { x: 0, y: 0, z: 0 } });
     fly(0.5);
-    expect(world.findAircraft('ann')!.spec.model).toBe('swift');
-    expect(seen().own!.aircraft.model).toBe('swift');
-    expect(seen().aircraft.find((a) => a.id === 'ann')!.model).toBe('swift');
+    expect(world.findAircraft('ann')!.spec.model).toBe('f16');
+    expect(seen().own!.aircraft.model).toBe('f16');
+    expect(seen().aircraft.find((a) => a.id === 'ann')!.model).toBe('f16');
   });
 
   it('gives a guest another aircraft with the next launch, not in the middle of the fight', () => {

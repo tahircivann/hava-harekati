@@ -2,7 +2,7 @@ import { AIRCRAFT_SPECS, PLAYER_MODELS, type PlayerModel } from '../aircraft/Air
 import { GUARD } from '../shared/Faction';
 import { vec3, type Vec3 } from '../shared/math';
 import type { MapId } from '../world/maps/WorldMap';
-import { topOf, type Ladder } from './ladder';
+import { modelsWithout, topOf, type Ladder } from './ladder';
 import type { MissionDefinition, Objective, SquadronOrder } from './MissionDefinition';
 
 const circuit = (x: number, z: number, radius: number, height: number): Vec3[] =>
@@ -348,10 +348,12 @@ export interface BattleRules {
   readonly points: number | null;
   /** Only for tournaments: kills with every aircraft. */
   readonly killsEach: number;
+  /** Only for tournaments: aircraft that nobody flies. This way new aircraft take part by themselves. */
+  readonly leftOut: readonly PlayerModel[];
   /** Every kill repairs and rearms the pilot. */
   readonly rewards: boolean;
 }
-export const STANDARD_RULES: BattleRules = { minutes: 8, points: 10, killsEach: 5, rewards: true };
+export const STANDARD_RULES: BattleRules = { minutes: 8, points: 10, killsEach: 5, leftOut: [], rewards: true };
 
 const endOf = (winner: string, better: string, { minutes, points }: BattleRules): string =>
   points === null ? `Whoever has the most points after ${minutes} minutes wins.` : `The first ${winner} with ${points} points wins, or ${better} after ${minutes} minutes.`;
@@ -396,14 +398,20 @@ export const TOURNAMENT_NAME = 'Kartal Turnuvası';
 
 const createTournament = (map: MapId, id: string, place: string, rules = STANDARD_RULES): MissionDefinition => {
   const { killsEach } = rules;
-  const ladder: Ladder = { models: PLAYER_MODELS, killsEach };
+  const ladder: Ladder = { models: modelsWithout(rules.leftOut), killsEach };
+  const kills = countOf(killsEach);
+  const alone = ladder.models.length === 1;
   const first = AIRCRAFT_SPECS[ladder.models[0]!].name;
   const last = AIRCRAFT_SPECS[ladder.models.at(-1)!].name;
   return {
     ...createDogfight(map, id, place, rules),
     title: TOURNAMENT_NAME,
-    briefing: `Master every aircraft over ${place}. Everybody starts in the ${first}. After ${countOf(killsEach)} you change to the next aircraft in the middle of the fight, as good as new. Whoever first gets ${countOf(killsEach)} in the last one, the ${last}, wins. Crashing on your own costs one kill, but never an aircraft.${rewardOf(rules)} There is no time limit. Alone you fight three computer pilots.`,
-    objectives: [{ kind: 'duel', label: `${countOf(killsEach)} with every aircraft`, points: topOf(ladder), seconds: Infinity }],
+    briefing: `${
+      alone
+        ? `The same aircraft for everybody over ${place}. Everybody flies the ${first}. Whoever first gets ${kills} wins. Crashing on your own costs one kill.`
+        : `Master ${ladder.models.length === PLAYER_MODELS.length ? 'every aircraft' : 'the chosen aircraft'} over ${place}. Everybody starts in the ${first}. After ${kills} you change to the next aircraft in the middle of the fight, as good as new. Whoever first gets ${kills} in the last one, the ${last}, wins. Crashing on your own costs one kill, but never an aircraft.`
+    }${rewardOf(rules)} There is no time limit. Alone you fight three computer pilots.`,
+    objectives: [{ kind: 'duel', label: alone ? `First with ${kills} wins` : `${kills} with every aircraft`, points: topOf(ladder), seconds: Infinity }],
     ladder,
   };
 };
@@ -445,9 +453,9 @@ export const TOURNAMENT = BATTLES[PLACES.length * 2]!;
 
 /** Null for missions against raiders. */
 export const rulesOf = ({ objectives, ladder, rewards = false }: MissionDefinition): BattleRules | null => {
-  if (ladder) return { ...STANDARD_RULES, killsEach: ladder.killsEach, rewards };
+  if (ladder) return { ...STANDARD_RULES, killsEach: ladder.killsEach, leftOut: PLAYER_MODELS.filter((model) => !ladder.models.includes(model)), rewards };
   const [first] = objectives;
-  return first?.kind === 'duel' ? { minutes: first.seconds / 60, points: Number.isFinite(first.points) ? first.points : null, killsEach: STANDARD_RULES.killsEach, rewards } : null;
+  return first?.kind === 'duel' ? { ...STANDARD_RULES, minutes: first.seconds / 60, points: Number.isFinite(first.points) ? first.points : null, rewards } : null;
 };
 
 /** The same battle with another length. Missions against raiders have none and stay as they are. */
