@@ -15,6 +15,7 @@ import { shortRung } from '../ladder';
 import type { RivalBook, Tally } from '../RivalBook';
 import { describeTally, HONOURS } from '../rivalry';
 import { BATTLE_MINUTES, BATTLE_POINTS, TOURNAMENT_KILLS, type Quality, type Settings } from '../settings';
+import { VERSION } from '../version';
 
 /** What the menu can ask the application to do. */
 export interface MenuActions {
@@ -726,7 +727,7 @@ export class Menu {
     const titleOf = (): string => this.root.querySelector('h1, h2')?.textContent ?? '';
     const before = this.root.hidden ? '' : titleOf();
     this.root.hidden = false;
-    this.root.replaceChildren(h('div', { className: 'sheet' }, ...content));
+    this.root.replaceChildren(h('div', { className: 'sheet' }, ...content, h('p', { className: 'version' }, VERSION)));
     const again = focused ? document.getElementById(focused) : null;
     again?.focus({ preventScroll: true });
     // Not every browser focuses a button that is tapped, so the title tells whether this is the same screen.

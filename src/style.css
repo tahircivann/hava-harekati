@@ -110,6 +110,12 @@ body {
   margin: 0;
 }
 
+.version {
+  padding-top: 10px;
+  font-size: 14px;
+  opacity: 0.6;
+}
+
 /* The way forward stays in reach when a list is longer than the screen. */
 .sheet > .primary {
   position: sticky;

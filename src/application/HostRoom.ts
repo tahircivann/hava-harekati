@@ -158,7 +158,7 @@ export class HostRoom {
     if (version !== PROTOCOL_VERSION) {
       this.send(guestId, {
         type: 'refused',
-        reason: 'You and the host have different versions of the game. Reload the page on both sides.',
+        reason: 'You and the host have different versions of the game. Reload the page on both sides, until the menu shows the same version.',
       });
       return;
     }

@@ -43,6 +43,7 @@ export class EngineVoice {
   private readonly tone: BiquadFilterNode;
   private readonly place: StereoPannerNode;
   private readonly out: GainNode;
+  private readonly mood = Math.random() * 100;
 
   constructor(
     private readonly context: BaseAudioContext,
@@ -62,7 +63,9 @@ export class EngineVoice {
   set({ throttle, speed, boosting, volume, doppler, pan, clarity }: EngineState): void {
     const now = this.context.currentTime;
     const boost = boosting ? 1 : 0;
-    const pitch = PITCH[this.model] * doppler;
+    // No engine runs perfectly evenly, and it keeps the ear from noticing the loop.
+    const uneven = 1 + 0.005 * Math.sin(now * 1.7 + this.mood) + 0.003 * Math.sin(now * 4.3 + this.mood * 3);
+    const pitch = PITCH[this.model] * doppler * uneven;
     this.out.gain.setTargetAtTime(volume, now, 0.12);
     this.place.pan.setTargetAtTime(clamp(pan, -1, 1), now, 0.05);
     if (ENGINE[this.model] === 'jet') {

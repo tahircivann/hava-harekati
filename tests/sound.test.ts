@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { engineLoop, explosion, gunShot, hitMark, jetLoop, metalHit, RATE, rocketLaunch, servo, smokeRelease, turbineLoop, windLoop, type Sound } from '../src/presentation/audio/synth';
+import { nextShot } from '../src/presentation/audio/cadence';
+import { echo, engineLoop, explosion, gunShot, hitMark, jetLoop, metalHit, RATE, rocketLaunch, servo, smokeRelease, turbineLoop, windLoop, type Sound } from '../src/presentation/audio/synth';
 
 const LOOPS: Record<string, Sound> = { radial: engineLoop('radial'), inline: engineLoop('inline'), twin: engineLoop('twin'), jet: jetLoop(false), afterburner: jetLoop(true), turbine: turbineLoop(), wind: windLoop() };
 const SHOTS: Record<string, Sound> = {
@@ -7,6 +8,7 @@ const SHOTS: Record<string, Sound> = {
   cannon: gunShot('cannon', 0),
   gatling: gunShot('gatling', 0),
   explosion: explosion(0),
+  echo: echo(),
   missile: rocketLaunch(true),
   rocket: rocketLaunch(false),
   metal: metalHit(0),
@@ -54,8 +56,39 @@ describe('synthesised sounds', () => {
     for (const [name, sound] of Object.entries(SHOTS)) expect(peak(sound[0]!.slice(-60)), name).toBeLessThan(0.03);
   });
 
+  it('make a cannon deeper than a machine gun', () => {
+    /** Share of the energy that a simple low pass at about 150 Hz lets through. */
+    const depth = (data: Float32Array): number => {
+      let [low, deep, all] = [0, 0, 0];
+      for (const x of data) {
+        low += (x - low) * 0.029;
+        deep += low ** 2;
+        all += x ** 2;
+      }
+      return deep / all;
+    };
+    expect(depth(SHOTS.cannon![0]!)).toBeGreaterThan(depth(SHOTS.machineGun![0]!) * 1.1);
+  });
+
   it('give pistons a beat and the jet none', () => {
     for (const kind of ['radial', 'inline', 'twin'] as const) expect(beat(LOOPS[kind]![0]!, 20), kind).toBeGreaterThan(0.4);
     expect(Math.abs(beat(LOOPS.jet![0]!, 20))).toBeLessThan(0.2);
+  });
+});
+
+describe('a burst', () => {
+  it('sounds steady although shots are reported picture by picture', () => {
+    const played: number[] = [];
+    for (let shot = 0; shot < 40; shot++) {
+      const reported = Math.ceil((shot / 14) * 60) / 60;
+      played.push(nextShot(played.at(-1) ?? -1, 5 + reported, 1 / 14));
+    }
+    const gaps = played.slice(1).map((at, i) => at - played[i]!);
+    expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThan(0.002);
+  });
+
+  it('starts at once after a pause and never plays in the past', () => {
+    expect(nextShot(3, 9, 0.1) - 9).toBeLessThan(0.03);
+    for (const previous of [0, 8.95, 8.99, 9.05, 9.5]) expect(nextShot(previous, 9, 0.07)).toBeGreaterThanOrEqual(9);
   });
 });

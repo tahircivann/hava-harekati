@@ -47,8 +47,49 @@ const mix = (into: Float32Array, from: Float32Array, gain: number, start = 0): v
 const fading = (data: Float32Array, seconds: number, attack = 0): Float32Array =>
   data.map((x, i) => x * Math.exp(-i / RATE / seconds) * (attack > 0 ? Math.min(1, i / RATE / attack) : 1));
 
-/** Overloads like a microphone next to something very loud. Adds the overtones that small speakers need. */
-const drive = (data: Float32Array, amount: number): Float32Array => data.map((x) => Math.tanh(x * amount));
+/** Overloads like a microphone next to something very loud, more on the side of the pressure than of the suction. */
+const drive = (data: Float32Array, amount: number, bias = 0): Float32Array => data.map((x) => Math.tanh(x * amount + bias) - Math.tanh(bias));
+
+/** Low pass that closes over time: hot gas sounds sharp for a moment and dull right after. */
+const closing = (data: Float32Array, from: number, to: number, seconds: number): Float32Array => {
+  let [a, b] = [0, 0];
+  return data.map((x, i) => {
+    const frequency = to + (from - to) * Math.exp(-i / RATE / seconds);
+    const k = 1 - Math.exp((-2 * Math.PI * frequency) / RATE);
+    a += (x - a) * k;
+    b += (a - b) * k;
+    return b;
+  });
+};
+
+/** Slowly wandering strength around 1, as wind and turbulence have. */
+const wander = (length: number, perSecond: number, depth: number, random: Random): Float32Array => {
+  const step = RATE / perSecond;
+  const marks = Array.from({ length: Math.ceil(length / step) + 2 }, () => 1 + (random() * 2 - 1) * depth);
+  return new Float32Array(length).map((_, i) => {
+    const at = i / step;
+    const t = at % 1;
+    const [a, b] = [marks[Math.floor(at)]!, marks[Math.floor(at) + 1]!];
+    return a + (b - a) * t * t * (3 - 2 * t);
+  });
+};
+
+/** The pressure wave of a blast: a steep front, then suction. `width` is the time until the pressure is back to normal. */
+const pressure = (width: number): Float32Array =>
+  samples(width * 6).map((_, i) => {
+    const t = i / RATE;
+    return Math.min(1, (t + 0.00004) / 0.00012) * (1 - t / width) * Math.exp((-1.4 * t) / width);
+  });
+
+/** A blast together with what comes back from wings, ground and smoke within `spread` seconds, each time softer and duller. */
+const blast = (into: Float32Array, at: number, width: number, spread: number, count: number, gain: number, random: Random): void => {
+  const waves = [1, 1.5, 2.3, 3.4].map((wider) => pressure(width * wider));
+  mix(into, waves[0]!, gain, at);
+  for (let n = 0; n < count; n++) {
+    const late = random() ** 1.7;
+    mix(into, waves[Math.min(3, Math.floor(late * 5))]!, gain * (0.7 - late * 0.45) * (random() < 0.35 ? -1 : 1) * (0.5 + random() * 0.5), at + 0.0007 + late * spread);
+  }
+};
 
 /** Same loudness for all of a kind, `peak` at the loudest point. */
 const level = (sound: Float32Array[], peak: number): Sound => {
@@ -88,7 +129,7 @@ const ENGINES: Readonly<Record<EngineKind, { cylinders: number; blades: number; 
   inline: { cylinders: 12, blades: 4, uneven: 0.28, pipes: [[120, 2, 1.1], [240, 2.6, 1.3], [520, 2, 0.85], [1150, 1.6, 0.45], [2600, 1.2, 0.2]], whine: 0.13 },
   twin: { cylinders: 12, blades: 3, uneven: 0.36, pipes: [[95, 1.8, 1.4], [205, 2, 1.2], [450, 1.6, 0.7], [1000, 1.4, 0.32], [2200, 1, 0.12]], whine: 0.06 },
 };
-const ENGINE_SECONDS = 2;
+const ENGINE_SECONDS = 3;
 
 /** One engine firing cylinder by cylinder. No two firings are quite the same, and that is what makes it alive. */
 export const engineLoop = (kind: EngineKind): Sound => {
@@ -118,6 +159,7 @@ export const engineLoop = (kind: EngineKind): Sound => {
   }
   const beat = (2 * Math.PI * (CRANK / 2) * blades) / RATE;
   const air = filter(noise(ENGINE_SECONDS, random), 'bandpass', 420, 0.5, true);
+  const rumble = filter(noise(ENGINE_SECONDS, random), 'lowpass', 95, 0.8, true);
   const gear = filter(filter(noise(ENGINE_SECONDS, random), 'bandpass', 2850, 14, true), 'bandpass', 2850, 14, true);
   return level(
     banks.map((bank, side) => {
@@ -127,7 +169,7 @@ export const engineLoop = (kind: EngineKind): Sound => {
       return body.map((x, i) => {
         // The propeller slaps the air once per blade.
         const slap = Math.max(0, Math.sin(beat * i)) ** 3;
-        return x * (0.8 + 0.3 * slap) + air[(i + side * 977) % length]! * slap * 1.5 + 0.16 * Math.sin(beat * i) + gear[(i + side * 311) % length]! * whine * 14;
+        return x * (0.8 + 0.3 * slap) + air[(i + side * 977) % length]! * slap * 1.7 + rumble[(i + side * 613) % length]! * 1.6 + 0.09 * Math.sin(beat * i) + gear[(i + side * 311) % length]! * whine * 14;
       });
     }),
     0.9,
@@ -195,50 +237,100 @@ export const windLoop = (): Sound => {
 };
 
 export type GunKind = 'machineGun' | 'cannon' | 'gatling';
-const GUNS: Readonly<Record<GunKind, { seconds: number; from: number; to: number; boom: number; body: number; crack: number }>> = {
-  machineGun: { seconds: 0.4, from: 230, to: 75, boom: 0.032, body: 1500, crack: 1 },
-  cannon: { seconds: 0.6, from: 170, to: 48, boom: 0.06, body: 950, crack: 0.8 },
-  gatling: { seconds: 0.26, from: 260, to: 95, boom: 0.022, body: 1900, crack: 0.9 },
+
+interface Gun {
+  readonly seconds: number;
+  /** Width of the pressure wave: the larger the calibre, the deeper the bang. */
+  readonly width: number;
+  /** Time in which the gas behind the bullet is gone. */
+  readonly gas: number;
+  /** Lowest note of the airframe that the recoil shakes, Hz. */
+  readonly frame: number;
+  /** When the barrels fire that one sound stands for, and how unsteadily. */
+  readonly rounds: readonly number[];
+  readonly loose: number;
+}
+
+/** Time between two rounds of the rotary cannon, too fast to count: they join into a growl. */
+const ROTARY = 1 / 90;
+
+const GUNS: Readonly<Record<GunKind, Gun>> = {
+  // Several guns in the wings that never fire together.
+  machineGun: { seconds: 0.42, width: 0.0011, gas: 0.017, frame: 82, rounds: [0, 0.017, 0.038], loose: 0.011 },
+  cannon: { seconds: 0.62, width: 0.0027, gas: 0.034, frame: 54, rounds: [0], loose: 0 },
+  gatling: { seconds: 0.3, width: 0.0016, gas: 0.009, frame: 96, rounds: [0, 1, 2, 3, 4].map((n) => n * ROTARY), loose: 0.0006 },
 };
 
-/** One shot: the crack, the blast behind it, the breech and the echo. */
+/** One shot as the pilot hears it: blast, reflections, burning gas, the shaken airframe and the breech. The echo comes from echo(). */
 export const gunShot = (kind: GunKind, variant: number): Sound => {
-  const { seconds, from, to, boom, body, crack } = GUNS[kind];
-  const random = createRandom(200 + variant * 7 + body);
-  const tune = 0.94 + random() * 0.12;
+  const { seconds, width, gas, frame, rounds, loose } = GUNS[kind];
+  const random = createRandom(200 + variant * 7 + Math.round(width * 1e5));
   const out = samples(seconds);
-  const white = noise(seconds, random);
-  mix(out, fading(filter(white, 'highpass', 2600), 0.0045), crack * 0.9);
-  mix(out, fading(filter(white, 'bandpass', body * tune, 0.5), boom * 0.8, 0.0006), 3);
-  mix(out, fading(filter(white, 'bandpass', body * tune * 0.35, 0.6), boom, 0.001), 3);
-  mix(out, thump(seconds, from * tune, to * tune, boom * 0.8), 0.75);
-  mix(out, clang(0.07, 1450 * tune, 0.012, random), 0.09, 0.024 + random() * 0.006);
-  const loud = drive(out, 2.1);
-  mix(loud, fading(filter(white, 'lowpass', 620), seconds * 0.24, 0.03), 0.3);
-  return level([fading(loud, seconds)], 0.95);
+  const body = samples(seconds);
+  for (const [n, round] of rounds.entries()) {
+    const at = round + (n > 0 ? random() * loose : 0);
+    const gain = n === 0 || kind === 'gatling' ? 0.9 + random() * 0.2 : 0.55 + random() * 0.3;
+    blast(out, at, width * (0.92 + random() * 0.16), gas * 1.9, 46, gain, random);
+    mix(out, fading(closing(noise(gas * 7, random), 9500, 700, gas * 0.9), gas * 1.25, 0.0006), gain * 2.6, at);
+    // The crack in front of it.
+    mix(out, fading(filter(noise(0.02, random), 'highpass', 2400), 0.0028), gain * 0.7, at);
+    // The breech slams a moment later.
+    mix(out, fading(filter(noise(0.03, random), 'bandpass', 1700 + random() * 1500, 2.2), 0.005), gain * 0.3, at + 0.012 + random() * 0.01);
+    for (const [note, decay, loud] of [[1, 0.05, 1], [1.63, 0.034, 0.7], [2.71, 0.02, 0.45]] as const) {
+      mix(body, thump(0.3, frame * note * 1.35, frame * note, decay * (0.85 + random() * 0.3)), gain * loud * 0.3, at);
+    }
+  }
+  mix(out, filter(body, 'lowpass', 420), 1);
+  mix(out, fading(filter(noise(seconds, random), 'lowpass', 150, 0.8), gas * 2.6, 0.002), 1.1);
+  // Far too loud for any ear or microphone.
+  const loud = filter(drive(out, 2.4, 0.2), 'lowpass', 9500, 0.6);
+  mix(loud, fading(closing(noise(seconds, random), 2200, 300, 0.07), seconds * 0.2, 0.01), 0.9);
+  const end = loud.length;
+  return level([filter(loud, 'highpass', 32).map((x, i) => x * Math.min(1, (end - i) / (RATE * 0.12)))], 0.95);
 };
 
-/** Bang, fireball, falling pieces, and the echo from the hills. */
+/** What hills, water and clouds give back of one sharp bang: single echoes that melt into a long roll. For a convolver. */
+export const echo = (): Sound => {
+  const seconds = 2.8;
+  return level(
+    [0, 1].map((side) => {
+      const random = createRandom(610 + side);
+      const roll = closing(noise(seconds, random), 3000, 260, 0.45);
+      const waves = wander(roll.length, 9, 0.75, random);
+      const out = roll.map((x, i) => {
+        const t = i / RATE;
+        return x * waves[i]! * Math.min(1, t / 0.09) * Math.exp(-t / 0.52) * Math.min(1, (seconds - t) / 0.5);
+      });
+      // Not at the same moment for both ears, so they come from somewhere.
+      for (const [at, gain] of [[0.085, 0.8], [0.17, 0.65], [0.29, 0.5], [0.46, 0.38], [0.71, 0.24]] as const) {
+        mix(out, fading(closing(noise(0.12, random), 2600 - at * 2400, 300, 0.05), 0.022, 0.004), gain, at * (1 + side * 0.13) + random() * 0.02);
+      }
+      return out;
+    }),
+    0.9,
+  );
+};
+
+/** Bang, burning fuel, a long rumble and falling pieces. */
 export const explosion = (variant: number): Sound => {
-  const seconds = 3.4;
+  const seconds = 4;
   const random = createRandom(300 + variant);
-  const white = noise(seconds, random);
   const out = samples(seconds);
-  mix(out, fading(filter(white, 'highpass', 1500), 0.02), 0.8);
-  mix(out, thump(seconds, 125, 34, 0.32), 0.9);
-  // Small speakers play nothing of the deep part, so the blast needs a middle too.
-  mix(out, fading(filter(white, 'bandpass', 900, 0.5), 0.16, 0.001), 2.2);
-  mix(out, fading(filter(white, 'bandpass', 330, 0.5), 0.42, 0.002), 5);
-  mix(out, fading(filter(white, 'lowpass', 130, 0.8), 0.8, 0.05), 3.2);
-  for (let n = 0; n < 46; n++) {
-    const at = 0.12 + random() ** 1.7 * 1.7;
-    mix(out, fading(filter(noise(0.05, random), 'bandpass', 500 + random() * 2600, 1.2), 0.007 + random() * 0.012), 1.1 * random() * Math.exp(-at), at);
+  blast(out, 0, 0.01 + random() * 0.005, 0.16, 110, 0.9, random);
+  mix(out, fading(filter(noise(0.2, random), 'highpass', 1200), 0.014), 0.9);
+  // The fireball: first sharp, then only a deep roar.
+  mix(out, fading(closing(noise(seconds, random), 7500, 210, 0.24), 0.48, 0.002), 5.2);
+  // The fuel catches fire a moment later.
+  mix(out, fading(closing(noise(1.6, random), 1900, 150, 0.3), 0.42, 0.05), 5.5, 0.07 + random() * 0.05);
+  const roll = wander(out.length, 11, 0.6, random);
+  mix(out, fading(filter(filter(noise(seconds, random), 'lowpass', 105), 'lowpass', 160), 1, 0.04).map((x, i) => x * roll[i]!), 6);
+  for (let n = 0; n < 34; n++) {
+    const at = 0.18 + random() ** 1.5 * 1.9;
+    mix(out, fading(filter(noise(0.06, random), 'bandpass', 380 + random() * 1700, 0.9), 0.008 + random() * 0.016, 0.001), 0.9 * random() * Math.exp(-at * 1.1), at);
   }
-  const loud = drive(out, 1.5);
-  const dry = filter(loud, 'lowpass', 480);
-  for (const [delay, gain] of [[0.31, 0.3], [0.55, 0.2], [0.93, 0.13]] as const) mix(loud, dry.slice(0, Math.round((seconds - delay) * RATE)), gain, delay);
+  const loud = filter(drive(out, 2, 0.12), 'highpass', 24);
   const end = loud.length;
-  return level([loud.map((x, i) => x * Math.min(1, (end - i) / (RATE * 0.8)))], 0.98);
+  return level([loud.map((x, i) => x * Math.min(1, (end - i) / (RATE * 1.1)))], 0.98);
 };
 
 /** Ignition, then the motor running away. */
@@ -249,28 +341,32 @@ export const rocketLaunch = (heavy: boolean): Sound => {
   const out = samples(seconds);
   mix(out, thump(0.3, 150, 50, 0.07), 1);
   mix(out, fading(filter(white, 'highpass', 1800), 0.03), 0.7);
-  mix(out, fading(filter(white, 'bandpass', 760, 0.6), seconds * 0.26, 0.03), 2.6);
+  blast(out, 0, 0.004, 0.05, 40, 0.8, random);
+  const roar = wander(out.length, 24, 0.45, random);
+  mix(out, fading(closing(white, 5200, 480, seconds * 0.3), seconds * 0.28, 0.02).map((x, i) => x * roar[i]!), 3.2);
   mix(out, fading(filter(white, 'lowpass', 210, 0.8), seconds * 0.32, 0.04), 3.4);
-  mix(out, fading(filter(white, 'bandpass', 2900, 0.8), seconds * 0.16, 0.02), 1);
+  mix(out, fading(filter(white, 'bandpass', 2900, 0.8), seconds * 0.14, 0.02), 0.6);
   const end = out.length;
   return level([drive(out, 1.4).map((x, i) => x * Math.min(1, (end - i) / (RATE * 0.25)))], 0.9);
 };
 
-/** Bullets through the own skin. */
+/** Bullets through the own skin: a hard knock, torn sheet metal and little of a ring. */
 export const metalHit = (variant: number): Sound => {
   const random = createRandom(500 + variant);
   const out = samples(0.42);
-  mix(out, fading(filter(noise(0.42, random), 'bandpass', 2300, 0.7), 0.008), 2.2);
-  mix(out, clang(0.42, 330 + random() * 170, 0.07, random), 0.3);
-  mix(out, thump(0.42, 240, 110, 0.04), 0.5);
-  return level([drive(out, 1.5)], 0.9);
+  blast(out, 0, 0.0016, 0.02, 30, 1, random);
+  mix(out, fading(closing(noise(0.42, random), 6000, 700, 0.03), 0.03), 1.6);
+  mix(out, clang(0.42, 240 + random() * 130, 0.045, random), 0.22);
+  mix(out, thump(0.42, 190, 85, 0.05), 0.6);
+  return level([drive(out, 1.6, 0.1)], 0.9);
 };
 
-/** Tells the shooter that a round has hit something. */
+/** Tells the shooter that a round has hit something: a dull knock on metal, not a bell. */
 export const hitMark = (): Sound => {
   const random = createRandom(520);
-  const out = clang(0.11, 1250, 0.02, random);
-  mix(out, fading(filter(noise(0.11, random), 'bandpass', 3000, 1), 0.004), 2);
+  const out = clang(0.13, 610, 0.011, random).map((x) => x * 0.5);
+  blast(out, 0, 0.0009, 0.012, 16, 0.9, random);
+  mix(out, fading(filter(noise(0.13, random), 'bandpass', 1900, 0.8), 0.009), 1.6);
   return level([out], 0.6);
 };
 

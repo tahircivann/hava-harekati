@@ -3,6 +3,7 @@ import type { Link } from '../application/GameSession';
 import type { ControlInput } from '../domain/flight/ControlInput';
 import { clamp, dot, forwardOf, wrapAngle } from '../domain/shared/math';
 import { h, setText } from './dom';
+import { VERSION } from './version';
 
 /** Seconds the report looks back. */
 const MEMORY = 60;
@@ -147,6 +148,7 @@ export class Diagnostics {
         .join(' ');
     return [
       'Hava Harekati report',
+      VERSION,
       ...Object.entries(facts).map(([name, value]) => `${name}: ${value}`),
       `graphics: ${this.card}`,
       `browser: ${navigator.userAgent}`,
