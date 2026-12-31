@@ -1334,11 +1334,13 @@ def pointed_propeller(name, y, radius, hub, length, blades=4, tips="Amber", spir
         # One and a half turns from the back to the point.
         count, sides = 20, 32
         turned = lambda i, t: 2 * math.pi * i / sides + 3 * math.pi * t
-        rings = [[prop.bm.verts.new((math.cos(turned(i, t)) * r, y - 0.2 + length * t, math.sin(turned(i, t)) * r)) for i in range(sides)] for t, r in ((n / count, max(hub * (1 - (n / count) ** 2.1), 0.004)) for n in range(count + 1))]
+        rings = [[prop.bm.verts.new((math.cos(turned(i, t)) * r, y - 0.2 + length * t, math.sin(turned(i, t)) * r)) for i in range(sides)] for t, r in ((n / count, max(hub * (1 - (n / count) ** 2.7), 0.004)) for n in range(count + 1))]
         for n, (a, b) in enumerate(zip(rings, rings[1:])):
             for i in range(sides):
                 j = (i + 1) % sides
                 prop._face((a[i], a[j], b[j], b[i]), spiral if i < sides * 0.17 else "Livery")
+        # The muzzle of the cannon
+        prop.cylinder((0, y - 0.24 + length, 0), (0, y - 0.19 + length, 0), 0.04, 0.036, "Dark", 12)
     else:
         prop.tube([(y - 0.2 + length * t, max(hub * (1 - t**1.75), 0.004)) for t in (0, 0.12, 0.25, 0.4, 0.55, 0.7, 0.83, 0.93, 1)], "Livery", sides=24)
     prop.cylinder((0, y - 0.21, 0), (0, y - 0.2, 0), hub, hub, "Dark", 24)
@@ -1957,7 +1959,7 @@ def bf109_canopy(p, at):
     """Flat panes in a heavy frame: windscreen, a hood that swings to the side, and a fixed rear end."""
     glass = Part("Canopy")
     # (distance, half width at the sill, at the bend and at the top, height of sill, bend and top)
-    hoops = [(3.0, 0.3, 0.27, 0.2, 0.5, 0.56, 0.6), (3.44, 0.335, 0.33, 0.215, 0.5, 0.74, 0.955), (3.86, 0.34, 0.335, 0.22, 0.5, 0.755, 0.98), (4.3, 0.335, 0.325, 0.215, 0.5, 0.75, 0.965), (5.02, 0.25, 0.17, 0.09, 0.46, 0.56, 0.645)]
+    hoops = [(3.04, 0.31, 0.25, 0.175, 0.56, 0.66, 0.715), (3.34, 0.335, 0.3, 0.2, 0.5, 0.725, 0.905), (3.74, 0.34, 0.305, 0.205, 0.5, 0.735, 0.925), (4.14, 0.335, 0.3, 0.2, 0.5, 0.73, 0.925), (4.58, 0.27, 0.2, 0.12, 0.76, 0.85, 0.9)]
     rings = [[Vector((side * w, at(d), z)) for side, w, z in ((1, sill, low), (1, bend, middle), (1, top, high), (-1, top, high), (-1, bend, middle), (-1, sill, low))] for d, sill, bend, top, low, middle, high in hoops]
     for a, b in zip(rings, rings[1:]):
         for i in range(5):
@@ -1973,102 +1975,111 @@ def bf109_canopy(p, at):
     for i in range(6):
         bar([ring[i] for ring in rings], 0.032 if i in (0, 5) else 0.027)
     # Armour behind the head
-    p.box((0, at(4.22), 0.76), (0.3, 0.03, 0.3), "Metal")
+    p.box((0, at(4.12), 0.72), (0.3, 0.03, 0.28), "Metal")
 
 
 def bf109():
-    """G-6: narrow fuselage, small straight wings, angular canopy, exhausts low on the nose and bulges over the guns."""
+    """G-6, measured from three-view drawings: a tall narrow fuselage whose spine goes on at the height of the angular
+    canopy, small wings, exhausts low on the nose and bulges over the guns."""
     p = Part("Body")
     p.painted = True
     at = lambda d: BF109_NOSE - d
     body = Hull(
         [
-            (at(0.62), -0.34, 0.33, 0.335),
-            (at(0.95), -0.43, 0.37, 0.37, 0.52, 2.1),
-            (at(1.5), -0.55, 0.415, 0.4, 0.54, 2.3),
-            (at(2.2), -0.65, 0.455, 0.42, 0.55, 2.4),
-            (at(2.95), -0.71, 0.5, 0.435, 0.55, 2.4),
-            (at(3.5), -0.72, 0.51, 0.44, 0.55, 2.5),
-            (at(4.4), -0.68, 0.52, 0.42, 0.55, 2.5),
-            (at(5.05), -0.6, 0.66, 0.38, 0.5, 2.05),
-            (at(6.0), -0.44, 0.62, 0.3, 0.48, 2.0),
-            (at(6.5), -0.35, 0.575, 0.25, 0.48, 2.0),
-            (at(7.05), -0.25, 0.525, 0.195, 0.48, 2.0),
-            (at(8.0), -0.08, 0.43, 0.1),
-            (at(8.45), 0.0, 0.38, 0.05),
+            (at(0.61), -0.355, 0.375, 0.365),
+            (at(1.1), -0.39, 0.525, 0.395, 0.46, 2.15),
+            (at(1.7), -0.425, 0.605, 0.42, 0.45, 2.3),
+            (at(2.4), -0.46, 0.68, 0.44, 0.45, 2.3),
+            (at(3.05), -0.47, 0.71, 0.445, 0.45, 2.25),
+            (at(3.32), -0.47, 0.53, 0.445, 0.5, 2.6),
+            (at(4.12), -0.39, 0.52, 0.43, 0.5, 2.6),
+            (at(4.6), -0.32, 0.9, 0.42, 0.34, 1.7),
+            (at(5.5), -0.205, 0.857, 0.365, 0.36, 1.75),
+            (at(6.5), -0.04, 0.815, 0.29, 0.4, 1.85),
+            (at(7.05), 0.06, 0.78, 0.23, 0.44, 2.0),
+            (at(7.5), 0.15, 0.75, 0.175, 0.45, 2.0),
+            (at(8.0), 0.26, 0.72, 0.12, 0.45, 2.0),
+            (at(8.4), 0.35, 0.67, 0.05),
         ]
     )
-    p.skin(body, "Dusk", 28, colours=[*["Dusk"] * 9, "Livery", "Dusk", "Dusk"])
+    p.skin(body, "Dusk", 28, colours=[*["Dusk"] * 9, "Livery", *["Dusk"] * 3])
     bf109_canopy(p, at)
-    p.cockpit(at(3.8), 0.5, 0.31, 1.0, sink=0.06)
+    p.cockpit(at(3.72), 0.5, 0.31, 0.95, sink=0.13)
 
-    # Small wings with rounded tips, thicker than those of a Spitfire
-    wing = Wing([(0.25, 1.8, -0.36, -0.56, 0.32), (0.6, 1.77, -0.33, -0.53, 0.3), (4.45, 1.45, 0.36, -0.09, 0.125)], tip=0.47, square=2.3)
-    wing.build(p, [(0, "Dusk"), (4.2, "Livery")], [("Flap", 0.95, 2.72, 0.78, "Dusk"), ("Aileron", 2.8, 4.4, 0.75, "Dusk")])
-    wing.fillet(p, "Dusk", 0.34, 0.5, thicker=0.5, back=0.3)
-    wing.roundel(p, 3.3, 0.96, 0.42)
+    # Small wings with rounded tips, thicker than those of a Spitfire. The inner flaps close the radiators.
+    wing = Wing([(0.25, 1.95, -0.26, -0.41, 0.32), (0.59, 1.925, -0.22, -0.37, 0.3), (4.32, 1.7, 0.57, 0.055, 0.13)], tip=0.62, square=2.2)
+    wing.build(
+        p,
+        [(0, "Dusk"), (4.2, "Livery")],
+        [("FlapInner", 0.62, 1.45, (0.772, 0.786), "Dusk"), ("FlapOuter", 1.45, 2.84, (0.786, 0.81), "Dusk"), ("Aileron", 2.84, 4.32, (0.81, 0.83), "Dusk")],
+    )
+    wing.fillet(p, "Dusk", 0.36, 0.4, thicker=0.4, back=0.25)
+    wing.roundel(p, 3.35, 1.17, 0.42)
     for side in (-1, 1):
         # Slats in the leading edge, which open by themselves at low speed
         edge = lambda far, share, up: wing.skin(side, far, wing.at(far)[1] - (wing.at(far)[1] - wing.at(far)[2]) * share, up, 0.007)
-        for a, b in (((2.62, 0.17), (4.25, 0.17)), ((2.62, 0.02), (2.62, 0.17)), ((4.25, 0.02), (4.25, 0.17))):
+        for a, b in (((2.55, 0.12), (4.3, 0.15)), ((2.55, 0.01), (2.55, 0.12)), ((4.3, 0.01), (4.3, 0.15))):
             points = [edge(a[0] + (b[0] - a[0]) * i / 6, a[1] + (b[1] - a[1]) * i / 6, 1) for i in range(7)]
             p.wire(points, 0.006, "Dark")
         # The wheels fold outwards and are half open below
-        well = lambda dx, dy, side=side: wing.skin(side, 2.02 + dx, 1.12 + dy, -1, 0.012)
-        draped(p, well, [(0.35, "Dark"), (0.26, "Metal"), (0.1, "Dark")], 18)
-        wing_door = [wing.skin(side, 0.75 + 0.95 * i / 5, 1.12, -1, -0.005) for i in range(6)]
-        p.wire(wing_door, 0.045, "Frost")
+        well = lambda dx, dy, side=side: wing.skin(side, 1.52 + dx, 1.36 + dy, -1, 0.012)
+        draped(p, well, [(0.37, "Dark"), (0.26, "Metal"), (0.1, "Dark")], 18)
+        leg = [wing.skin(side, 0.55 + 0.62 * i / 5, 1.58 - 0.17 * i / 5, -1, -0.02) for i in range(6)]
+        p.wire(leg, 0.05, "Metal")
         # Shallow radiators in front of the flaps
         lean = Matrix.Rotation(side * -math.radians(6.5), 3, "Y")
-        x = 1.38
-        z = wing.at(x)[3] - 0.17
-        shapes = [(0.62, 0.05, 0.05), (0.56, 0.14, 0.0), (0.1, 0.2, 0.0), (-0.12, 0.15, 0.03)]
+        x = 1.03
+        z = wing.at(x)[3] - 0.16
+        shapes = [(0.93, 0.05, 0.05), (0.87, 0.14, 0.0), (0.55, 0.2, 0.0), (0.26, 0.17, 0.02)]
         for (ya, ha, za), (yb, hb, zb) in zip(shapes, shapes[1:]):
-            ends = [[p.bm.verts.new(Vector((side * x, y, z + dz)) + lean @ Vector((a * 0.44, 0, b * h))) for a, b in ((-1, 0.6), (-1, -0.25), (-0.88, -0.5), (0.88, -0.5), (1, -0.25), (1, 0.6))] for y, h, dz in ((ya, ha, za), (yb, hb, zb))]
+            ends = [[p.bm.verts.new(Vector((side * x, y, z + dz)) + lean @ Vector((a * 0.4, 0, b * h))) for a, b in ((-1, 0.6), (-1, -0.25), (-0.88, -0.5), (0.88, -0.5), (1, -0.25), (1, 0.6))] for y, h, dz in ((ya, ha, za), (yb, hb, zb))]
             for i in range(6):
                 j = (i + 1) % 6
                 p._face((ends[0][i], ends[0][j], ends[1][j], ends[1][i]), "Frost")
-        p.box((side * x, 0.585, z - 0.005), (0.78, 0.03, 0.1), "Dark", lean)
-        p.box((side * x, -0.11, z + 0.03), (0.78, 0.02, 0.12), "Dark", lean)
+        p.box((side * x, 0.895, z - 0.005), (0.7, 0.03, 0.1), "Dark", lean)
+        p.box((side * x, 0.27, z + 0.02), (0.7, 0.02, 0.13), "Dark", lean)
         # Launch tubes, open at both ends
-        tube = wing.under(2.55, 0.9) - 0.27
-        p.tube([(1.4, 0.135), (1.4, 0.155), (0.1, 0.155), (0.1, 0.135), (1.4, 0.135)], "Dusk", side * 2.55, tube, 18, ["Dark", "Dusk", "Dark", "Dark"])
-        for y in (1.05, 0.45):
+        tube = wing.under(2.55, 1.1) - 0.27
+        p.tube([(1.6, 0.135), (1.6, 0.155), (0.3, 0.155), (0.3, 0.135), (1.6, 0.135)], "Dusk", side * 2.55, tube, 18, ["Dark", "Dusk", "Dark", "Dark"])
+        for y in (1.3, 0.7):
             p.box((side * 2.55, y, tube + 0.21), (0.04, 0.08, 0.16), "Metal")
 
         # The bulges that gave it its nickname, and the guns in front of them
-        p.skin(Hull([(at(2.02), 0.2, 0.3, 0.03), (at(2.2), 0.14, 0.46, 0.13), (at(2.42), 0.12, 0.515, 0.16), (at(2.68), 0.14, 0.5, 0.13), (at(2.95), 0.22, 0.36, 0.03)], x=side * 0.265, steps=3), "Dusk", 14)
-        p.cylinder((side * 0.14, at(1.75), 0.41), (side * 0.14, at(1.0), 0.355), 0.045, 0.04, "Dark", 8)
+        p.skin(Hull([(at(2.36), 0.36, 0.48, 0.03), (at(2.45), 0.25, 0.605, 0.13), (at(2.62), 0.2, 0.66, 0.175), (at(2.78), 0.2, 0.665, 0.175), (at(2.94), 0.26, 0.63, 0.12), (at(3.02), 0.36, 0.5, 0.03)], x=side * 0.3, steps=3), "Dusk", 16)
+        p.cylinder((side * 0.14, at(1.95), 0.6), (side * 0.14, at(1.05), 0.475), 0.045, 0.035, "Dark", 8)
 
-        on_side = lambda dy, dz, side=side: (lambda v: Vector((v.x * side, v.y, v.z)))(body.side(at(5.75) + dy, 0.1 + dz, 0.012))
+        on_side = lambda dy, dz, side=side: (lambda v: Vector((v.x * side, v.y, v.z)))(body.side(at(5.72) + dy, 0.3 + dz, 0.012))
         draped_insignia(p, on_side, 0.33)
         # Exhausts low on the engine, which hangs upside down, below a strip that keeps the glare away
-        p.box((side * 0.385, at(1.72), -0.09), (0.05, 1.32, 0.11), "Dark", Matrix.Rotation(side * 0.045, 3, "Z"))
-    exhausts(p, body, at(1.18), -0.1, 6, 0.215)
+        p.box((side * 0.385, at(1.56), -0.1), (0.05, 1.22, 0.11), "Dark", Matrix.Rotation(side * 0.045, 3, "Z"))
+    exhausts(p, body, at(1.05), -0.11, 6, 0.205)
 
     # Oil cooler under the chin
-    p.skin(Hull([(at(2.65), -0.71, -0.55, 0.12, 0.5, 3), (at(2.35), -0.8, -0.5, 0.22, 0.5, 3), (at(1.75), -0.81, -0.45, 0.25, 0.5, 3), (at(1.3), -0.71, -0.4, 0.23, 0.5, 3), (at(1.33), -0.68, -0.45, 0.2, 0.5, 3), (at(1.5), -0.68, -0.45, 0.19, 0.5, 3)], steps=3), "Livery", 18, ["Livery", "Livery", "Livery", "Livery", "Dark"], belly=False)
+    p.skin(Hull([(at(2.17), -0.57, -0.35, 0.2, 0.5, 3.2), (at(2.05), -0.61, -0.35, 0.21, 0.5, 3.2), (at(1.6), -0.6, -0.33, 0.215, 0.5, 3.2), (at(1.36), -0.56, -0.33, 0.2, 0.5, 3), (at(1.38), -0.535, -0.34, 0.175, 0.5, 3), (at(1.5), -0.535, -0.34, 0.17, 0.5, 3)], steps=3), "Livery", 18, ["Livery", "Livery", "Livery", "Livery", "Dark"], belly=False)
     # Air for the supercharger comes in on the left side
-    p.cylinder((-0.41, at(2.72), 0.02), (-0.535, at(2.34), 0.02), 0.09, 0.135, "Dusk", 14)
-    p.cylinder((-0.535, at(2.34), 0.02), (-0.545, at(2.27), 0.02), 0.135, 0.125, "Dusk", 14)
-    p.cylinder((-0.545, at(2.272), 0.02), (-0.546, at(2.262), 0.02), 0.108, 0.108, "Dark", 14)
+    p.cylinder((-0.42, at(2.45), 0.12), (-0.58, at(2.08), 0.12), 0.085, 0.125, "Dusk", 14)
+    p.cylinder((-0.58, at(2.08), 0.12), (-0.59, at(1.93), 0.12), 0.125, 0.12, "Dusk", 14)
+    p.cylinder((-0.59, at(1.932), 0.12), (-0.59, at(1.922), 0.12), 0.103, 0.103, "Dark", 14)
 
-    tail = Wing([(0.02, at(7.55), at(8.52), 0.45, 0.12), (1.18, at(7.8), at(8.42), 0.45, 0.07)], tip=0.31, square=2.6)
-    tail.build(p, "Dusk", [("Elevator", 0.14, 1.16, 0.6, "Dusk")])
-    fin = Wing([(0.02, at(8.15), at(8.83), 0, 0.07), (0.38, at(7.5), at(8.95), 0, 0.12), (1.02, at(7.93), at(8.9), 0, 0.08)], tip=0.34, square=2.6, fin=0)
-    fin.build(p, [(-99, "Livery"), (0.38, "Dusk"), (1.02, "Livery")], [("Rudder", 0.38, 1.02, (0.63, 0.5), "Livery")])
-    Wing([(0.42, at(6.9), at(7.9), 0, 0.1), (0.52, at(7.25), at(7.9), 0, 0.08), (0.7, at(7.65), at(7.95), 0, 0.05)], fin=0).build(p, "Dusk")
+    # The tailplane sits on the fin, above the fuselage.
+    tail = Wing([(0.02, at(7.6), at(8.68), 0.89, 0.1), (1.22, at(7.88), at(8.57), 0.89, 0.065)], tip=0.26, square=2.8)
+    tail.build(p, "Dusk", [("Elevator", 0.1, 1.2, (0.66, 0.64), "Dusk")])
+    Wing([(0.36, at(7.9), at(8.4), 0, 0.08), (0.56, at(7.365), at(8.4), 0, 0.12)], fin=0).build(p, "Dusk")
+    fin = Wing([(0.56, at(7.365), at(8.98), 0, 0.12), (1.3, at(7.86), at(8.77), 0, 0.085)], tip=0.42, square=2.2, fin=0)
+    fin.build(p, [(0, "Dusk"), (1.3, "Livery")], [("Rudder", 0.56, 1.3, (0.635, 0.582), "Livery")])
+    # The slanted lower corner of the rudder turns with it.
+    control_surface("RudderFoot", ((0, at(7.9), 0.36), (0, at(8.46), 0.36), 0.08, (1, 0, 0)), ((0, at(7.365), 0.568), (0, at(8.98), 0.568), 0.12, (1, 0, 0)), "Livery", (0.875, 0.635))
 
     # Tail wheel, and the ring that finds the way home
-    p.cylinder((0, at(7.55), -0.1), (0, at(7.68), -0.36), 0.03, 0.025, "Steel", 6)
-    p.cylinder((-0.04, at(7.72), -0.39), (0.04, at(7.72), -0.39), 0.11, 0.11, "Dark", 12)
-    p.wire([Vector((math.sin(2 * math.pi * i / 12) * 0.11, at(5.45), 0.77 - math.cos(2 * math.pi * i / 12) * 0.11)) for i in range(13)], 0.012, "Dark")
-    p.fittings((0, at(5.12), 0.68, 0.42), (-3.95, 1.35, wing.under(3.95, 0.9) - 0.05), (4.88, 0.95, -0.04))
+    p.cylinder((0, at(7.7), 0.22), (0, at(7.86), -0.08), 0.032, 0.026, "Steel", 6)
+    p.cylinder((-0.045, at(7.92), -0.12), (0.045, at(7.92), -0.12), 0.145, 0.145, "Dark", 14)
+    p.wire([Vector((math.sin(2 * math.pi * i / 12) * 0.1, at(5.3), 0.98 - math.cos(2 * math.pi * i / 12) * 0.1)) for i in range(13)], 0.012, "Dark")
+    p.fittings((0, at(4.72), 0.88, 0.42), (-4.3, 1.62, 0.05), (4.88, 1.2, 0.12))
     p.finish()
-    pointed_propeller("Prop", at(0.45), radius=1.5, hub=0.33, length=0.65, blades=3, tips="Dark", spiral="Ivory")
+    pointed_propeller("Prop", at(0.41), radius=1.5, hub=0.362, length=0.61, blades=3, tips="Dark", spiral="Ivory")
     # One rocket in each tube, and the left one goes first.
     for i, side in enumerate((1, -1)):
-        x, y, z = side * 2.55, 0.72, wing.under(2.55, 0.9) - 0.27
+        x, y, z = side * 2.55, 0.92, wing.under(2.55, 1.1) - 0.27
         r = Part(f"Rocket{i + 1}", (x, y, z))
         r.tube([(y - 0.55, 0.06), (y - 0.5, 0.115), (y + 0.55, 0.115), (y + 0.72, 0.1), (y + 0.92, 0.055), (y + 1.0, 0.004)], "Metal", x, z, 14, ["Dark", "Metal", "Amber", "Metal", "Dark"])
         r.finish()
