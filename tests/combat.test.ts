@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { AIRCRAFT_SPECS, PLAIN_ROCKET, PLAYER_MODELS, type PlayerModel } from '../src/domain/aircraft/AircraftSpec';
+import { AIRCRAFT_SPECS, HOMING_ROCKET, PLAIN_ROCKET, PLAYER_MODELS, type PlayerModel } from '../src/domain/aircraft/AircraftSpec';
 import { DamageResolver } from '../src/domain/combat/DamageResolver';
 import { ProjectileSystem } from '../src/domain/combat/ProjectileSystem';
 import { AIM_ASSIST, WeaponSystem } from '../src/domain/combat/WeaponSystem';
@@ -235,8 +235,12 @@ describe('rockets and smoke', () => {
   it('follow a locked target, also when it turns away', () => {
     const { jet, at, damage } = chase(() => ({ steerX: 0.5 }));
     expect(at).toBe('foe');
-    expect(damage).toBe(60);
+    expect(damage).toBe(AIRCRAFT_SPECS.kestrel.maxHealth);
     expect(jet.loadout.rockets).toBe(3);
+  });
+
+  it('bring down any aircraft with one hit', () => {
+    for (const { maxHealth } of Object.values(AIRCRAFT_SPECS)) expect(HOMING_ROCKET.damage).toBeGreaterThanOrEqual(maxHealth);
   });
 
   it('fly straight without a lock', () => {
@@ -262,7 +266,7 @@ describe('rockets and smoke', () => {
     const jet = add('jet', GUARD, vec3(0, 900, 0), 0, 'kaan');
     for (let i = 0; i < 400; i++) weapons.update(jet, { ...NEUTRAL_INPUT, bomb: true }, AIM_ASSIST.none, 1 / 60);
     const shots = events.flatMap((event) => (event.type === 'rocketFired' ? [event.origin] : []));
-    expect(shots).toHaveLength(3);
+    expect(shots).toHaveLength(4);
     for (const { x, y } of shots) {
       expect(Math.abs(x)).toBeLessThan(1);
       expect(y).toBeLessThan(899);

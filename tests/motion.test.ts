@@ -1,11 +1,11 @@
-import { BoxGeometry } from 'three';
+import { BoxGeometry, Vector3, type BufferGeometry } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { AircraftFrame } from '../src/application/Frame';
 import { AIRCRAFT_SPECS, type AircraftModel } from '../src/domain/aircraft/AircraftSpec';
 import { vec3 } from '../src/domain/shared/math';
 import { GStrain } from '../src/presentation/hud/strain';
 import { BodyMotion, MOTION_LIMITS, roughAir, Spring } from '../src/presentation/rendering/BodyMotion';
-import { breakWing } from '../src/presentation/rendering/breakWing';
+import { breakApart, breakWing } from '../src/presentation/rendering/breakWing';
 import { FALL_KINDS, stepFall, type Fall, type FallKind } from '../src/presentation/rendering/fall';
 
 const flying = (change: Partial<AircraftFrame> = {}): AircraftFrame => ({
@@ -174,6 +174,38 @@ describe('breaking wings', () => {
     expect(reach(rest)).toEqual([expect.closeTo(-5), expect.closeTo(cut)]);
     expect(middle.x * side).toBeGreaterThan(cut);
     expect(breakWing(body, side).wing).toBe(wing);
+  });
+});
+
+describe('breaking apart', () => {
+  const body = new BoxGeometry(10, 1, 12, 6, 1, 6);
+  const area = (geometry: BufferGeometry): number => {
+    const at = geometry.getAttribute('position');
+    const [a, b, c] = [new Vector3(), new Vector3(), new Vector3()];
+    let sum = 0;
+    for (let i = 0; i < geometry.index!.count; i += 3) {
+      [a, b, c].forEach((corner, k) => corner.fromBufferAttribute(at, geometry.index!.getX(i + k)));
+      sum += b.sub(a).cross(c.sub(a)).length() / 2;
+    }
+    return sum;
+  };
+
+  it('leaves five pieces that together make up the whole aircraft', () => {
+    const { nose, trunk, tail, right, left, cut, noseEnd, tailStart } = breakApart(body);
+    const pieces = [nose, trunk, tail, right, left];
+    // Each break is closed on both ends, and each end from both sides. Where the wings were, there
+    // are already two layers, so the breaks behind them get some triangles twice.
+    const breaks = 4 * (2 * 12 * 1 + 2 * 3 * cut * 1);
+    expect(pieces.reduce((sum, { geometry }) => sum + area(geometry), 0)).toBeCloseTo(area(body) + breaks);
+    expect(nose.middle.z).toBeLessThan(noseEnd);
+    expect(tail.middle.z).toBeGreaterThan(tailStart);
+    expect(right.middle.x).toBeGreaterThan(cut);
+    expect(left.middle.x).toBeLessThan(-cut);
+    for (const { geometry } of pieces) {
+      const { count } = geometry.getAttribute('position');
+      expect(new Set(geometry.index!.array).size).toBe(count);
+    }
+    expect(breakApart(body).nose).toBe(nose);
   });
 });
 

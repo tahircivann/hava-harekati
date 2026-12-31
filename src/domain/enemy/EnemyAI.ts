@@ -34,14 +34,14 @@ interface Skill {
   readonly nerve: number;
   /** Chance to hide in smoke from a rocket. */
   readonly caution: number;
-  /** Seconds between two rockets. */
+  /** Seconds between two rockets. Long, because one hit is the end. */
   readonly rocketPause: number;
 }
 
 const SKILLS: Readonly<Record<SkillLevel, Skill>> = {
-  rookie: { aimError: 0.035, burst: 0.7, pause: 1.9, sight: 1100, nerve: 0.1, caution: 0.3, rocketPause: 16 },
-  regular: { aimError: 0.024, burst: 1.0, pause: 1.4, sight: 1400, nerve: 0.2, caution: 0.55, rocketPause: 12 },
-  veteran: { aimError: 0.014, burst: 1.4, pause: 0.9, sight: 1800, nerve: 0.35, caution: 0.8, rocketPause: 9 },
+  rookie: { aimError: 0.035, burst: 0.7, pause: 1.9, sight: 1100, nerve: 0.1, caution: 0.3, rocketPause: 24 },
+  regular: { aimError: 0.024, burst: 1.0, pause: 1.4, sight: 1400, nerve: 0.2, caution: 0.55, rocketPause: 18 },
+  veteran: { aimError: 0.014, burst: 1.4, pause: 0.9, sight: 1800, nerve: 0.35, caution: 0.8, rocketPause: 13 },
 };
 
 export interface PilotOrders {

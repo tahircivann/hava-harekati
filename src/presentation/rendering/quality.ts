@@ -7,15 +7,17 @@ export interface QualityLevel {
   readonly trees: number;
   /** Metres up to which aircraft are drawn with all their parts, and trees with all their leaves. */
   readonly near: number;
+  /** Share of the fire, smoke and sparks of an explosion. */
+  readonly blast: number;
 }
 
 const LEVELS: readonly QualityLevel[] = [
-  { pixelRatio: 2, shadows: true, trees: 1, near: 420 },
-  { pixelRatio: 1.5, shadows: true, trees: 1, near: 360 },
-  { pixelRatio: 1.25, shadows: true, trees: 0.85, near: 300 },
-  { pixelRatio: 1, shadows: true, trees: 0.7, near: 190 },
-  { pixelRatio: 0.85, shadows: false, trees: 0.5, near: 130 },
-  { pixelRatio: 0.65, shadows: false, trees: 0.35, near: 90 },
+  { pixelRatio: 2, shadows: true, trees: 1, near: 420, blast: 1 },
+  { pixelRatio: 1.5, shadows: true, trees: 1, near: 360, blast: 1 },
+  { pixelRatio: 1.25, shadows: true, trees: 0.85, near: 300, blast: 0.9 },
+  { pixelRatio: 1, shadows: true, trees: 0.7, near: 190, blast: 0.75 },
+  { pixelRatio: 0.85, shadows: false, trees: 0.5, near: 130, blast: 0.55 },
+  { pixelRatio: 0.65, shadows: false, trees: 0.35, near: 90, blast: 0.45 },
 ];
 const FIXED: Readonly<Record<Exclude<Quality, 'auto'>, number>> = { high: 0, medium: 3, low: 5 };
 

@@ -29,8 +29,8 @@ export interface RocketSpec {
   readonly structureDamage: number;
 }
 
-/** Two of them bring down everything but a Heron. */
-export const HOMING_ROCKET: RocketSpec = { homing: true, interval: 1, damage: 60, structureDamage: 130 };
+/** One is enough for any aircraft, however tough. */
+export const HOMING_ROCKET: RocketSpec = { homing: true, interval: 1, damage: 200, structureDamage: 130 };
 /** Fired in quick succession. Hard to hit an aircraft with, so one is enough for the light ones and two for the others. */
 export const PLAIN_ROCKET: RocketSpec = { homing: false, interval: 0.28, damage: 90, structureDamage: 200 };
 
@@ -207,7 +207,7 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
     maxHealth: 82,
     maxAmmo: 340,
     maxBombs: 0,
-    maxRockets: 3,
+    maxRockets: 4,
     rocket: HOMING_ROCKET,
     stealth: true,
     maxSmoke: 2,

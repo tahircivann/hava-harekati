@@ -25,7 +25,7 @@ import type { MissionDefinition } from '../../domain/mission/MissionDefinition';
 import type { PilotRecord } from '../../domain/mission/PilotRoster';
 import type { GameEvent } from '../../domain/shared/events';
 import { GUARD } from '../../domain/shared/Faction';
-import { add, addScaled, clamp, rotateByAttitude, vec3, type Attitude, type Vec3 } from '../../domain/shared/math';
+import { add, addScaled, clamp, distance, rotateByAttitude, scale, vec3, type Attitude, type Vec3 } from '../../domain/shared/math';
 import type { Terrain } from '../../domain/world/Terrain';
 import { SERVICE_HEIGHT, SERVICE_RADIUS } from '../../domain/world/WorldManager';
 import { liveryOf } from '../liveries';
@@ -83,6 +83,10 @@ interface Scenery {
   readonly sea: Sea;
 }
 
+/** A rocket that hit an aircraft exploded this close to its middle, m. */
+const ROCKET_REACH = 20;
+/** How often an aircraft that was shot down with guns blows up at once. */
+const TANK_CHANCE = 0.25;
 /** Metres between the puffs of soot behind a boosting propeller aircraft. */
 const EXHAUST_GAP = 2.6;
 
@@ -91,8 +95,8 @@ export class GameRenderer {
   private readonly webgl: WebGLRenderer;
   private readonly scene = new Scene();
   private readonly sky: Sky;
-  private readonly effects = new Effects();
-  private readonly gunfire = new Gunfire(this.effects);
+  private readonly effects: Effects;
+  private readonly gunfire: Gunfire;
   private readonly battle = new Group();
   private readonly bombs: InstancedMesh;
   private readonly rockets: InstancedMesh;
@@ -129,6 +133,8 @@ export class GameRenderer {
     modelDetail.value = this.detail;
     skinDetail.fine = !weakDevice;
     this.sky = new Sky(this.scene, this.webgl, weakDevice, this.detail);
+    this.effects = new Effects(this.detail, this.sky.sunDirection);
+    this.gunfire = new Gunfire(this.effects);
     this.terrain = terrain;
     this.scenery = this.sceneryOf(terrain);
     this.wrecks = new Wrecks(this.battle, this.effects, terrain);
@@ -137,7 +143,6 @@ export class GameRenderer {
     this.rockets = new InstancedMesh(models.geometry('rocket'), new MeshStandardMaterial({ vertexColors: true }), 64);
     this.rockets.frustumCulled = false;
     this.landingZone = createLandingZone();
-    this.effects.object.renderOrder = 6;
     this.scene.add(
       this.sky.group,
       this.place,
@@ -217,7 +222,7 @@ export class GameRenderer {
     this.time += dt;
     if (this.quality.observe(dt)) this.applyQuality();
     markHits(events, frame.aircraft, (id) => this.aircraft.get(id)?.skin);
-    for (const event of events) this.show(event, frame);
+    for (const event of events) this.show(event, events, frame);
     this.drawAircraft(frame, camera.position, dt, still);
     const own = frame.own && this.aircraft.get(frame.own.aircraft.id);
     if (own) own.object.visible = !hideOwn;
@@ -236,8 +241,9 @@ export class GameRenderer {
   }
 
   private applyQuality(): void {
-    const { shadows, trees, near } = this.quality.level;
+    const { shadows, trees, near, blast } = this.quality.level;
     this.sky.shadows = shadows;
+    this.effects.detail = blast;
     this.scenery.landscape.showTrees(trees, near);
     this.resize();
   }
@@ -248,7 +254,7 @@ export class GameRenderer {
     this.webgl.setSize(window.innerWidth, window.innerHeight, false);
   }
 
-  private show(event: GameEvent, frame: Frame): void {
+  private show(event: GameEvent, events: readonly GameEvent[], frame: Frame): void {
     const { effects } = this;
     switch (event.type) {
       case 'gunFired':
@@ -259,24 +265,20 @@ export class GameRenderer {
         this.gunfire.hit(event.position, event.surface, this.lastFrame);
         break;
       case 'bombExploded':
-        effects.explosion(event.position, 1.25);
-        if (event.onWater) effects.splash(event.position, 3.4);
-        else effects.dust(event.position, 3);
+        effects.explosion(event.position, 1.25, event.onWater ? 'water' : 'ground');
         break;
       case 'rocketExploded':
-        effects.explosion(event.position, event.surface === 'air' ? 0.3 : 0.55);
-        if (event.surface === 'water') effects.splash(event.position, 1.6);
+        effects.explosion(event.position, event.surface === 'air' ? 0.3 : 0.55, event.surface === 'water' ? 'water' : event.surface === 'ground' ? 'ground' : 'air');
         break;
       case 'aircraftHit':
         this.aircraft.get(event.id)?.motion.jolt();
         break;
       case 'aircraftDestroyed':
-        effects.explosion(event.position, 0.75);
-        this.addWreck(event.id, event.position);
+        this.addWreck(event.id, event.position, events.some((other) => other.type === 'rocketExploded' && other.surface === 'aircraft' && distance(other.position, event.position) < ROCKET_REACH));
         break;
       case 'structureDestroyed':
-        effects.explosion(add(event.position, vec3(0, 6, 0)), 2.1);
-        effects.explosion(add(event.position, vec3(9, 3, -6)), 1.3);
+        effects.explosion(add(event.position, vec3(0, 6, 0)), 2.1, 'ground');
+        effects.explosion(add(event.position, vec3(9, 3, -6)), 1.3, 'ground', undefined, 0.35);
         break;
       default:
         break;
@@ -328,6 +330,7 @@ export class GameRenderer {
     const propellers = object.children.filter((child) => child.name.startsWith('Prop')).map((blades) => new Propeller(blades));
     const rockets = object.children.filter((child) => child.name.startsWith('Rocket')).sort((a, b) => a.name.localeCompare(b.name));
     const parts = object.children.filter((child) => !child.name.startsWith('Prop'));
+    this.wrecks.prepare(object);
     const distant = this.models.createDistant(aircraft.model, liveryOf(aircraft.id, pilots), object);
     const flames = new ExhaustFlames(this.models.exhaustFlames(aircraft.model), isJet(aircraft.model));
     object.add(distant, flames.object);
@@ -437,15 +440,20 @@ export class GameRenderer {
     this.rockets.instanceMatrix.needsUpdate = true;
   }
 
-  private addWreck(id: string, position: Vec3): void {
+  private addWreck(id: string, position: Vec3, byRocket: boolean): void {
     const last = this.lastFrame?.aircraft.find((a) => a.id === id);
+    const drift = last ? scale(last.velocity, 0.6) : vec3(0, 0, 0);
+    const apart = byRocket || Math.random() < TANK_CHANCE;
+    this.effects.explosion(position, apart ? 1.15 : 0.7, 'air', drift);
+    // The fuel goes up a moment after the warhead.
+    if (apart) this.effects.explosion(add(position, scale(drift, 0.2)), 0.75, 'air', drift, 0.24);
     if (!last) return;
     const object = this.models.create(last.model, liveryOf(id, this.lastFrame?.mission.pilots ?? []));
     // A wreck looks like the aircraft it was a moment ago, only worse.
     const skin = object.userData.skin as AircraftSkin;
     skin.start(1 - last.health, this.aircraft.get(id)?.skin);
     skin.setDamage(1);
-    this.wrecks.add(last, object, position);
+    this.wrecks.add(last, object, position, apart);
   }
 }
 

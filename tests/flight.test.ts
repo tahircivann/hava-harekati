@@ -304,11 +304,11 @@ describe('the choice of aircraft', () => {
     return sum;
   };
 
-  it('has a price: the KAAN is the fastest, but the F-16 rolls faster, carries more rockets and is harder to hit', () => {
+  it('has a price: the KAAN is the fastest, but the F-16 rolls faster and is harder to hit', () => {
     const { kaan, f16 } = AIRCRAFT_SPECS;
     for (const model of PLAYER_MODELS.filter((m) => m !== 'kaan')) expect(kaan.flight.boostSpeed).toBeGreaterThan(AIRCRAFT_SPECS[model].flight.boostSpeed);
     expect(kaan.flight.rollRate).toBeLessThan(f16.flight.rollRate);
-    expect(kaan.maxRockets).toBeLessThan(f16.maxRockets);
+    expect(kaan.maxRockets).toBe(f16.maxRockets);
     expect(kaan.hull.x * kaan.hull.z).toBeGreaterThan(f16.hull.x * f16.hull.z * 1.5);
     expect(turned('f16')).toBeGreaterThan(turned('kaan'));
   });

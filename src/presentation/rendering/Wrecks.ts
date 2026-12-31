@@ -2,7 +2,7 @@ import { Mesh, Object3D, Quaternion, Vector3, type BufferGeometry } from 'three'
 import type { AircraftFrame } from '../../application/Frame';
 import { add, addScaled, rotateByAttitude, scale, vec3, type Vec3 } from '../../domain/shared/math';
 import type { Terrain } from '../../domain/world/Terrain';
-import { breakWing } from './breakWing';
+import { breakApart, breakWing, type Section } from './breakWing';
 import type { Effects } from './Effects';
 import { FALL_KINDS, stepFall, type Fall, type FallKind } from './fall';
 import { Propeller } from './Propeller';
@@ -12,13 +12,15 @@ const LEAST_ROOM = 6;
 /** Metres between the points that tell how steep the ground is. */
 const SLOPE_STEP = 4;
 const MOST_WRECKS = 5;
-const MOST_PIECES = 24;
+const MOST_PIECES = 30;
 /** A wreck that is still in the air by then blows up. */
 const LONGEST_FALL = 18;
 /** How long pieces burn after they came down. */
 const BURN_SECONDS = 3.2;
 const SMALL_PARTS = /^(Aileron|Flap|Elevator|Rudder)/;
 const GRAVITY = 15;
+/** How fast the pieces of an aircraft that blew up part from each other, m/s. */
+const BURST = 17;
 /** Upward part of the normal below which nothing stays lying. */
 const STEEP = 0.75;
 
@@ -43,12 +45,14 @@ interface Piece {
   spin: number;
   /** Speed at which it sails down, m/s. */
   readonly sail: number;
-  /** Puffs of smoke per second. */
+  /** Metres between puffs of smoke in the air, or 0 for none. */
   readonly smoke: number;
   /** Keeps it from sinking half into the ground. */
   readonly radius: number;
   left: number;
   landed: boolean;
+  /** The trunk of the aircraft with this id: the camera follows it, and it hits the ground with a bang. */
+  readonly trunkOf?: string;
 }
 
 const turn = new Quaternion();
@@ -64,6 +68,8 @@ export class Wrecks {
   private pieces: Piece[] = [];
   /** Where wrecks hit the ground, with the seconds they still burn. */
   private sites: { readonly id: string; readonly position: Vec3; left: number; readonly onLand: boolean }[] = [];
+  /** Aircraft that will be cut into pieces ahead of their end, because that takes a moment. */
+  private toCut: BufferGeometry[] = [];
   terrain: Terrain;
 
   constructor(
@@ -78,16 +84,26 @@ export class Wrecks {
     this.wrecks = [];
     this.pieces = [];
     this.sites = [];
+    this.toCut = [];
+  }
+
+  /** Call for every new aircraft. */
+  prepare(aircraft: Object3D): void {
+    const body = bodyOf(aircraft);
+    if (body && !this.toCut.includes(body.geometry)) this.toCut.push(body.geometry);
   }
 
   /** What the camera can look at after a loss: the falling wreck, then the place where it came down. */
   whereIs(id: string): Vec3 | null {
-    return this.wrecks.find((wreck) => wreck.id === id)?.fall.position ?? this.sites.find((site) => site.id === id)?.position ?? null;
+    return this.wrecks.find((wreck) => wreck.id === id)?.fall.position ?? this.pieces.find((piece) => piece.trunkOf === id)?.object.position ?? this.sites.find((site) => site.id === id)?.position ?? null;
   }
 
-  /** `object` is a new instance of the model. `kind` is left to chance unless given. */
-  add(aircraft: AircraftFrame, object: Object3D, position: Vec3, kind: FallKind = FALL_KINDS[Math.floor(Math.random() * FALL_KINDS.length)]!): void {
-    const body = object.children.find((part): part is Mesh => part.name === 'Body' && part instanceof Mesh);
+  /**
+   * `object` is a new instance of the model. With `apart` it breaks into pieces at once instead of
+   * falling as a whole. `kind` is left to chance unless given.
+   */
+  add(aircraft: AircraftFrame, object: Object3D, position: Vec3, apart: boolean, kind: FallKind = FALL_KINDS[Math.floor(Math.random() * FALL_KINDS.length)]!): void {
+    const body = bodyOf(object);
     if (!body) return;
     if (this.wrecks.length >= MOST_WRECKS) this.blowUp(this.wrecks[0]!);
     // The rockets are gone with the explosion.
@@ -114,10 +130,13 @@ export class Wrecks {
     this.place.add(object);
     this.hold(wreck);
     if (this.roomAround(position) < LEAST_ROOM) this.crash(wreck);
+    else if (apart) this.shatter(wreck);
     else if (kind === 'wing') this.loseWing(wreck, wreck.fall.side);
   }
 
   step(dt: number): void {
+    const next = this.toCut.pop();
+    if (next) breakApart(next);
     if (dt <= 0) return;
     this.stepPieces(dt);
     for (const site of this.sites) {
@@ -188,10 +207,11 @@ export class Wrecks {
     wreck.fall = { ...wreck.fall, position: at };
     this.hold(wreck);
     if (onLand) {
-      this.effects.explosion({ ...at, y: at.y + 2 }, 1.1);
-      this.effects.dust(at, 2.6);
+      this.effects.explosion({ ...at, y: at.y + 2 }, 1.15, 'ground', scale({ ...wreck.fall.velocity, y: 0 }, 0.35));
+      this.effects.scraps(at, vec3(0, 24, 0));
       this.scatter(wreck, 5);
     } else {
+      this.effects.explosion(at, 0.6, 'water');
       this.effects.splash(at, 2.8);
       // Smaller ones where nose, tail and wings go in, or it would look like one ball of foam.
       for (let i = 0; i < 4; i++) this.effects.splash({ x: at.x + spread(7), y: 0, z: at.z + spread(7) }, 0.6 + Math.random());
@@ -201,9 +221,8 @@ export class Wrecks {
   }
 
   private blowUp(wreck: Wreck): void {
-    this.effects.explosion(wreck.fall.position, 0.9);
-    this.scatter(wreck, 3);
-    this.remove(wreck);
+    this.effects.explosion(wreck.fall.position, 0.9, 'air', scale(wreck.fall.velocity, 0.6));
+    this.shatter(wreck);
   }
 
   private remove(wreck: Wreck): void {
@@ -232,6 +251,40 @@ export class Wrecks {
     velocity.addScaledVector(away, -Math.min(0, velocity.dot(away)) * strength);
   }
 
+  /** Nose, trunk, tail and wings go their own ways, each with the small parts that belong to it. */
+  private shatter(wreck: Wreck): void {
+    const { object, whole, fall, id } = wreck;
+    const { nose, trunk, tail, right, left, cut, noseEnd, tailStart } = breakApart(whole);
+    const sections = new Map<Section, Object3D>([nose, trunk, tail, right, left].map((section) => [section, new Object3D()]));
+    for (const part of object.children.filter((child): child is Mesh => child instanceof Mesh && child !== wreck.body && child.visible)) {
+      // Some small ones, and the propeller, fly off alone.
+      if (part.name.startsWith('Prop') || (SMALL_PARTS.test(part.name) && Math.random() < 0.3)) {
+        this.shed(wreck, part, 14);
+        continue;
+      }
+      if (!part.geometry.boundingSphere) part.geometry.computeBoundingSphere();
+      const { x, z } = spot.copy(part.geometry.boundingSphere!.center).add(part.position);
+      sections.get(x > cut ? right : x < -cut ? left : z < noseEnd ? nose : z > tailStart ? tail : trunk)!.add(part);
+    }
+    for (const [section, piece] of sections) {
+      const { geometry, middle } = section;
+      piece.add(new Mesh(geometry, wreck.body.material));
+      for (const part of piece.children) part.position.sub(middle);
+      piece.position.copy(object.localToWorld(spot.copy(middle)));
+      piece.quaternion.copy(object.quaternion);
+      const wing = section === right || section === left;
+      const how = wing ? { sail: 24, smoke: 2.6, radius: 0.5, spin: 5 } : { sail: section === tail ? 40 : 58, smoke: 2, radius: 0.9, spin: 3.2 };
+      this.throwOff(piece, fall, Math.sign(middle.x) * (wing ? BURST : 0), section === trunk ? { ...how, trunkOf: id } : how);
+      // Away from the middle of the aircraft, where the blast was.
+      const thrown = this.pieces[this.pieces.length - 1]!;
+      thrown.velocity.add(spot.copy(middle).setX(0).normalize().multiplyScalar(section === trunk ? 0 : BURST * 0.8).applyQuaternion(object.quaternion));
+      thrown.velocity.add(spot.set(spread(5), spread(6), spread(5)));
+      thrown.axis.set(spread(1), spread(0.6), spread(1)).normalize();
+    }
+    this.effects.scraps(fall.position, scale(fall.velocity, 0.8));
+    this.remove(wreck);
+  }
+
   private loseWing({ object, body, whole, fall }: Wreck, side: 1 | -1): void {
     const { wing: panel, rest, cut, middle } = breakWing(whole, side);
     const wing = new Object3D();
@@ -241,7 +294,7 @@ export class Wrecks {
     body.geometry = rest;
     wing.position.copy(object.localToWorld(spot.copy(middle)));
     wing.quaternion.copy(object.quaternion);
-    this.throwOff(wing, fall, side * 9, { sail: 21, smoke: 24, radius: 0.5, spin: 3.4 });
+    this.throwOff(wing, fall, side * 9, { sail: 21, smoke: 3.2, radius: 0.5, spin: 3.4 });
   }
 
   /** A small part comes off. */
@@ -252,10 +305,10 @@ export class Wrecks {
     object.remove(part);
     part.position.copy(spot);
     part.quaternion.copy(turn);
-    this.throwOff(part, fall, way * push, { sail: 27, smoke: Math.random() < 0.4 ? 14 : 0, radius: 0.3, spin: 9 });
+    this.throwOff(part, fall, way * push, { sail: 27, smoke: Math.random() < 0.4 ? 5 : 0, radius: 0.3, spin: 9 });
   }
 
-  private throwOff(object: Object3D, { velocity, attitude }: Fall, push: number, how: Pick<Piece, 'sail' | 'smoke' | 'radius' | 'spin'>): void {
+  private throwOff(object: Object3D, { velocity, attitude }: Fall, push: number, how: Pick<Piece, 'sail' | 'smoke' | 'radius' | 'spin' | 'trunkOf'>): void {
     const away = rotateByAttitude(attitude, vec3(push, 3 + Math.random() * 5, 0));
     this.place.add(object);
     this.pieces.push({
@@ -264,7 +317,7 @@ export class Wrecks {
       velocity: new Vector3(velocity.x * 0.85 + away.x, velocity.y * 0.85 + away.y, velocity.z * 0.85 + away.z),
       axis: new Vector3(spread(1), spread(0.5), 1).normalize(),
       spin: how.spin * (0.7 + Math.random() * 0.6) * (push < 0 ? 1 : -1),
-      left: 11,
+      left: 13,
       landed: false,
     });
     if (this.pieces.length > MOST_PIECES) this.place.remove(this.pieces.shift()!.object);
@@ -283,16 +336,33 @@ export class Wrecks {
       object.position.addScaledVector(velocity, dt);
       object.quaternion.multiply(turn.setFromAxisAngle(piece.axis, piece.spin * dt));
       const { x, y, z } = object.position;
-      if (piece.smoke > 0 && Math.random() < piece.smoke * dt) this.effects.smoke(object.position, piece.landed || Math.random() < 0.5);
+      if (piece.smoke > 0) {
+        // Along the way of this frame, so that the trail has no gaps. On the ground it burns on slowly.
+        const way = Math.max(velocity.length(), piece.landed ? 22 : 0) * dt;
+        for (let gone = Math.random() * piece.smoke; gone < way; gone += piece.smoke) {
+          this.effects.smoke(spot.copy(object.position).addScaledVector(velocity, (-gone * dt) / way), piece.landed || piece.left > 9);
+        }
+      }
 
       const ground = this.terrain.heightAt(x, z);
-      if (y - piece.radius > Math.max(0, ground)) return true;
+      if (y - piece.radius > Math.max(0, ground)) {
+        // High up it burns away before it comes down.
+        object.scale.setScalar(Math.min(1, piece.left / 0.7));
+        return true;
+      }
       if (ground < 0) {
-        this.effects.splash({ x, y: 0, z }, 0.7);
+        this.effects.splash({ x, y: 0, z }, piece.trunkOf ? 2.4 : 0.8);
+        if (piece.trunkOf) this.sites.push({ id: piece.trunkOf, position: { x, y: 0, z }, left: BURN_SECONDS, onLand: false });
         this.place.remove(object);
         return false;
       }
       const away = this.normalAt(x, z);
+      if (piece.trunkOf && !piece.landed) {
+        piece.landed = true;
+        piece.left = Math.min(piece.left, BURN_SECONDS);
+        this.effects.explosion({ x, y: ground + 1, z }, 0.65, 'ground');
+        this.sites.push({ id: piece.trunkOf, position: { x, y: ground, z }, left: BURN_SECONDS, onLand: true });
+      }
       if (away.y < STEEP) {
         // It tumbles down the wall.
         object.position.addScaledVector(away, (ground + piece.radius - y) * away.y);
@@ -318,3 +388,6 @@ export class Wrecks {
 }
 
 const spread = (reach: number): number => (Math.random() * 2 - 1) * reach;
+
+const bodyOf = (aircraft: Object3D): Mesh | undefined =>
+  aircraft.children.find((part): part is Mesh => part.name === 'Body' && part instanceof Mesh);
