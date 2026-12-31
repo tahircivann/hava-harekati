@@ -89,6 +89,8 @@ export interface MissionDefinition {
   readonly bots?: BotPlan;
   /** Only for battles between players: nemeses, streaks, bounties and awards. Off if left out. */
   readonly rivalry?: boolean;
+  /** Only for battles between players: a kill repairs and rearms. Off if left out. */
+  readonly rewards?: boolean;
   /** Only for tournaments: the aircraft everybody works through. */
   readonly ladder?: Ladder;
 }

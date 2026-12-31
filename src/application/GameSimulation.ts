@@ -10,6 +10,7 @@ import { NEUTRAL_INPUT, type ControlInput } from '../domain/flight/ControlInput'
 import type { FlightState } from '../domain/flight/FlightController';
 import type { MissionDefinition, Rival } from '../domain/mission/MissionDefinition';
 import { MissionManager } from '../domain/mission/MissionManager';
+import { KillRewards } from '../domain/mission/rewards';
 import { computerPilots } from '../domain/mission/teams';
 import { placeStructures } from '../domain/mission/placeStructures';
 import type { GameEvent } from '../domain/shared/events';
@@ -26,8 +27,6 @@ export const TICK = 1 / TICK_RATE;
 const SERVICE_PER_SECOND = 0.4;
 /** In a dogfight, eighths of the circle around the arena. The first four pilots are as far apart as possible. */
 const ARENA_SLOTS = [0, 2, 4, 6, 1, 3, 5, 7];
-/** In battles between players there are no spares to run out of. Instead the next aircraft needs a repair first. AI pilots cannot repair, so they are spared this. */
-const BATTLE_RELAUNCH_HEALTH = 0.5;
 /** Radians between the places where a team appears, on its own side of the map. */
 const TEAM_SPREAD = 0.2;
 /** Places of a team, from the middle outwards. All eight are only taken if everybody flies on one side. */
@@ -68,6 +67,9 @@ export class GameSimulation {
   /** Other aircraft that pilots have asked for and not got yet. */
   private readonly wishes = new Map<string, PlayerModel>();
   private pending: GameEvent[] = [];
+  private readonly rewards = new KillRewards();
+  /** Who has shot somebody down in this step. */
+  private winners: string[] = [];
   private readonly launches = new Map<Faction, number>();
   private started = false;
   private ticks = 0;
@@ -83,7 +85,10 @@ export class GameSimulation {
       this.pending.push(event);
       this.mission.observe(event);
       if (event.type === 'aircraftHit') this.ai.noticeHit(event.id);
-      else if (event.type === 'rocketFired' && event.at !== null) this.ai.noticeRocket(event.at);
+      else if (event.type === 'aircraftDestroyed') {
+        this.rewards.lost(event.id);
+        if (event.by !== null && event.by !== event.id) this.winners.push(event.by);
+      } else if (event.type === 'rocketFired' && event.at !== null) this.ai.noticeRocket(event.at);
     };
     this.world = new WorldManager(terrain);
     this.projectiles = new ProjectileSystem(collision, this.world);
@@ -193,6 +198,17 @@ export class GameSimulation {
     }
   }
 
+  /** Computer pilots get nothing: it is hard enough to hit them. */
+  private rewardWinners(): void {
+    for (const id of this.winners) {
+      const aircraft = this.world.findAircraft(id);
+      if (!this.mission.definition.rewards || !aircraft || !this.mission.roster.has(id) || this.ai.controls(id)) continue;
+      const reward = this.rewards.grant(aircraft);
+      if (reward) this.pending.push({ type: 'killRewarded', id, ...reward });
+    }
+    this.winners = [];
+  }
+
   removePilot(id: string): void {
     this.discharge(id);
     if (this.started) this.balanceTeams();
@@ -240,6 +256,7 @@ export class GameSimulation {
 
     this.mission.step(TICK);
     if (this.mission.definition.ladder) this.promotePilots();
+    this.rewardWinners();
     for (const id of this.mission.roster.step(TICK)) this.relaunch(id);
   }
 
@@ -312,14 +329,13 @@ export class GameSimulation {
     const old = this.world.findAircraft(id);
     const model = this.mission.aircraftFor(id);
     // Shot down in the moment of the deciding kill: the reward is waiting here.
-    const promoted = old && model && old.spec.model !== model;
-    if (promoted) {
+    if (old && model && old.spec.model !== model) {
       this.replaceAircraft(old, model);
       this.pending.push({ type: 'aircraftChanged', id });
     }
     const aircraft = this.world.findAircraft(id);
     if (this.mission.definition.mode === 'coop') aircraft?.relaunch(this.launchState(aircraft.faction));
-    else aircraft?.relaunch(this.world.safeArenaLaunch(aircraft.faction), promoted || this.ai.controls(id) ? 1 : BATTLE_RELAUNCH_HEALTH);
+    else aircraft?.relaunch(this.world.safeArenaLaunch(aircraft.faction));
     this.pending.push({ type: 'playerLaunched', id });
   }
 

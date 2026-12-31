@@ -1,3 +1,4 @@
+import type { Reward } from '../mission/rewards';
 import type { Vec3 } from './math';
 
 export type ImpactSurface = 'aircraft' | 'structure' | 'ground' | 'water' | 'air';
@@ -17,6 +18,8 @@ export type GameEvent =
   | { readonly type: 'structureDestroyed'; readonly id: string; readonly by: string | null; readonly position: Vec3 }
   | { readonly type: 'playerLaunched'; readonly id: string }
   | { readonly type: 'resupplied'; readonly id: string }
+  /** Repaired and rearmed in the air for a kill. */
+  | ({ readonly type: 'killRewarded'; readonly id: string } & Reward)
   /** Continues in another aircraft without having lost the last one. */
   | { readonly type: 'aircraftChanged'; readonly id: string }
   /** Shot this pilot down so often in a row that it has become personal. */

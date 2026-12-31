@@ -96,7 +96,7 @@ With `mode: 'teams'` the faction of a pilot is their team, `gold` or `blue`. Eve
 
 Equal opponents may never reach the point limit, so these battles also end after `seconds`. With a tie, the next point decides.
 
-Missions have a limited number of spare aircraft. Dogfights and team battles do not, so there a crash costs a point (`CRASH_POINTS`), being shot down gives one to the attacker (`KILL_POINTS`), and the next aircraft of a player starts with half its health, on the side of the map farthest from the enemy. AI pilots cannot repair and get a full one. Whoever flies into the ground within ten seconds after a hit counts as shot down by the attacker (`DamageResolver`), so nobody can deny a kill by crashing.
+Missions have a limited number of spare aircraft. Dogfights and team battles do not, so there a crash costs a point (`CRASH_POINTS`), being shot down gives one to the attacker (`KILL_POINTS`), and the next aircraft starts as good as new, on the side of the map farthest from the enemy. `domain/mission/rewards.ts` repairs and rearms players for kills, unless the host has switched that off (`BattleRules.rewards`). Whoever flies into the ground within ten seconds after a hit counts as shot down by the attacker (`DamageResolver`), so nobody can deny a kill by crashing.
 
 ## Rockets and smoke
 
@@ -115,7 +115,7 @@ An aircraft in smoke is `hidden`: no lock, no aim assist, no marker or radar for
 - A worker timer keeps the host running while its tab is in the background.
 - `domain/mission/rivalry.ts` follows feuds, streaks and titles of one battle. The host decides (`HostRoom.setRivalry`), and `MissionStatus.rivalry` tells the guests, null while it is off. `presentation/RivalBook.ts` keeps the score of all evenings in `localStorage`. Friends are recognised by a random key that travels with `hello` and `roster`; every browser counts for itself.
 - `peerNetwork.ts` remembers the host's room code and tries several times before it gives up. `HostNetwork.refresh` renews the connection to the broker (after a battle, a change of network or a long time away), because a dead one looks alive to the browser. `App.enterRoom` lets friends wait for the host, before a room opens and after it was lost.
-- The `start` message carries the host's `BattleRules` (minutes and points). Both sides build the same mission with `withRules`.
+- The `start` message carries the host's `BattleRules` (minutes, points and rewards). Both sides build the same mission with `withRules`.
 - `GameSimulation.changeAircraft` notes a wish and fulfils it at the next launch or over the base, with a new `Aircraft` under the same id and the same share of damage. Guests and the renderer replace theirs as soon as the model in the snapshot differs.
 - Voices go directly between friends (`VoiceLine` in `network.ts`, `PeerVoice` behind it), not through the host. Whoever has a microphone calls everybody else. The track is only enabled while the button is held. Who is talking is a message of its own, `talking`. `presentation/Radio.ts` owns the key and the panel.
 

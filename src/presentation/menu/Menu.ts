@@ -4,6 +4,7 @@ import { AIRCRAFT_SPECS, PLAYER_MODELS, type PlayerModel } from '../../domain/ai
 import type { MissionDefinition } from '../../domain/mission/MissionDefinition';
 import type { PilotRecord } from '../../domain/mission/PilotRoster';
 import type { MissionStatus } from '../../domain/mission/MissionManager';
+import { FULL_AFTER } from '../../domain/mission/rewards';
 import { CAMPAIGN, missionsOn, nextMission, withRules, type BattleRules } from '../../domain/mission/missions';
 import { WORLD_MAPS } from '../../domain/world/maps';
 import { MAP_IDS } from '../../domain/world/maps/WorldMap';
@@ -378,7 +379,7 @@ export class Menu {
   private showHangar(back: () => void): void {
     this.show(
       h('h2', {}, 'Change aircraft'),
-      h('p', {}, 'You get it at once when you fly low over the runway, otherwise after your next loss. Damage stays with you.'),
+      h('p', {}, 'You get it at once when you fly low over the runway, with the damage of the old one. Otherwise you get it after your next loss, as good as new.'),
       this.aircraftPicker(),
       button('Back to the cockpit', () => this.actions.resume(), 'primary'),
       this.back(back),
@@ -651,12 +652,24 @@ export class Menu {
       { className: 'rules' },
       chips('kills', 'Kills with every aircraft', TOURNAMENT_KILLS.map((kills) => [String(kills), String(kills)] as const), String(settings.rules.killsEach), (choice) => change({ killsEach: Number(choice) })),
     );
+    const rewards = h(
+      'div',
+      { className: 'rivalry' },
+      h(
+        'label',
+        { className: 'check' },
+        h('input', { id: 'rewards', type: 'checkbox', checked: settings.rules.rewards, onchange: (e) => change({ rewards: (e.target as HTMLInputElement).checked }) }),
+        'Rewards: kills repair and rearm',
+      ),
+      h('p', {}, `Every kill gives back a quarter of the hull, the rounds and the rockets. Every ${FULL_AFTER} kills in one life, everything is full again.`),
+    );
     const rivalry = this.rivalryCheck();
     return {
-      root: h('div', {}, battle, tournament, rivalry),
+      root: h('div', {}, battle, tournament, rewards, rivalry),
       show: ({ mode, ladder }) => {
         battle.hidden = mode === 'coop' || ladder !== undefined;
         tournament.hidden = ladder === undefined;
+        rewards.hidden = mode === 'coop';
         rivalry.hidden = mode === 'coop';
       },
     };

@@ -73,6 +73,7 @@ export const loadSettings = (): Settings => {
         minutes: BATTLE_MINUTES.find((minutes) => minutes === settings.rules.minutes) ?? STANDARD_RULES.minutes,
         points: BATTLE_POINTS.find((points) => points === settings.rules.points) ?? null,
         killsEach: TOURNAMENT_KILLS.find((kills) => kills === settings.rules.killsEach) ?? STANDARD_RULES.killsEach,
+        rewards: settings.rules.rewards !== false,
       },
       rivalry: settings.rivalry !== false,
       flashes: settings.flashes !== false,

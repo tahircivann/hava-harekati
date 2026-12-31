@@ -64,7 +64,9 @@ You can choose between seven aircraft:
 
 The graphics adapt to the speed of your device. You can set a fixed level under **Controls and settings**.
 
-There are four missions on the island bay, played in order, and two on each city map. Every map also has a **Dogfight**: the first pilot with 10 points wins, or the best after 8 minutes. With friends, the host chooses the length (3 to 20 minutes) and the points. Alone you fight three computer pilots; friends who join take their places. In a **Team battle**, Gold flies against Blue and the first team with 10 points wins, or the better one after 8 minutes; computer pilots fill the teams. In both of these battles, a kill scores 1 point and crashing on your own costs 1. Being shot down costs no points. A new aircraft starts with half its health: repair it low over the runway.
+There are four missions on the island bay, played in order, and two on each city map. Every map also has a **Dogfight**: the first pilot with 10 points wins, or the best after 8 minutes. With friends, the host chooses the length (3 to 20 minutes) and the points. Alone you fight three computer pilots; friends who join take their places. In a **Team battle**, Gold flies against Blue and the first team with 10 points wins, or the better one after 8 minutes; computer pilots fill the teams. In both of these battles, a kill scores 1 point and crashing on your own costs 1. Being shot down costs no points, and the next aircraft is as good as new.
+
+In all battles, a kill also repairs and rearms you in the air: a quarter of the hull, the rounds and the rockets (at least one). After every third kill in one life, everything is full again. The host can switch these rewards off in the lobby.
 
 **Kartal Turnuvası** is a tournament on every map. Everybody starts in the first aircraft. After 5 kills you change to the next one in the middle of the fight, fully repaired and armed, and whoever first gets 5 kills in the last aircraft wins. Crashing on your own costs one kill, but you never go back an aircraft. There is no time limit; with friends, the host can ask for 1, 2 or 3 kills instead.
 

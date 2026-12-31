@@ -348,8 +348,10 @@ export interface BattleRules {
   readonly points: number | null;
   /** Only for tournaments: kills with every aircraft. */
   readonly killsEach: number;
+  /** Every kill repairs and rearms the pilot. */
+  readonly rewards: boolean;
 }
-export const STANDARD_RULES: BattleRules = { minutes: 8, points: 10, killsEach: 5 };
+export const STANDARD_RULES: BattleRules = { minutes: 8, points: 10, killsEach: 5, rewards: true };
 
 const endOf = (winner: string, better: string, { minutes, points }: BattleRules): string =>
   points === null ? `Whoever has the most points after ${minutes} minutes wins.` : `The first ${winner} with ${points} points wins, or ${better} after ${minutes} minutes.`;
@@ -361,12 +363,13 @@ const duel = (first: string, { minutes, points }: BattleRules): Objective => ({
   seconds: minutes * 60,
 });
 
-const SCORING = 'A kill scores 1 point, and crashing on your own costs 1. New aircraft start with half their health, so repair and rearm low over the runway.';
+const SCORING = 'A kill scores 1 point, and crashing on your own costs 1. Repair and rearm low over the runway.';
+const rewardOf = ({ rewards }: BattleRules): string => (rewards ? ' A kill also repairs and rearms you a little, and every third in one life completely.' : '');
 
 const createDogfight = (map: MapId, id: string, place: string, rules = STANDARD_RULES): MissionDefinition => ({
   id,
   title: 'Dogfight',
-  briefing: `Everyone for themselves over ${place}. ${endOf('pilot', 'the best', rules)} ${SCORING} Alone you fight three computer pilots.`,
+  briefing: `Everyone for themselves over ${place}. ${endOf('pilot', 'the best', rules)} ${SCORING}${rewardOf(rules)} Alone you fight three computer pilots.`,
   map,
   timeOfDay: 'dusk',
   mode: 'versus',
@@ -374,6 +377,7 @@ const createDogfight = (map: MapId, id: string, place: string, rules = STANDARD_
   raiderSites: [],
   garrison: [],
   objectives: [duel('First', rules)],
+  rewards: rules.rewards,
   rivals: [
     { callsign: 'Poyraz', model: 'kestrel', skill: 'regular' },
     { callsign: 'Lodos', model: 'swift', skill: 'rookie' },
@@ -390,14 +394,15 @@ const PLACES: readonly (readonly [map: MapId, suffix: string, place: string])[] 
 
 export const TOURNAMENT_NAME = 'Kartal Turnuvası';
 
-const createTournament = (map: MapId, id: string, place: string, { killsEach }: BattleRules = STANDARD_RULES): MissionDefinition => {
+const createTournament = (map: MapId, id: string, place: string, rules = STANDARD_RULES): MissionDefinition => {
+  const { killsEach } = rules;
   const ladder: Ladder = { models: PLAYER_MODELS, killsEach };
   const first = AIRCRAFT_SPECS[ladder.models[0]!].name;
   const last = AIRCRAFT_SPECS[ladder.models.at(-1)!].name;
   return {
-    ...createDogfight(map, id, place),
+    ...createDogfight(map, id, place, rules),
     title: TOURNAMENT_NAME,
-    briefing: `Master every aircraft over ${place}. Everybody starts in the ${first}. After ${countOf(killsEach)} you change to the next aircraft in the middle of the fight, as good as new. Whoever first gets ${countOf(killsEach)} in the last one, the ${last}, wins. Crashing on your own costs one kill, but never an aircraft. There is no time limit. Alone you fight three computer pilots.`,
+    briefing: `Master every aircraft over ${place}. Everybody starts in the ${first}. After ${countOf(killsEach)} you change to the next aircraft in the middle of the fight, as good as new. Whoever first gets ${countOf(killsEach)} in the last one, the ${last}, wins. Crashing on your own costs one kill, but never an aircraft.${rewardOf(rules)} There is no time limit. Alone you fight three computer pilots.`,
     objectives: [{ kind: 'duel', label: `${countOf(killsEach)} with every aircraft`, points: topOf(ladder), seconds: Infinity }],
     ladder,
   };
@@ -408,7 +413,7 @@ const countOf = (kills: number): string => (kills === 1 ? '1 kill' : `${kills} k
 const createTeamBattle = (map: MapId, id: string, place: string, rules = STANDARD_RULES): MissionDefinition => ({
   id,
   title: 'Team battle',
-  briefing: `Gold against Blue over ${place}. ${endOf('team', 'the better one', rules)} You cannot hurt your own team. ${SCORING} Computer pilots fill the teams.`,
+  briefing: `Gold against Blue over ${place}. ${endOf('team', 'the better one', rules)} You cannot hurt your own team. ${SCORING}${rewardOf(rules)} Computer pilots fill the teams.`,
   map,
   timeOfDay: 'noon',
   mode: 'teams',
@@ -416,6 +421,7 @@ const createTeamBattle = (map: MapId, id: string, place: string, rules = STANDAR
   raiderSites: [],
   garrison: [],
   objectives: [duel('First team', rules)],
+  rewards: rules.rewards,
   rivals: [
     { callsign: 'Poyraz', model: 'kestrel', skill: 'regular' },
     { callsign: 'Lodos', model: 'f16', skill: 'regular' },
@@ -438,10 +444,10 @@ export const TEAM_BATTLE = BATTLES[PLACES.length]!;
 export const TOURNAMENT = BATTLES[PLACES.length * 2]!;
 
 /** Null for missions against raiders. */
-export const rulesOf = ({ objectives, ladder }: MissionDefinition): BattleRules | null => {
-  if (ladder) return { ...STANDARD_RULES, killsEach: ladder.killsEach };
+export const rulesOf = ({ objectives, ladder, rewards = false }: MissionDefinition): BattleRules | null => {
+  if (ladder) return { ...STANDARD_RULES, killsEach: ladder.killsEach, rewards };
   const [first] = objectives;
-  return first?.kind === 'duel' ? { minutes: first.seconds / 60, points: Number.isFinite(first.points) ? first.points : null, killsEach: STANDARD_RULES.killsEach } : null;
+  return first?.kind === 'duel' ? { minutes: first.seconds / 60, points: Number.isFinite(first.points) ? first.points : null, killsEach: STANDARD_RULES.killsEach, rewards } : null;
 };
 
 /** The same battle with another length. Missions against raiders have none and stay as they are. */

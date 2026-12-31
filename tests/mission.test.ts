@@ -196,10 +196,10 @@ describe('losing an aircraft', () => {
     return loadout.health / spec.maxHealth;
   };
 
-  it('by crashing costs a point and half the health of the next aircraft in battles between players', () => {
+  it('by crashing costs a point in battles between players, and the next aircraft is as good as new', () => {
     for (const definition of [DOGFIGHT, TEAM_BATTLE]) {
       const simulation = createSimulation(definition);
-      expect(crash(simulation)).toBeCloseTo(0.5, 1);
+      expect(crash(simulation)).toBe(1);
       expect(simulation.mission.status().pilots[0]).toMatchObject({ points: -1, losses: 1 });
     }
   });

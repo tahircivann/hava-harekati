@@ -169,6 +169,15 @@ export class Aircraft {
     this.smokeLeft = refill(this.smokeLeft, maxSmoke, share);
   }
 
+  /** A share of hull and rounds, and whole rockets, at least one. Smoke only comes from the base. */
+  reward(share: number): void {
+    if (!this.alive) return;
+    const { maxHealth, maxAmmo, maxRockets } = this.spec;
+    this.healthLeft = Math.min(maxHealth, this.healthLeft + maxHealth * share);
+    this.ammoLeft = Math.min(maxAmmo, this.ammoLeft + Math.ceil(maxAmmo * share));
+    this.rocketsLeft = Math.min(maxRockets, this.rocketsLeft + Math.max(1, Math.round(maxRockets * share)));
+  }
+
   /** The next aircraft of this pilot, with a share (0..1) of the full health. */
   relaunch(start: FlightState, health = 1): void {
     this.flightState = start;

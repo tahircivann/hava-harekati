@@ -158,6 +158,10 @@ export class SoundSystem {
         case 'resupplied':
           this.chime([392, 523]);
           break;
+        case 'killRewarded':
+          // Not on top of the fanfare for a run.
+          if (event.id === ownId && !events.some((other) => other.type === 'streakReached' && other.by === ownId)) this.chime([392, 523]);
+          break;
         case 'nemesisFound':
           if (event.victim === ownId) this.chime([349, 330, 247]);
           break;

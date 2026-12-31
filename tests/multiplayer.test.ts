@@ -512,9 +512,28 @@ describe('friends in one battle', () => {
     ann.relaunch({ ...ann.flight, position: { x: 2500, y: 0, z: 2500 }, attitude: { yaw: 0, pitch: -1, bank: 0 } }, 0.4);
     fly(12);
     expect(world.findAircraft('ann')!.spec.model).toBe('spitfire');
-    expect(world.findAircraft('ann')!.loadout.health).toBeLessThanOrEqual(world.findAircraft('ann')!.spec.maxHealth * 0.5);
+    expect(world.findAircraft('ann')!.loadout.health).toBe(world.findAircraft('ann')!.spec.maxHealth);
     expect(joined.session!.frame().own!.aircraft.model).toBe('spitfire');
     expect(session.frame().aircraft.find(({ id }) => id === 'ann')!.model).toBe('spitfire');
+  });
+
+  it('repairs and rearms a guest for a kill, unless the host has switched that off', () => {
+    const healthAfterKill = (rewards: boolean) => {
+      const { joined, fly, world, simulation } = battle({ ...STANDARD_RULES, rewards });
+      fly(0.5);
+      const ann = world.findAircraft('ann')!;
+      ann.relaunch({ ...ann.flight, position: { x: 2500, y: 900, z: 2500 } }, 0.4);
+      const { damage } = simulation as unknown as { damage: { damageAircraft: (...args: unknown[]) => void } };
+      const { id } = [...world.aircraft].find((a) => a.id !== 'ann')!;
+      damage.damageAircraft(world.findAircraft(id)!, Infinity, 'ann', ann.faction);
+      fly(0.5);
+      const news = joined.session!.drainEvents().filter(({ type }) => type === 'killRewarded');
+      return { health: joined.session!.frame().own!.aircraft.health, news };
+    };
+    const rewarded = healthAfterKill(true);
+    expect(rewarded.health).toBeCloseTo(0.65, 2);
+    expect(rewarded.news).toEqual([{ type: 'killRewarded', id: 'ann', hull: 25, rounds: 0, rockets: 0, smoke: 0, streak: null }]);
+    expect(healthAfterKill(false)).toMatchObject({ health: 0.4, news: [] });
   });
 
   it('changes the aircraft at once over the runway, and the damage stays', () => {

@@ -6,10 +6,12 @@ import type { Runway, WorldMap } from '../../domain/world/maps/WorldMap';
 import { AIRCRAFT_SPECS } from '../../domain/aircraft/AircraftSpec';
 import { h, setText } from '../dom';
 import { CRASH_POINTS, KILL_POINTS } from '../../domain/mission/MissionManager';
+import type { Reward } from '../../domain/mission/rewards';
 import type { PilotRecord } from '../../domain/mission/PilotRoster';
 import { rungAt, type Ladder } from '../../domain/mission/ladder';
 import { TOURNAMENT_NAME } from '../../domain/mission/missions';
 import { shortRung } from '../ladder';
+import { describeReward } from '../reward';
 import { bonusOf, isNemesis } from '../rivalry';
 import { liveryOf, TEAM_COLOURS, TEAM_NAMES } from '../liveries';
 import { MarkerLayer, type Steering, type ViewProjection } from './MarkerLayer';
@@ -209,9 +211,8 @@ export class GameHUD {
           if (event.by === ownId) this.say(`You ended the run of ${nameOf(event.on)}!${bonusOf(event.points)}`, true);
           else this.report(`${nameOf(event.by)} ended ${event.on === ownId ? 'your run' : `the run of ${nameOf(event.on)}`}`, event.on === ownId);
           break;
-        case 'playerLaunched':
-          // The first aircraft is as good as new, the next ones are not.
-          if (battle && event.id === ownId && lossesOf(ownId, frame) > 0 && (frame.own?.aircraft.health ?? 1) < 0.99) this.say('Half health: repair low over the runway');
+        case 'killRewarded':
+          if (event.id === ownId) this.reward(event);
           break;
         case 'structureDestroyed':
           if (event.by === ownId) this.markers.confirmHit(true);
@@ -235,6 +236,15 @@ export class GameHUD {
         default:
           break;
       }
+    }
+  }
+
+  /** Says what a kill has given back, and lets the instruments light up that show it. */
+  private reward(reward: Reward): void {
+    this.say(describeReward(reward), true);
+    const lit = [reward.hull > 0 && this.hull.parentElement, reward.rounds > 0 && this.ammo.root, reward.rockets > 0 && this.rockets];
+    for (const instrument of lit) {
+      if (instrument) instrument.animate([{ filter: 'brightness(2.4)', scale: 1.12 }, { filter: 'none', scale: 1 }], { duration: 900, easing: 'ease-out' });
     }
   }
 
@@ -370,8 +380,6 @@ export class GameHUD {
     setTimeout(() => line.remove(), 6000);
   }
 }
-
-const lossesOf = (id: string, { mission }: Frame): number => mission.pilots.find((p) => p.id === id)?.losses ?? 0;
 
 /** Of the pilot at the screen. */
 const describeRung = (ladder: Ladder, points: number): string => {
