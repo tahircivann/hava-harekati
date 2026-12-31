@@ -20,7 +20,10 @@ export interface HostNetwork {
   readonly voice: VoiceLine;
   onMessage: (guestId: string, text: string) => void;
   onDisconnect: (guestId: string) => void;
+  /** Always arrives, and in order. */
   send(guestId: string, text: string): void;
+  /** Never waits for anything: it may get lost or be overtaken, and is left out while the line is busy. */
+  sendFast(guestId: string, text: string): void;
   /** Makes sure that friends can find the room. Those who are in do not notice. */
   refresh(): void;
   close(): void;
@@ -31,7 +34,9 @@ export interface GuestNetwork {
   readonly voice: VoiceLine;
   onMessage: (text: string) => void;
   onDisconnect: () => void;
+  /** Both as for the host. */
   send(text: string): void;
+  sendFast(text: string): void;
   close(): void;
 }
 

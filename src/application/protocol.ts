@@ -1,38 +1,36 @@
-import { toPlayerModel, type AircraftModel, type PlayerModel } from '../domain/aircraft/AircraftSpec';
+import { toPlayerModel, type PlayerModel } from '../domain/aircraft/AircraftSpec';
 import { sanitizeInput, type ControlInput } from '../domain/flight/ControlInput';
-import type { FlightState } from '../domain/flight/FlightController';
 import type { BattleRules } from '../domain/mission/missions';
 import type { TimeOfDay } from '../domain/mission/MissionDefinition';
 import type { MissionStatus } from '../domain/mission/MissionManager';
-import type { Aircraft, Loadout } from '../domain/aircraft/Aircraft';
 import type { GameEvent } from '../domain/shared/events';
-import type { RocketState } from '../domain/combat/ProjectileSystem';
-import type { Faction } from '../domain/shared/Faction';
 import type { Pilot } from './GameSimulation';
+import type { Name, PackedScene } from './shorthand';
 
 /** Raise whenever messages or game rules change, so old and new builds do not meet in one room. */
-export const PROTOCOL_VERSION = 27;
+export const PROTOCOL_VERSION = 28;
 
-export interface AircraftState {
-  readonly id: string;
-  readonly callsign: string;
-  readonly faction: Faction;
-  readonly model: AircraftModel;
-  readonly flight: FlightState;
-  readonly loadout: Loadout;
-}
-
-export interface Snapshot {
+/** Where everything is. Goes out many times a second and may get lost, so nothing depends on a single one. */
+export interface Snapshot extends PackedScene {
   readonly type: 'snapshot';
   readonly tick: number;
   /** Last input of the receiving guest that is part of this state. */
   readonly acknowledged: number;
-  readonly aircraft: readonly AircraftState[];
-  readonly rockets: readonly RocketState[];
-  readonly structures: readonly (readonly [id: string, health: number])[];
-  /** Null while nothing but the clock has changed: it is large, and guests keep the last one. */
+}
+
+/** What every guest has to know. Always arrives, and in order. Null stands for "as before". */
+export interface News {
+  readonly type: 'news';
+  readonly tick: number;
+  readonly names: readonly Name[] | null;
   readonly mission: MissionStatus | null;
+  readonly structures: readonly (readonly [id: string, health: number])[] | null;
   readonly events: readonly GameEvent[];
+}
+
+/** Which battle in this room a message belongs to. Stragglers of the last one must not disturb the next. */
+export interface Round {
+  readonly round: number;
 }
 
 export type HostMessage =
@@ -41,6 +39,7 @@ export type HostMessage =
   | { readonly type: 'roster'; readonly pilots: readonly Pilot[]; readonly rivalry: boolean }
   | {
       readonly type: 'start';
+      readonly round: number;
       readonly missionId: string;
       readonly timeOfDay: TimeOfDay;
       /** Null when the mission is no battle between players. */
@@ -49,7 +48,8 @@ export type HostMessage =
   | { readonly type: 'lobby' }
   /** Who holds the talk button right now. */
   | { readonly type: 'talking'; readonly pilotIds: readonly string[] }
-  | Snapshot;
+  | (Snapshot & Round)
+  | (News & Round);
 
 /** Aim point in half milliradians or null, steering in hundredths, throttle, roll and rudder as signs, and everything else as bits. */
 export type PackedInput = readonly [
@@ -70,17 +70,8 @@ export type GuestMessage =
   /** Whether the next mission may start. */
   | { readonly type: 'ready'; readonly ready: boolean }
   | { readonly type: 'talk'; readonly on: boolean }
-  /** `inputs` are consecutive; the last one has the sequence number `sequence`. */
-  | { readonly type: 'input'; readonly sequence: number; readonly inputs: readonly PackedInput[] };
-
-export const describeAircraft = (aircraft: Aircraft): AircraftState => ({
-  id: aircraft.id,
-  callsign: aircraft.callsign,
-  faction: aircraft.faction,
-  model: aircraft.spec.model,
-  flight: aircraft.flight,
-  loadout: aircraft.loadout,
-});
+  /** `inputs` are consecutive; the last one has the sequence number `sequence`. Each is sent several times, because messages may get lost. */
+  | { readonly type: 'input'; readonly round: number; readonly sequence: number; readonly inputs: readonly PackedInput[] };
 
 const AIM_STEPS = 2000;
 
@@ -116,47 +107,9 @@ export const unpackInput = (packed: PackedInput): ControlInput =>
     smoke: (packed[5] & 32) !== 0,
   });
 
-/** An aircraft without the names of its fields. They would be most of what a host has to send. */
-type PackedAircraft = readonly [
-  id: string,
-  callsign: string,
-  /** Empty when the pilot flies for themselves: then it is the id. */
-  faction: string,
-  model: AircraftModel,
-  flight: readonly (number | boolean)[],
-  loadout: readonly number[],
-];
-
-const packAircraft = ({ id, callsign, faction, model, flight: f, loadout: l }: AircraftState): PackedAircraft => [
-  id,
-  callsign,
-  faction === id ? '' : faction,
-  model,
-  [f.position.x, f.position.y, f.position.z, f.attitude.yaw, f.attitude.pitch, f.attitude.bank, f.speed, f.load, f.rollRate, f.swing, f.throttle, f.boostCharge, f.boosting, f.flaps, f.braking],
-  [l.health, l.ammo, l.bombs, l.rockets, l.smoke, l.smokeTime],
-];
-
-const unpackAircraft = ([id, callsign, faction, model, flight, loadout]: PackedAircraft): AircraftState => {
-  const [x, y, z, yaw, pitch, bank, speed, load, rollRate, swing, throttle, boostCharge, boosting, flaps, braking] = flight as readonly number[] as FlightNumbers;
-  const [health, ammo, bombs, rockets, smoke, smokeTime] = loadout as LoadoutNumbers;
-  return {
-    id,
-    callsign,
-    faction: faction || id,
-    model,
-    flight: { position: { x, y, z }, attitude: { yaw, pitch, bank }, speed, load, rollRate, swing, throttle, boostCharge, boosting: Boolean(boosting), flaps, braking: Boolean(braking) },
-    loadout: { health, ammo, bombs, rockets, smoke, smokeTime },
-  };
-};
-type N = number;
-type FlightNumbers = readonly [N, N, N, N, N, N, N, N, N, N, N, N, N, N, N];
-type LoadoutNumbers = readonly [N, N, N, N, N, N];
-
 /** Text for the wire. Three decimals are millimetres and milliradians, more would be wasted. */
 export const encode = (message: HostMessage | GuestMessage): string =>
-  JSON.stringify(message.type === 'snapshot' ? { ...message, aircraft: message.aircraft.map(packAircraft) } : message, (_key, value: unknown) =>
-    typeof value === 'number' && !Number.isInteger(value) ? Math.round(value * 1000) / 1000 : value,
-  );
+  JSON.stringify(message, (_key, value: unknown) => (typeof value === 'number' && !Number.isInteger(value) ? Math.round(value * 1000) / 1000 : value));
 
 export const NO_NAME = 'Pilot';
 const MAX_CALLSIGN = 14;
@@ -194,21 +147,20 @@ export const decodeGuestMessage = (text: string): GuestMessage | null => {
   if (raw?.type === 'choose') return { type: 'choose', model: toPlayerModel(raw.model) };
   if (raw?.type === 'talk') return { type: 'talk', on: raw.on === true };
   if (raw?.type === 'ready') return { type: 'ready', ready: raw.ready === true };
-  if (raw?.type === 'input' && Number.isSafeInteger(raw.sequence) && Array.isArray(raw.inputs)) {
+  if (raw?.type === 'input' && Number.isSafeInteger(raw.sequence) && Number.isSafeInteger(raw.round) && Array.isArray(raw.inputs)) {
     const inputs = raw.inputs
       .slice(-MAX_INPUTS)
       .filter(isPackedInput);
-    return { type: 'input', sequence: raw.sequence as number, inputs };
+    return { type: 'input', round: raw.round as number, sequence: raw.sequence as number, inputs };
   }
   return null;
 };
 
-const HOST_MESSAGE_TYPES = new Set(['welcome', 'refused', 'roster', 'start', 'lobby', 'talking', 'snapshot']);
+const HOST_MESSAGE_TYPES = new Set(['welcome', 'refused', 'roster', 'start', 'lobby', 'talking', 'snapshot', 'news']);
 
 /** Guests trust the host they chose to join and only check that the message is one of ours. */
 export const decodeHostMessage = (text: string): HostMessage | null => {
   const raw = parse(text);
   if (!raw || !HOST_MESSAGE_TYPES.has(String(raw.type))) return null;
-  if (raw.type === 'snapshot') return { ...(raw as unknown as Snapshot), aircraft: (raw.aircraft as PackedAircraft[]).map(unpackAircraft) };
   return raw as unknown as HostMessage;
 };

@@ -106,10 +106,12 @@ An aircraft in smoke is `hidden`: no lock, no aim assist, no marker or radar for
 
 ## Multiplayer
 
-- The host's browser runs the only real simulation and sends its state 20 times per second. A room holds eight pilots (`MAX_PILOTS`). What the host has to upload grows with the square of the pilots, so `protocol.ts` sends aircraft without field names, and the scores only when something has happened or every fifth of a second.
+- The host's browser runs the only real simulation and sends its state 20 times per second. A room holds eight pilots (`MAX_PILOTS`). What the host has to upload grows with the square of the pilots, so messages must stay small. `shorthand.ts` gives every aircraft a number and sends its name once (`NameBook`), its receiver in full, and of the others only what can be seen.
+- There are two kinds of messages. `Snapshot` says where everything is. It goes through `sendFast` (`fastLane.ts`: a data channel without order or repetition), may get lost, and nothing may depend on a single one. `News` (names, scores, buildings, and all events but shots and hits) always arrives, in order. A lost packet on the normal channel holds up everything behind it for a quarter of a second and more, so nothing that is urgent belongs there. If the fast lane does not open, everything takes the normal channel.
+- Guests send each input five times, in consecutive messages, and `HostSession` keeps a small reserve of them that shrinks again after a hitch. `round` numbers the battles of a room, so that stragglers of the last one do no harm.
 - Guests send only their control input. They cannot claim hits or positions.
 - A guest's own aircraft reacts immediately: the guest predicts it with the same `FlightController`, then replays the inputs the host has not confirmed yet.
-- All other aircraft are drawn about 0.12 seconds in the past, so their movement stays smooth.
+- All other aircraft are drawn a moment in the past, so their movement stays smooth. `Playhead.ts` measures how unevenly the snapshots arrive and chooses that moment: 0.08 seconds on a good connection, up to 0.27 on a bad one. If the next snapshot is missing, they fly straight on for up to 0.15 seconds.
 - Rockets and smoke are not predicted. The host sends every rocket in its snapshots, so everyone sees the same one, and guests only run the seeker for the marker on their screen.
 - Guests hit slightly more easily (`AIM_ASSIST.remote`) to make up for that delay.
 - A worker timer keeps the host running while its tab is in the background.
@@ -123,7 +125,7 @@ Raise `PROTOCOL_VERSION` in `src/application/protocol.ts` whenever messages or r
 
 ## Graphics
 
-- `rendering/quality.ts` watches the frame rate and changes resolution, shadows, the number of trees and the distance up to which things are drawn in full. Players can also fix the level.
+- `rendering/quality.ts` watches the frame rate and changes resolution, shadows, the number of trees and the distance up to which things are drawn in full. Players can also fix the level. A new level must not need new shaders: compiling them stops the game for half a second, which is why `Sky.shadows` does not touch `castShadow`.
 - Beyond that distance an aircraft is one simple piece instead of about fifteen, and woods consist of simple trees. `rendering/simplify.ts` makes both from the full models when they are first needed, so there are no extra files.
 - Ground and sea get their fine structure from one small noise texture made at start-up (`rendering/detail.ts`), so there are no images to download.
 - `rendering/haze.ts` replaces three's fog for all materials. Sea and land must use the same haze, or a seam shows at the horizon.

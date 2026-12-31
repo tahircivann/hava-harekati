@@ -8,7 +8,7 @@ import type { MissionDefinition } from '../domain/mission/MissionDefinition';
 import type { MissionStatus } from '../domain/mission/MissionManager';
 import { placeStructures } from '../domain/mission/placeStructures';
 import type { GameEvent } from '../domain/shared/events';
-import { add, damp, length, lerpAttitude, lerpVec, scale, subtract, ZERO, type Vec3 } from '../domain/shared/math';
+import { add, addScaled, clamp, damp, forwardOf, length, lerpAttitude, lerpVec, scale, subtract, ZERO, type Vec3 } from '../domain/shared/math';
 import { createRandom } from '../domain/shared/random';
 import { keepInAirspace } from '../domain/world/airspace';
 import type { Terrain } from '../domain/world/Terrain';
@@ -16,15 +16,23 @@ import { WorldManager } from '../domain/world/WorldManager';
 import { buildFrame, type Frame } from './Frame';
 import { MAX_CATCH_UP, type GameSession, type Link } from './GameSession';
 import { TICK } from './GameSimulation';
-import { packInput, unpackInput, type AircraftState, type PackedInput, type Snapshot } from './protocol';
+import { Playhead } from './Playhead';
+import { packInput, unpackInput, type News, type PackedInput, type Snapshot } from './protocol';
+import { NameBook, type AircraftState, type Scene } from './shorthand';
 
-/** Others are shown this many ticks in the past, so there is always a next snapshot to blend to. */
-const INTERPOLATION_TICKS = 7;
 const TICKS_PER_SEND = 2;
+/** Every input goes out in five messages, so four of them may get lost. */
+const INPUTS_PER_SEND = 10;
+/** While the host is silent, inputs older than this are not worth keeping. */
+const MOST_UNACKNOWLEDGED = 180;
 /** Larger corrections are relaunches, not prediction errors, and are not smoothed. */
 const SNAP_DISTANCE = 80;
 /** Rounds the local counter may differ from the host while the trigger is held. */
 const AMMO_TOLERANCE = 30;
+
+interface Moment extends Scene {
+  readonly tick: number;
+}
 
 /**
  * Plays a mission that another machine simulates. The own aircraft is predicted locally and
@@ -35,8 +43,14 @@ export class GuestSession implements GameSession {
   private readonly world: WorldManager;
   private readonly projectiles: ProjectileSystem;
   private readonly weapons: WeaponSystem;
-  private snapshots: Snapshot[] = [];
-  private playhead = 0;
+  private readonly names = new NameBook();
+  /** What the host reported, oldest first. The first one is at or before the playhead. */
+  private moments: Moment[] = [];
+  private readonly playhead = new Playhead();
+  /** Events that the playhead has not reached yet. */
+  private coming: { readonly tick: number; readonly events: readonly GameEvent[] }[] = [];
+  /** The own aircraft in the newest snapshot, until it has been compared. */
+  private report: { readonly own: AircraftState; readonly acknowledged: number } | null = null;
   private events: GameEvent[] = [];
   private mission: MissionStatus | null = null;
 
@@ -74,22 +88,40 @@ export class GuestSession implements GameSession {
     return { delay: this.unacknowledged.length * TICK, silence: this.silence };
   }
 
+  /** Snapshots may be missing, and may come in the wrong order. */
   receive(snapshot: Snapshot): void {
     this.silence = 0;
-    if (this.snapshots.length === 0) this.playhead = snapshot.tick - INTERPOLATION_TICKS;
-    this.snapshots.push(snapshot);
-    this.mission = snapshot.mission ?? this.mission;
+    const { tick, acknowledged } = snapshot;
+    const moment = { tick, ...this.names.unpack(snapshot) };
+    this.coming.push({ tick, events: moment.events });
+    const newest = this.moments.at(-1);
+    if (newest && tick <= newest.tick) {
+      const later = this.moments.findIndex((m) => m.tick >= tick);
+      if (later > 0 && this.moments[later]!.tick > tick) this.moments.splice(later, 0, moment);
+      return;
+    }
+    this.playhead.arrived(tick);
+    this.moments.push(moment);
+    const own = moment.aircraft.find((a) => a.id === this.pilotId);
+    if (own) this.report = { own, acknowledged };
+  }
 
-    for (const [id, health] of snapshot.structures) {
+  hear({ tick, names, mission, structures, events }: News): void {
+    this.silence = 0;
+    this.names.learn(names ?? []);
+    this.mission = mission ?? this.mission;
+    this.coming.push({ tick, events });
+    for (const [id, health] of structures ?? []) {
       this.world.findStructure(id)?.synchronize(health);
       if (health <= 0) this.collision.remove(id);
     }
-    const own = snapshot.aircraft.find((a) => a.id === this.pilotId);
-    if (own) this.reconcile(own, snapshot.acknowledged);
   }
 
   advance(seconds: number, input: ControlInput): void {
     const elapsed = Math.min(seconds, MAX_CATCH_UP);
+    // After a hitch several snapshots come at once. Only the newest counts.
+    if (this.report) this.reconcile(this.report.own, this.report.acknowledged);
+    this.report = null;
     this.accumulator += elapsed;
     this.silence += seconds;
     this.correction = scale(this.correction, damp(1, 0, 7, elapsed));
@@ -101,7 +133,7 @@ export class GuestSession implements GameSession {
 
   frame(): Frame {
     const alpha = this.accumulator / TICK;
-    return buildFrame(this.world, this.projectiles, this.mission ?? WAITING, this.pilotId, (aircraft) => {
+    return buildFrame(this.world, this.projectiles, this.status, this.pilotId, (aircraft) => {
       const { position, attitude } = aircraft.flight;
       if (aircraft.id !== this.pilotId || !this.previousOwn) return { position, attitude };
       return {
@@ -109,6 +141,13 @@ export class GuestSession implements GameSession {
         attitude: lerpAttitude(this.previousOwn.attitude, attitude, alpha),
       };
     });
+  }
+
+  /** Places to fly to move with the enemy, so they come with the snapshots. */
+  private get status(): MissionStatus {
+    const mission = this.mission ?? WAITING;
+    const markers = this.moments.at(-1)?.markers ?? [];
+    return markers.length > 0 || mission.markers.length > 0 ? { ...mission, markers } : mission;
   }
 
   drainEvents(): GameEvent[] {
@@ -128,11 +167,10 @@ export class GuestSession implements GameSession {
     const input = unpackInput(packed);
     this.sequence += 1;
     this.unacknowledged.push({ sequence: this.sequence, input });
+    if (this.unacknowledged.length > MOST_UNACKNOWLEDGED) this.unacknowledged.shift();
     this.outgoing.push(packed);
-    if (this.ticks % TICKS_PER_SEND === 0) {
-      this.sendInputs(this.sequence, this.outgoing);
-      this.outgoing = [];
-    }
+    if (this.outgoing.length > INPUTS_PER_SEND) this.outgoing.shift();
+    if (this.ticks % TICKS_PER_SEND === 0) this.sendInputs(this.sequence, this.outgoing);
 
     this.showOthers();
 
@@ -204,25 +242,20 @@ export class GuestSession implements GameSession {
 
   /** Moves all other aircraft to where they were at the playhead and releases events due by then. */
   private showOthers(): void {
-    const latest = this.snapshots.at(-1);
-    if (!latest) return;
-    const wanted = latest.tick - INTERPOLATION_TICKS;
-    this.playhead += 1;
-    // Follow the host's clock gently; jump only after a long stall.
-    if (Math.abs(wanted - this.playhead) > 40) this.playhead = wanted;
-    else this.playhead += (wanted - this.playhead) * 0.05;
+    if (this.moments.length === 0) return;
+    this.playhead.step();
+    const { at } = this.playhead;
+    while (this.moments.length > 1 && this.moments[1]!.tick <= at) this.moments.shift();
+    const due = this.coming.filter(({ tick }) => tick <= at).sort((a, b) => a.tick - b.tick);
+    if (due.length > 0) this.coming = this.coming.filter(({ tick }) => tick > at);
+    for (const { events } of due) this.play(events);
 
-    while (this.snapshots.length > 1 && this.snapshots[1]!.tick <= this.playhead) {
-      this.play(this.snapshots.shift()!.events);
-    }
-    const from = this.snapshots[0]!;
-    const to = this.snapshots[1] ?? from;
-    if (from.tick <= this.playhead && from.events.length > 0) {
-      this.play(from.events);
-      this.snapshots[0] = { ...from, events: [] };
-    }
+    const from = this.moments[0]!;
+    const to = this.moments[1] ?? from;
     const span = to.tick - from.tick;
-    const t = span > 0 ? Math.min(1, Math.max(0, (this.playhead - from.tick) / span)) : 1;
+    const t = span > 0 ? clamp((at - from.tick) / span, 0, 1) : 1;
+    // The next snapshot is late or lost: everything flies straight on until it is here.
+    const alone = Math.max(0, at - to.tick) * TICK;
 
     const present = new Set([this.pilotId]);
     for (const next of to.aircraft) {
@@ -236,7 +269,7 @@ export class GuestSession implements GameSession {
           ? next.flight
           : {
               ...next.flight,
-              position: lerpVec(before.flight.position, next.flight.position, t),
+              position: addScaled(lerpVec(before.flight.position, next.flight.position, t), forwardOf(next.flight.attitude), next.flight.speed * alone),
               attitude: lerpAttitude(before.flight.attitude, next.flight.attitude, t),
             },
         next.loadout,
@@ -245,7 +278,7 @@ export class GuestSession implements GameSession {
     this.projectiles.showRockets(
       to.rockets.map((next) => {
         const before = from.rockets.find(({ id }) => id === next.id) ?? next;
-        return { ...next, position: lerpVec(before.position, next.position, t) };
+        return { ...next, position: addScaled(lerpVec(before.position, next.position, t), next.velocity, alone) };
       }),
     );
     for (const { id } of [...this.world.aircraft]) {

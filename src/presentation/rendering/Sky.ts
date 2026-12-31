@@ -149,8 +149,15 @@ export class Sky {
     this.placeClouds(new Color(atmosphere.cloudTop), new Color(atmosphere.cloudBase));
   }
 
+  /**
+   * `castShadow` would be the obvious switch, but it needs other shaders for every material, and compiling
+   * them stops the game for half a second and more. So the light keeps its shadows, but nothing lies inside them.
+   */
   set shadows(on: boolean) {
-    this.sun.castShadow = on;
+    const { shadow } = this.sun;
+    shadow.autoUpdate = on;
+    // The next update puts the real one back.
+    if (!on) shadow.matrix.set(0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 1);
   }
 
   /** Paints the sky into the reflections of polished metal and glass. */

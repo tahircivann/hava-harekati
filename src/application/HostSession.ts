@@ -1,28 +1,40 @@
+import type { Aircraft } from '../domain/aircraft/Aircraft';
 import type { PlayerModel } from '../domain/aircraft/AircraftSpec';
 import type { CollisionWorld } from '../domain/combat/CollisionWorld';
 import { NEUTRAL_INPUT, type ControlInput } from '../domain/flight/ControlInput';
 import type { MissionDefinition } from '../domain/mission/MissionDefinition';
+import type { MissionStatus } from '../domain/mission/MissionManager';
 import type { GameEvent } from '../domain/shared/events';
 import { lerpAttitude, lerpVec } from '../domain/shared/math';
 import type { Terrain } from '../domain/world/Terrain';
 import { buildFrame, type Frame, type Pose } from './Frame';
 import { MAX_CATCH_UP, type GameSession } from './GameSession';
 import { GameSimulation, TICK, type Pilot } from './GameSimulation';
-import { describeAircraft, unpackInput, type GuestMessage, type Snapshot } from './protocol';
+import { unpackInput, type GuestMessage, type News, type Snapshot } from './protocol';
+import { isPassing, NameBook, type AircraftState, type Name } from './shorthand';
 
 const TICKS_PER_SNAPSHOT = 3;
 /** The scores go out this often, and at once when something has happened. */
-const TICKS_PER_STATUS = 12;
-/** Events that never change a score. */
-const CHATTER: ReadonlySet<GameEvent['type']> = new Set(['gunFired', 'aircraftHit', 'structureHit']);
+const TICKS_PER_STATUS = 60;
 /** Inputs waiting beyond this are skipped, so a guest who lagged does not stay behind forever. */
-const MAX_WAITING_INPUTS = 10;
+const MAX_WAITING_INPUTS = 24;
+/** An uneven connection needs a few inputs in reserve. If more than one was left over for so many ticks, one is skipped. */
+const RESERVE_TICKS = 40;
 
 interface Guest {
-  waiting: { sequence: number; input: ControlInput }[];
+  waiting: { readonly sequence: number; input: ControlInput }[];
   received: number;
   applied: number;
   current: ControlInput;
+  /** Fewest inputs left over lately, and since how many ticks. */
+  spare: number;
+  spareFor: number;
+}
+
+/** Where the messages for the guests go. */
+export interface GuestLine {
+  snapshot(guestId: string, snapshot: Snapshot): void;
+  news(news: News): void;
 }
 
 /**
@@ -36,6 +48,11 @@ export class HostSession implements GameSession {
   private accumulator = 0;
   private localEvents: GameEvent[] = [];
   private guestEvents: GameEvent[] = [];
+  private readonly names = new NameBook();
+  /** Somebody has just come in and knows nothing yet. */
+  private newcomers = false;
+  /** Health of the buildings as the guests know it. */
+  private toldStructures = '';
 
   constructor(
     readonly definition: MissionDefinition,
@@ -44,7 +61,7 @@ export class HostSession implements GameSession {
     seed: number,
     /** Null to watch AI pilots only. */
     pilot: Pilot | null,
-    private readonly sendSnapshot: (guestId: string, snapshot: Snapshot) => void = () => {},
+    private readonly line: GuestLine = { snapshot: () => {}, news: () => {} },
   ) {
     this.pilotId = pilot?.id ?? '';
     this.simulation = new GameSimulation(definition, terrain, collision, seed);
@@ -52,7 +69,8 @@ export class HostSession implements GameSession {
   }
 
   addGuest(pilot: Pilot): void {
-    this.guests.set(pilot.id, { waiting: [], received: 0, applied: 0, current: NEUTRAL_INPUT });
+    this.guests.set(pilot.id, { waiting: [], received: 0, applied: 0, current: NEUTRAL_INPUT, spare: Infinity, spareFor: 0 });
+    this.newcomers = true;
     this.simulation.addPilot({ ...pilot, remote: true });
   }
 
@@ -78,7 +96,7 @@ export class HostSession implements GameSession {
       guest.received = sequence;
       guest.waiting.push({ sequence, input: unpackInput(packed) });
     });
-    if (guest.waiting.length > MAX_WAITING_INPUTS) guest.waiting.splice(0, guest.waiting.length - 2);
+    if (guest.waiting.length > MAX_WAITING_INPUTS) guest.waiting.splice(0, guest.waiting.length - 4);
   }
 
   advance(seconds: number, input: ControlInput): void {
@@ -126,6 +144,7 @@ export class HostSession implements GameSession {
         guest.current = next.input;
         guest.applied = next.sequence;
       }
+      this.keepReserveSmall(guest);
       inputs.set(id, guest.current);
     }
     simulation.step(inputs);
@@ -140,23 +159,54 @@ export class HostSession implements GameSession {
     if (simulation.tick % TICKS_PER_SNAPSHOT === 0 && this.guests.size > 0) this.publish();
   }
 
+  /** After a hitch inputs pile up, and every one of them is a delay. One less at a time goes unnoticed. */
+  private keepReserveSmall(guest: Guest): void {
+    guest.spare = Math.min(guest.spare, guest.waiting.length);
+    guest.spareFor += 1;
+    if (guest.spareFor < RESERVE_TICKS) return;
+    const [skipped, next] = guest.waiting;
+    if (guest.spare > 1 && skipped && next) {
+      guest.waiting.shift();
+      // The button may have been pressed for this one moment only.
+      const { bomb, smoke } = next.input;
+      next.input = { ...next.input, bomb: bomb || skipped.input.bomb, smoke: smoke || skipped.input.smoke };
+    }
+    guest.spare = Infinity;
+    guest.spareFor = 0;
+  }
+
   private publish(): void {
-    const { world, mission, tick } = this.simulation;
-    const status = mission.status();
-    // Places to fly to move with the enemy, so they have to be fresh.
-    const news = tick % TICKS_PER_STATUS === 0 || status.markers.length > 0 || this.guestEvents.some(({ type }) => !CHATTER.has(type));
-    const shared = {
-      type: 'snapshot',
-      tick,
-      aircraft: [...world.aircraft].map(describeAircraft),
-      rockets: this.simulation.projectiles.rockets,
-      structures: [...world.structures].map((s) => [s.id, s.health] as const),
-      mission: news ? status : null,
-      events: this.guestEvents,
-    } as const;
+    const { world, projectiles, tick } = this.simulation;
+    const fresh = this.names.enter(world.aircraft);
+    const status = this.simulation.mission.status();
+    const events = this.guestEvents;
     this.guestEvents = [];
+    this.tellNews(fresh, status, events.filter((event) => !isPassing(event)));
+    const scene = { aircraft: [...world.aircraft].map(describeAircraft), rockets: projectiles.rockets, markers: status.markers, events: events.filter(isPassing) };
     for (const [id, guest] of this.guests) {
-      this.sendSnapshot(id, { ...shared, acknowledged: guest.applied });
+      this.line.snapshot(id, { type: 'snapshot', tick, acknowledged: guest.applied, ...this.names.pack(scene, id) });
     }
   }
+
+  private tellNews(fresh: Name[], mission: MissionStatus, events: readonly GameEvent[]): void {
+    const { world, tick } = this.simulation;
+    const structures = [...world.structures].map((s) => [s.id, s.health] as const);
+    const health = JSON.stringify(structures);
+    const damaged = health !== this.toldStructures;
+    const names = this.newcomers ? this.names.all : fresh;
+    const due = this.newcomers || events.length > 0 || Math.floor(tick / TICKS_PER_STATUS) !== Math.floor((tick - TICKS_PER_SNAPSHOT) / TICKS_PER_STATUS);
+    if (!due && !damaged && names.length === 0) return;
+    this.line.news({
+      type: 'news',
+      tick,
+      names: names.length > 0 ? names : null,
+      mission: due ? mission : null,
+      structures: damaged || this.newcomers ? structures : null,
+      events,
+    });
+    this.newcomers = false;
+    this.toldStructures = health;
+  }
 }
+
+const describeAircraft = ({ id, callsign, faction, spec, flight, loadout }: Aircraft): AircraftState => ({ id, callsign, faction, model: spec.model, flight, loadout });

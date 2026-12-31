@@ -1,5 +1,6 @@
 import { Peer, type DataConnection, type PeerOptions } from 'peerjs';
 import { ConnectionError, HOST_ID, normalizeCode, type GuestNetwork, type HostNetwork, type Matchmaking } from '../../application/network';
+import { FastLane } from './fastLane';
 import { PeerVoice } from './peerVoice';
 
 const ID_PREFIX = 'hava-harekati-';
@@ -81,6 +82,7 @@ const openRoom = (): Promise<HostNetwork> =>
     const attempt = (roomCode: string, triesLeft: number): void => {
       const peer = new Peer(ID_PREFIX + roomCode, brokerOptions());
       const connections = new Map<string, DataConnection>();
+      const fastLanes = new Map<string, FastLane>();
       const network: HostNetwork = {
         roomCode,
         voice: new PeerVoice(peer, (pilotId) => pilotId),
@@ -90,6 +92,7 @@ const openRoom = (): Promise<HostNetwork> =>
           const connection = connections.get(guestId);
           if (connection?.open) connection.send(text);
         },
+        sendFast: (guestId, text) => fastLanes.get(guestId)?.send(text),
         refresh: () => {
           // Not while somebody is just coming in.
           if ([...connections.values()].every(({ open }) => open)) renew(peer);
@@ -113,12 +116,14 @@ const openRoom = (): Promise<HostNetwork> =>
       peer.on('connection', (connection) => {
         const id = connection.peer;
         connections.set(id, connection);
+        connection.on('open', () => fastLanes.set(id, new FastLane(connection, false, (text) => connections.get(id) === connection && network.onMessage(id, text))));
         connection.on('data', (data) => {
           if (typeof data === 'string') network.onMessage(id, data);
         });
         const drop = (): void => {
           if (connections.get(id) !== connection) return;
           connections.delete(id);
+          fastLanes.delete(id);
           network.onDisconnect(id);
         };
         connection.on('close', drop);
@@ -177,6 +182,7 @@ const joinRoom = (roomCode: string): Promise<GuestNetwork> =>
       if (connected) return;
       const hostPeer = ID_PREFIX + normalizeCode(roomCode);
       const connection = peer.connect(hostPeer, { reliable: true, serialization: 'raw' });
+      let fastLane: FastLane | null = null;
       const network: GuestNetwork = {
         voice: new PeerVoice(peer, (pilotId) => (pilotId === HOST_ID ? hostPeer : pilotId)),
         onMessage: () => {},
@@ -184,11 +190,13 @@ const joinRoom = (roomCode: string): Promise<GuestNetwork> =>
         send: (text) => {
           if (connection.open) connection.send(text);
         },
+        sendFast: (text) => fastLane?.send(text),
         close: () => peer.destroy(),
       };
       connection.on('open', () => {
         connected = true;
         clearTimeout(timeout);
+        fastLane = new FastLane(connection, true, (text) => network.onMessage(text));
         resolve(network);
       });
       connection.on('data', (data) => {

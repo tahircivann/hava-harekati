@@ -26,6 +26,7 @@ export class GuestRoom {
   private closed = false;
   private isTalking = false;
   private withRivalry = false;
+  private round = 0;
   private others: readonly string[] = [];
 
   constructor(
@@ -105,16 +106,20 @@ export class GuestRoom {
         if (!mission) return this.finish('The host started a mission this version does not know.');
         this.endSession();
         this.isReady = false;
-        const { rules, timeOfDay } = message;
+        const { rules, timeOfDay, round } = message;
+        this.round = round;
         const definition = { ...(rules ? withRules(mission, rules) : mission), timeOfDay };
         this.session = this.startSession(definition, this.pilotId, (sequence, inputs) =>
-          this.network.send(encode({ type: 'input', sequence, inputs })),
+          this.network.sendFast(encode({ type: 'input', round, sequence, inputs })),
         );
         this.onMissionStarted(this.session);
         break;
       }
       case 'snapshot':
-        this.session?.receive(message);
+        if (message.round === this.round) this.session?.receive(message);
+        break;
+      case 'news':
+        if (message.round === this.round) this.session?.hear(message);
         break;
       case 'talking':
         this.others = message.pilotIds.filter((id) => id !== this.pilotId);

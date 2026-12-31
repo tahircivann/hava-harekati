@@ -4,16 +4,17 @@ import type { MissionDefinition, TimeOfDay } from '../domain/mission/MissionDefi
 import type { BotPlan } from '../domain/mission/teams';
 import { TEAMS, type Team } from '../domain/shared/Faction';
 import type { Pilot } from './GameSimulation';
-import { HostSession } from './HostSession';
+import type { GuestLine, HostSession } from './HostSession';
 import type { HostNetwork, VoiceLine } from './network';
-import { decodeGuestMessage, encode, PROTOCOL_VERSION, type GuestMessage, type HostMessage, type Snapshot } from './protocol';
+import { decodeGuestMessage, encode, PROTOCOL_VERSION, type GuestMessage, type HostMessage } from './protocol';
 
 export const MAX_PILOTS = 8;
 
 type Hello = Extract<GuestMessage, { type: 'hello' }>;
 
-const announcementOf = (mission: MissionDefinition): HostMessage => ({
+const announcementOf = (mission: MissionDefinition, round: number): HostMessage => ({
   type: 'start',
+  round,
   missionId: mission.id,
   timeOfDay: mission.timeOfDay,
   rules: rulesOf(mission),
@@ -22,7 +23,7 @@ const announcementOf = (mission: MissionDefinition): HostMessage => ({
 export type StartHostSession = (
   definition: MissionDefinition,
   host: Pilot,
-  sendSnapshot: (guestId: string, snapshot: Snapshot) => void,
+  line: GuestLine,
 ) => HostSession;
 
 /** The host's side of a group of friends: who is in, and which mission they are flying. */
@@ -35,6 +36,8 @@ export class HostRoom {
   private botPlan: BotPlan = 'equal';
   private withRivalry = false;
   private readonly talking = new Set<string>();
+  /** Counts the battles of this room. */
+  private round = 0;
 
   constructor(
     private readonly network: HostNetwork,
@@ -77,9 +80,13 @@ export class HostRoom {
   start(mission: MissionDefinition, timeOfDay: TimeOfDay = mission.timeOfDay): HostSession {
     const definition = { ...mission, timeOfDay, bots: this.botPlan, rivalry: this.withRivalry };
     this.session?.dispose();
-    this.session = this.startSession(definition, this.host, (guestId, snapshot) => this.send(guestId, snapshot));
+    const round = ++this.round;
+    this.session = this.startSession(definition, this.host, {
+      snapshot: (guestId, snapshot) => this.network.sendFast(guestId, encode({ ...snapshot, round })),
+      news: (news) => this.broadcast({ ...news, round }),
+    });
     for (const guest of this.guests.values()) this.session.addGuest(guest);
-    this.broadcast(announcementOf(definition));
+    this.broadcast(announcementOf(definition, round));
     // Everybody is asked again before the next one.
     for (const id of this.guests.keys()) this.update(id, { ready: false });
     this.announceRoster();
@@ -143,7 +150,7 @@ export class HostRoom {
       this.update(guestId, { ready: message.ready });
       this.announceRoster();
     }
-    else if (message?.type === 'input') this.session?.receiveInput(guestId, message);
+    else if (message?.type === 'input' && message.round === this.round) this.session?.receiveInput(guestId, message);
   }
 
   private reequip(guestId: string, model: PlayerModel): void {
@@ -172,7 +179,7 @@ export class HostRoom {
     this.announceRoster();
     if (this.session) {
       this.session.addGuest(pilot);
-      this.send(guestId, announcementOf(this.session.definition));
+      this.send(guestId, announcementOf(this.session.definition, this.round));
     }
   }
 
@@ -217,7 +224,8 @@ export class HostRoom {
   }
 
   private broadcast(message: HostMessage): void {
-    for (const guestId of this.guests.keys()) this.send(guestId, message);
+    const text = encode(message);
+    for (const guestId of this.guests.keys()) this.network.send(guestId, text);
   }
 
   private send(guestId: string, message: HostMessage): void {
