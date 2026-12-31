@@ -12,6 +12,8 @@ import { computerPilots, type BotPlan } from '../../domain/mission/teams';
 import { TEAMS, type Team } from '../../domain/shared/Faction';
 import { liveryOf, TEAM_COLOURS, TEAM_NAMES } from '../liveries';
 import { shortRung } from '../ladder';
+import type { RivalBook, Tally } from '../RivalBook';
+import { describeTally, HONOURS } from '../rivalry';
 import { BATTLE_MINUTES, BATTLE_POINTS, TOURNAMENT_KILLS, type Quality, type Settings } from '../settings';
 
 /** What the menu can ask the application to do. */
@@ -31,6 +33,7 @@ export interface MenuActions {
   skyChanged(): void;
   mapChanged(): void;
   rulesChanged(): void;
+  rivalryChanged(): void;
   settingsChanged(): void;
   /** Technical notes about this machine and the last flight. */
   report(): string;
@@ -41,6 +44,10 @@ export interface LobbyView {
   readonly inviteLink: string;
   readonly pilots: readonly Pilot[];
   readonly bots: BotPlan;
+  /** Nemeses, streaks, bounties and awards are on in this room. */
+  readonly rivalry: boolean;
+  /** Earlier evenings against friends who are here, by pilot id. */
+  readonly tallies: ReadonlyMap<string, Tally>;
   /** Names of friends who are not ready. Only the host gets them. */
   readonly waitingFor: readonly string[];
   /** This player has pressed the button. */
@@ -54,6 +61,8 @@ export interface FlightContext {
   readonly pilotId: string;
   readonly waitingFor: readonly string[];
   readonly ready: boolean;
+  /** Against friends in this battle over all evenings, by pilot id. */
+  readonly tallies: ReadonlyMap<string, Tally>;
 }
 
 const KEYS: readonly (readonly [string, string])[] = [
@@ -122,6 +131,7 @@ export class Menu {
     private readonly actions: MenuActions,
     /** Microphone and talk button, for rooms with friends. */
     private readonly voice: HTMLElement,
+    private readonly rivals: RivalBook,
   ) {}
 
   hide(): void {
@@ -147,14 +157,18 @@ export class Menu {
     const done = map === 'bay' ? progress : 0;
     let chosen = missions[next]!;
     const briefing = h('p', { className: 'briefing' }, chosen.briefing);
+    const rivalry = this.rivalryCheck();
+    rivalry.hidden = chosen.mode === 'coop';
     this.show(
       h('h2', {}, 'Choose a mission'),
       this.mapPicker(() => this.showMissions()),
       missionList(missions, chosen, open, (index) => index < done, (mission) => {
         chosen = mission;
         briefing.textContent = mission.briefing;
+        rivalry.hidden = mission.mode === 'coop';
       }),
       briefing,
+      rivalry,
       this.aircraftPicker(),
       button('Take off', () => this.actions.flySolo(chosen), 'primary'),
       this.back(() => this.showTitle()),
@@ -220,7 +234,8 @@ export class Menu {
       { className: 'roster' },
       ...lobby.pilots.map((pilot, i) => {
         const pilots = lobby.pilots.map((p) => ({ id: p.id, team: null }));
-        const details = [AIRCRAFT_SPECS[pilot.model].name, pilot.team ? `${TEAM_NAMES[pilot.team]} team` : '', i === 0 ? 'host' : ''];
+        const tally = lobby.rivalry && lobby.tallies.get(pilot.id);
+        const details = [AIRCRAFT_SPECS[pilot.model].name, pilot.team ? `${TEAM_NAMES[pilot.team]} team` : '', i === 0 ? 'host' : '', tally ? describeTally(tally) : ''];
         const state = i === 0 ? null : h('b', { className: pilot.ready ? 'ready' : '' }, pilot.ready ? 'Ready' : 'Not ready');
         return h('li', { style: `--livery:${liveryOf(pilot.id, pilots)}` }, pilot.callsign, h('small', {}, details.filter(Boolean).join(', ')), state);
       }),
@@ -229,6 +244,7 @@ export class Menu {
       this.show(
         h('h2', {}, 'On the airfield'),
         roster,
+        h('p', {}, lobby.rivalry ? `Rivalry is on in battles: ${RIVALRY}.` : 'The host has turned rivalry off.'),
         this.voice,
         this.aircraftPicker(),
         ...this.readyButton(lobby.ready),
@@ -342,6 +358,13 @@ export class Menu {
       // A tournament hands out the aircraft itself.
       context.mission.ladder ? null : button('Change aircraft', () => this.showHangar(back)),
       context.role === 'solo' ? null : this.voice,
+      context.role === 'guest' || context.mission.mode === 'coop'
+        ? null
+        : button(this.settings.rivalry ? 'Turn rivalry off' : 'Turn rivalry on', () => {
+            this.settings.rivalry = !this.settings.rivalry;
+            this.actions.rivalryChanged();
+            this.showPause(context);
+          }),
       button('Controls and settings', () => this.showSettings(back)),
       button('Not turning, or stuttering?', () => this.showReport(back)),
       context.role === 'host' ? button('Return everyone to the lobby', () => this.actions.returnToLobby()) : null,
@@ -399,10 +422,28 @@ export class Menu {
           ),
         ),
       ),
+      ...this.honours(context, status),
       ...this.debriefButtons(context, won, next),
       context.role === 'solo' ? null : this.voice,
       this.aircraftPicker(),
     );
+  }
+
+  /** Titles of this battle, and the score of all evenings. */
+  private honours({ tallies, pilotId }: FlightContext, { rivalry, pilots }: MissionStatus): (HTMLElement | null)[] {
+    if (!rivalry) return [];
+    const nameOf = (id: string): string => (id === pilotId ? 'You' : (pilots.find((p) => p.id === id)?.callsign ?? ''));
+    const awards = rivalry.awards.filter(({ id }) => nameOf(id));
+    const history = pilots.flatMap(({ id, callsign }) => {
+      const tally = tallies.get(id);
+      return tally ? [describeTally(tally, callsign)] : [];
+    });
+    return [
+      awards.length > 0
+        ? h('ul', { className: 'awards' }, ...awards.map(({ honour, id, value }) => h('li', { style: `--livery:${liveryOf(id, pilots)}` }, h('b', {}, HONOURS[honour].title), h('span', {}, nameOf(id)), h('small', {}, HONOURS[honour].describe(value)))))
+        : null,
+      history.length > 0 ? h('p', { className: 'history' }, `All evenings so far: ${history.join(', ')}.`) : null,
+    ];
   }
 
   private debriefButtons(context: FlightContext, won: boolean, next: MissionDefinition | undefined): (HTMLElement | null)[] {
@@ -485,7 +526,44 @@ export class Menu {
       check(touch ? 'Pulling the stick down raises the nose' : 'Mouse down raises the nose', settings.invertY, (on) => (settings.invertY = on)),
       touch ? null : check('A and D turn the aircraft instead of rolling it', settings.keysTurn, (on) => (settings.keysTurn = on)),
       check('Show frames per second (FPS) while flying', settings.showSpeed, (on) => (settings.showSpeed = on)),
+      button('Your rivals', () => this.showRivals(() => this.showSettings(back))),
       button('Report a problem', () => this.showReport(() => this.showSettings(back))),
+      this.back(back),
+    );
+  }
+
+  /** The score against every friend, and how to take it to another browser. */
+  private showRivals(back: () => void, message = ''): void {
+    const { rivals } = this;
+    const backup = h('textarea', { className: 'report', readOnly: true, rows: 3, value: rivals.backup(), ariaLabel: 'Backup code' });
+    const code = h('textarea', { id: 'restore', className: 'report', rows: 3, placeholder: 'Paste a backup code here', ariaLabel: 'Backup code from another browser' });
+    let sure = false;
+    const forget = button('Forget all rivals', () => {
+      if (sure) {
+        rivals.forget();
+        this.showRivals(back, 'All forgotten.');
+      } else {
+        sure = true;
+        setText(forget, 'Really forget all? This cannot be undone');
+      }
+    });
+    this.show(
+      h('h2', {}, 'Your rivals'),
+      message ? h('p', { className: 'result', role: 'status' }, message) : null,
+      rivals.rivals.length > 0
+        ? h(
+            'table',
+            {},
+            h('thead', {}, h('tr', {}, h('th', {}, 'Friend'), h('th', {}, 'You shot down'), h('th', {}, 'Shot you down'))),
+            h('tbody', {}, ...rivals.rivals.map(({ name, won, lost }) => h('tr', { style: '--livery:transparent' }, h('th', {}, name), h('td', {}, String(won)), h('td', {}, String(lost))))),
+          )
+        : h('p', {}, 'Nobody yet. Fly a battle with friends while rivalry is on.'),
+      h('p', {}, 'This score is kept in this browser only. To move it to another device, or to be safe, copy the code and keep it.'),
+      backup,
+      copyButton('Copy the backup code', backup),
+      code,
+      button('Restore from the code', () => this.showRivals(back, rivals.restore(code.value) ? 'Restored.' : 'This is not a backup code.')),
+      rivals.rivals.length > 0 ? forget : null,
       this.back(back),
     );
   }
@@ -493,21 +571,12 @@ export class Menu {
   /** What the game noticed about this machine and the last minute of flight, for the player to send on. */
   private showReport(back: () => void): void {
     const text = h('textarea', { className: 'report', readOnly: true, rows: 9, value: this.actions.report(), ariaLabel: 'Report' });
-    const copy = button('Copy the report', () => {
-      const copied = (): void => setText(copy, 'Copied. Now paste it into a message');
-      const byHand = (): void => {
-        text.select();
-        setText(copy, document.execCommand('copy') ? 'Copied. Now paste it into a message' : 'Select the text above and copy it');
-      };
-      if (navigator.clipboard) navigator.clipboard.writeText(text.value).then(copied, byHand);
-      else byHand();
-    }, 'primary');
     this.show(
       h('h2', {}, 'Report a problem'),
       h('p', {}, 'If the aircraft does not turn or the game stutters: fly until it happens, open this page at once and send the report to the friend who runs the game.'),
       h('p', {}, 'It covers the last minute of flight, your browser and your graphics card. It is only sent if you send it.'),
       text,
-      copy,
+      copyButton('Copy the report', text, 'primary'),
       this.back(back),
     );
   }
@@ -579,13 +648,37 @@ export class Menu {
       { className: 'rules' },
       chips('kills', 'Kills with every aircraft', TOURNAMENT_KILLS.map((kills) => [String(kills), String(kills)] as const), String(settings.rules.killsEach), (choice) => change({ killsEach: Number(choice) })),
     );
+    const rivalry = this.rivalryCheck();
     return {
-      root: h('div', {}, battle, tournament),
+      root: h('div', {}, battle, tournament, rivalry),
       show: ({ mode, ladder }) => {
         battle.hidden = mode === 'coop' || ladder !== undefined;
         tournament.hidden = ladder === undefined;
+        rivalry.hidden = mode === 'coop';
       },
     };
+  }
+
+  private rivalryCheck(): HTMLElement {
+    return h(
+      'div',
+      { className: 'rivalry' },
+      h(
+        'label',
+        { className: 'check' },
+        h('input', {
+          id: 'rivalry',
+          type: 'checkbox',
+          checked: this.settings.rivalry,
+          onchange: (e) => {
+            this.settings.rivalry = (e.target as HTMLInputElement).checked;
+            this.actions.rivalryChanged();
+          },
+        }),
+        `Rivalry: ${RIVALRY}`,
+      ),
+      h('p', {}, 'Whoever shoots you down three times in a row becomes your nemesis. Revenge scores an extra point, and so does ending a run of three or more. In a tournament only the honour counts.'),
+    );
   }
 
   /** Other maps have other missions, so `refresh` has to show the screen again. */
@@ -642,6 +735,22 @@ export class Menu {
 
 const button = (label: string, action: () => void, className = ''): HTMLButtonElement =>
   h('button', { type: 'button', className, onclick: action }, label);
+
+/** Copies what is in the field, or says how to do it by hand. */
+const copyButton = (label: string, text: HTMLTextAreaElement, className = ''): HTMLButtonElement => {
+  const copy = button(label, () => {
+    const copied = (): void => setText(copy, 'Copied. Now paste it into a message');
+    const byHand = (): void => {
+      text.select();
+      setText(copy, document.execCommand('copy') ? 'Copied. Now paste it into a message' : 'Select the text above and copy it');
+    };
+    if (navigator.clipboard) navigator.clipboard.writeText(text.value).then(copied, byHand);
+    else byHand();
+  }, className);
+  return copy;
+};
+
+const RIVALRY = 'nemeses, streaks, bounties and awards';
 
 const MODE_NOTES: Readonly<Record<MissionDefinition['mode'], string>> = {
   coop: '',

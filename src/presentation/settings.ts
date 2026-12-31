@@ -16,6 +16,8 @@ export interface Settings {
   sky: TimeOfDay | 'mission';
   /** Rules of battles in the player's own rooms. */
   rules: BattleRules;
+  /** Nemeses, streaks, bounties and awards, in battles alone and in the player's own rooms. */
+  rivalry: boolean;
   /** Where the menus offer missions. */
   map: MapId;
   /** 0.4 .. 2 */
@@ -43,6 +45,7 @@ export const DEFAULTS: Settings = {
   quality: 'auto',
   sky: 'mission',
   rules: STANDARD_RULES,
+  rivalry: true,
   map: 'bay',
   sensitivity: 1,
   invertY: false,
@@ -68,6 +71,7 @@ export const loadSettings = (): Settings => {
         points: BATTLE_POINTS.find((points) => points === settings.rules.points) ?? null,
         killsEach: TOURNAMENT_KILLS.find((kills) => kills === settings.rules.killsEach) ?? STANDARD_RULES.killsEach,
       },
+      rivalry: settings.rivalry !== false,
       map: MAP_IDS.find((map) => map === settings.map) ?? 'bay',
     };
   } catch {

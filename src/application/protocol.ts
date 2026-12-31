@@ -11,7 +11,7 @@ import type { Faction } from '../domain/shared/Faction';
 import type { Pilot } from './GameSimulation';
 
 /** Raise whenever messages or game rules change, so old and new builds do not meet in one room. */
-export const PROTOCOL_VERSION = 22;
+export const PROTOCOL_VERSION = 23;
 
 export interface AircraftState {
   readonly id: string;
@@ -38,7 +38,7 @@ export interface Snapshot {
 export type HostMessage =
   | { readonly type: 'welcome'; readonly pilotId: string }
   | { readonly type: 'refused'; readonly reason: string }
-  | { readonly type: 'roster'; readonly pilots: readonly Pilot[] }
+  | { readonly type: 'roster'; readonly pilots: readonly Pilot[]; readonly rivalry: boolean }
   | {
       readonly type: 'start';
       readonly missionId: string;
@@ -64,7 +64,7 @@ export type PackedInput = readonly [
 ];
 
 export type GuestMessage =
-  | { readonly type: 'hello'; readonly version: number; readonly callsign: string; readonly model: PlayerModel }
+  | { readonly type: 'hello'; readonly version: number; readonly callsign: string; readonly model: PlayerModel; readonly key: string }
   /** Another aircraft, for the next launch or the next visit to the base. */
   | { readonly type: 'choose'; readonly model: PlayerModel }
   /** Whether the next mission may start. */
@@ -160,6 +160,7 @@ export const encode = (message: HostMessage | GuestMessage): string =>
 
 export const NO_NAME = 'Pilot';
 const MAX_CALLSIGN = 14;
+const MAX_KEY = 24;
 const MAX_INPUTS = 30;
 
 const parse = (text: string): Record<string, unknown> | null => {
@@ -187,8 +188,8 @@ const isPackedInput = (value: unknown): value is PackedInput =>
 export const decodeGuestMessage = (text: string): GuestMessage | null => {
   const raw = parse(text);
   if (raw?.type === 'hello') {
-    const { version, callsign, model } = raw;
-    return { type: 'hello', version: Number(version), callsign: cleanCallsign(callsign), model: toPlayerModel(model) };
+    const { version, callsign, model, key } = raw;
+    return { type: 'hello', version: Number(version), callsign: cleanCallsign(callsign), model: toPlayerModel(model), key: typeof key === 'string' ? key.slice(0, MAX_KEY) : '' };
   }
   if (raw?.type === 'choose') return { type: 'choose', model: toPlayerModel(raw.model) };
   if (raw?.type === 'talk') return { type: 'talk', on: raw.on === true };

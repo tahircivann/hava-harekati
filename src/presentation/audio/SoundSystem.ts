@@ -132,6 +132,16 @@ export class SoundSystem {
         case 'resupplied':
           this.chime([392, 523]);
           break;
+        case 'nemesisFound':
+          if (event.victim === ownId) this.chime([349, 330, 247]);
+          break;
+        case 'revengeTaken':
+        case 'bountyClaimed':
+          if (event.by === ownId) this.chime([523, 659, 784]);
+          break;
+        case 'streakReached':
+          this.chime(event.by === ownId ? [392, 523, 659] : [440, 349]);
+          break;
         case 'reinforcements':
           this.chime([440, 349]);
           break;

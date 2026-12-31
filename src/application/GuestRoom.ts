@@ -25,11 +25,12 @@ export class GuestRoom {
   private isReady = false;
   private closed = false;
   private isTalking = false;
+  private withRivalry = false;
   private others: readonly string[] = [];
 
   constructor(
     private readonly network: GuestNetwork,
-    { callsign, model }: Omit<Pilot, 'id'>,
+    { callsign, model, key = '' }: Omit<Pilot, 'id'>,
     private readonly startSession: StartGuestSession,
   ) {
     network.onMessage = (text) => {
@@ -37,9 +38,13 @@ export class GuestRoom {
       if (message) this.receive(message);
     };
     network.onDisconnect = () => this.finish('The connection to the host was lost.', true);
-    network.send(encode({ type: 'hello', version: PROTOCOL_VERSION, callsign, model }));
+    network.send(encode({ type: 'hello', version: PROTOCOL_VERSION, callsign, model, key }));
   }
 
+  /** Whether the host wants nemeses, streaks, bounties and awards in battles. */
+  get rivalry(): boolean {
+    return this.withRivalry;
+  }
   get selfId(): string {
     return this.pilotId;
   }
@@ -91,6 +96,7 @@ export class GuestRoom {
         this.finish(message.reason);
         break;
       case 'roster':
+        this.withRivalry = message.rivalry;
         this.network.voice.reach(message.pilots.map(({ id }) => id).filter((id) => id !== this.pilotId));
         this.onRosterChanged(message.pilots);
         break;

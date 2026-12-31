@@ -10,6 +10,7 @@ import type { PilotRecord } from '../../domain/mission/PilotRoster';
 import { rungAt, type Ladder } from '../../domain/mission/ladder';
 import { TOURNAMENT_NAME } from '../../domain/mission/missions';
 import { shortRung } from '../ladder';
+import { bonusOf, isNemesis } from '../rivalry';
 import { liveryOf, TEAM_COLOURS, TEAM_NAMES } from '../liveries';
 import { MarkerLayer, type Steering, type ViewProjection } from './MarkerLayer';
 import { Radar } from './Radar';
@@ -116,6 +117,8 @@ export class GameHUD {
   private readonly dim = h('div', { className: 'strain', hidden: true });
   private readonly strain = new GStrain();
   private scoreText = '';
+  /** Null until the battle has told. */
+  private rivalry: boolean | null = null;
 
   constructor() {
     this.root = h(
@@ -158,6 +161,7 @@ export class GameHUD {
     this.messages.replaceChildren();
     this.feed.replaceChildren();
     this.hurtLevel = 0;
+    this.rivalry = null;
     this.strain.reset();
   }
 
@@ -183,6 +187,28 @@ export class GameHUD {
           else this.report(event.by === null ? `${nameOf(event.id)} crashed` : `${nameOf(event.by)} shot down ${withArticle(nameOf(event.id))}`, false);
           break;
         }
+        case 'nemesisFound': {
+          const { nemesis, victim } = event;
+          if (victim === ownId) this.say(`${nameOf(nemesis)} is now your nemesis. Take revenge!`);
+          else if (nemesis === ownId) this.say(`You are now the nemesis of ${nameOf(victim)}`, true);
+          else this.report(`${nameOf(nemesis)} is now the nemesis of ${nameOf(victim)}`, false);
+          break;
+        }
+        case 'revengeTaken':
+          if (event.by === ownId) this.say(`Revenge on ${nameOf(event.on)}!${bonusOf(event.points)}`, true);
+          else if (event.on === ownId) this.say(`${nameOf(event.by)} took revenge on you`);
+          else this.report(`${nameOf(event.by)} took revenge on ${nameOf(event.on)}`, false);
+          break;
+        case 'streakReached': {
+          const bonus = bonusOf(frame.mission.rivalry?.bonus ?? 0);
+          if (event.by === ownId) this.say(`${event.kills} in a row! Now everybody is after you`, true);
+          else this.say(`${nameOf(event.by)}: ${event.kills} in a row. Stop them${bonus && ` for${bonus}`}!`);
+          break;
+        }
+        case 'bountyClaimed':
+          if (event.by === ownId) this.say(`You ended the run of ${nameOf(event.on)}!${bonusOf(event.points)}`, true);
+          else this.report(`${nameOf(event.by)} ended ${event.on === ownId ? 'your run' : `the run of ${nameOf(event.on)}`}`, event.on === ownId);
+          break;
         case 'playerLaunched':
           // The first aircraft is as good as new, the next ones are not.
           if (battle && event.id === ownId && lossesOf(ownId, frame) > 0 && (frame.own?.aircraft.health ?? 1) < 0.99) this.say('Half health: repair low over the runway');
@@ -269,7 +295,12 @@ export class GameHUD {
 
   private updateMission(mission: MissionStatus, ownId?: string): void {
     const versus = mission.kind === 'duel';
-    const { ladder } = mission;
+    const { ladder, rivalry } = mission;
+    if (versus && mission.pilots.length > 0) {
+      const on = rivalry !== null;
+      if (this.rivalry !== null && this.rivalry !== on) this.say(on ? 'Rivalry is on' : 'Rivalry is off', on);
+      this.rivalry = on;
+    }
     setText(this.step, versus ? (ladder ? TOURNAMENT_NAME : mission.teams.length > 0 ? 'Team battle' : 'Dogfight') : `Objective ${mission.objective + 1} of ${mission.objectiveCount}`);
     if (this.objective.textContent !== mission.label) {
       setText(this.objective, mission.label);
@@ -284,17 +315,17 @@ export class GameHUD {
     setText(this.spares, mission.spares === null ? '' : `${mission.spares} spare aircraft`);
 
     const scoreOf = (p: PilotRecord): number => (versus ? p.points : p.kills);
-    const text = mission.pilots.length > 1 ? JSON.stringify([mission.teams, mission.pilots.map((p) => [p.id, scoreOf(p)])]) : '';
+    const text = mission.pilots.length > 1 ? JSON.stringify([mission.teams, mission.pilots.map((p) => [p.id, scoreOf(p)]), rivalry?.streaks, rivalry?.feuds]) : '';
     if (text !== this.scoreText) {
       this.scoreText = text;
       const ranked = text ? [...mission.pilots].sort((a, b) => scoreOf(b) - scoreOf(a)) : [];
-      const row = (name: string, score: number | string, livery: string, className = ''): HTMLElement =>
-        h('li', { className, style: `--livery:${livery}` }, h('span', {}, name), h('b', {}, String(score)));
+      const row = (name: string, score: number | string, livery: string, className = '', streak = 0): HTMLElement =>
+        h('li', { className, style: `--livery:${livery}` }, h('span', {}, name), streak > 0 ? h('em', {}, `${streak} in a row`) : null, h('b', {}, String(score)));
       // Small screens have room for four: the best, and always the own one.
       const place = ranked.findIndex((p) => p.id === ownId);
       const short = (p: PilotRecord): boolean => ranked.indexOf(p) < (place < SHORT_LIST ? SHORT_LIST : SHORT_LIST - 1) || p.id === ownId;
       const rowsOf = (pilots: typeof ranked): HTMLElement[] =>
-        pilots.map((p) => row(p.callsign, ladder ? shortRung(ladder, p.points) : scoreOf(p), liveryOf(p.id, mission.pilots), short(p) ? '' : 'rest'));
+        pilots.map((p) => row(p.callsign, ladder ? shortRung(ladder, p.points) : scoreOf(p), liveryOf(p.id, mission.pilots), `${short(p) ? '' : 'rest'} ${isNemesis(rivalry, p.id, ownId ?? '') ? 'nemesis' : ''}`, rivalry?.streaks.find(({ id }) => id === p.id)?.kills));
       this.scores.replaceChildren(
         ...mission.teams.flatMap(({ team, points }) => [
           row(TEAM_NAMES[team], points, TEAM_COLOURS[team], 'team'),

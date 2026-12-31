@@ -79,6 +79,8 @@ There are four missions on the island bay, played in order, and two on each city
 
 **Another aircraft during the battle:** Menu, then **Change aircraft**. You get it at once low over the runway, otherwise after your next loss.
 
+**Rivalry** (the host can switch it off and on, before a battle or from the flight menu): whoever shoots you down three times in a row becomes your nemesis, and revenge scores an extra point. So does ending a run of three or more kills. At the end there are titles, and the game remembers the score against every friend from one evening to the next. That score is kept in each player's browser only. **Controls and settings**, then **Your rivals** shows it, with a code to move it to another device.
+
 **Another game afterwards:** the host chooses **Back to the lobby**, and everybody stays in the room. If the host has left, they only open a room again: their browser keeps its room code, so the old link still works, and friends who are waiting come back by themselves within three minutes.
 
 The game runs in the host's browser, so the room closes when the host leaves. The host may switch to another tab, but should not let the computer sleep.

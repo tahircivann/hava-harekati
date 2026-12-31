@@ -43,6 +43,8 @@ export interface Pilot {
   readonly team?: Team | undefined;
   /** Pressed the button in the lobby. The host decides about the start and always counts as ready. */
   readonly ready?: boolean | undefined;
+  /** Under which other browsers remember this player. Empty or left out for those who are nobody's rival. */
+  readonly key?: string | undefined;
   /** Flies from another machine. */
   readonly remote?: boolean;
 }

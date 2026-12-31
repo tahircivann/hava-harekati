@@ -26,6 +26,7 @@ import { Menu, type FlightContext, type MenuActions } from './menu/Menu';
 import { Diagnostics } from './Diagnostics';
 import { FullScreen } from './FullScreen';
 import { Radio } from './Radio';
+import { RivalBook, type Tally } from './RivalBook';
 import { GameRenderer } from './rendering/GameRenderer';
 import type { ModelLibrary } from './rendering/ModelLibrary';
 import { saveSettings, type Settings } from './settings';
@@ -65,6 +66,11 @@ export class App implements MenuActions {
   /** Shows the result again when a friend gets ready meanwhile. Null while it is not on the screen. */
   private redrawDebrief: (() => void) | null = null;
   private demoAge = 0;
+  private readonly rivals = new RivalBook();
+  /** Everybody in the room, this player included. */
+  private roommates: readonly Pilot[] = [];
+  /** The result stands. What happens afterwards does not count. */
+  private decided = false;
   /** Counts attempts to connect, so an answer that arrives after "Cancel" is ignored. */
   private attempt = 0;
   /** Building the ground of a map takes a moment, so it is done once, when somebody flies there. */
@@ -94,7 +100,7 @@ export class App implements MenuActions {
       showButton: (talking) => this.input.touch.showTalk(talking),
     });
     this.input.touch.onTalk = () => this.radio.toggle();
-    this.menu = new Menu(settings, this, this.radio.panel);
+    this.menu = new Menu(settings, this, this.radio.panel, this.rivals);
     stage.replaceChildren(canvas, this.hud.root, this.input.touch.root, this.menu.root, this.fullScreen.button, this.radio.talkers, this.diagnostics.root);
 
     this.input.onPause = () => this.pause();
@@ -133,7 +139,7 @@ export class App implements MenuActions {
     if (this.paused && this.company.role === 'solo') return;
     this.session.advance(seconds, input);
     // Nobody sees or hears a background tab. Without this, events would pile up until it returns.
-    if (document.hidden) this.watchForEnd(this.session.drainEvents());
+    if (document.hidden) this.follow(this.session.drainEvents());
   }
 
   draw(seconds: number): void {
@@ -154,7 +160,7 @@ export class App implements MenuActions {
         this.diagnostics.observe({ seconds, own: frame.own, input: this.hands, steering, link: session.link ?? null });
       }
       this.sound.play(events, session.pilotId, this.camera.ears);
-      this.watchForEnd(events);
+      this.follow(events);
     }
     this.sound.hum(frame, !this.flying || this.paused, this.camera.ears, this.hud.dimming);
   }
@@ -164,7 +170,7 @@ export class App implements MenuActions {
   flySolo = (mission: MissionDefinition): void => {
     this.company = SOLO;
     this.fly(
-      new HostSession(mission, ...this.placeOf(mission), seed(), this.self()),
+      new HostSession({ ...mission, rivalry: this.settings.rivalry }, ...this.placeOf(mission), seed(), this.self()),
     );
   };
 
@@ -186,7 +192,10 @@ export class App implements MenuActions {
           (definition, host, send) =>
             new HostSession(definition, ...this.placeOf(definition), seed(), host, send),
         );
+        room.setRivalry(this.settings.rivalry);
+        this.roommates = room.pilots;
         room.onRosterChanged = (pilots) => {
+          this.roommates = pilots;
           this.radio.meet(pilots);
           if (!this.flying) this.showLobby();
           else this.redrawDebrief?.();
@@ -220,18 +229,18 @@ export class App implements MenuActions {
         );
         this.company = { role: 'guest', room };
         this.radio.join(room);
-        const lobby = { code, inviteLink: '', bots: 'equal', waitingFor: [], isHost: false } as const;
-        let pilots: Parameters<GuestRoom['onRosterChanged']>[0] = [];
-        room.onRosterChanged = (current) => {
-          pilots = current;
+        const showLobby = (): void =>
+          this.menu.showLobby({ code, inviteLink: '', bots: 'equal', waitingFor: [], isHost: false, ready: room.ready, pilots: this.roommates, rivalry: room.rivalry, tallies: this.tallies() });
+        room.onRosterChanged = (pilots) => {
+          this.roommates = pilots;
           this.radio.meet(pilots);
-          if (!this.flying) this.menu.showLobby({ ...lobby, ready: room.ready, pilots });
+          if (!this.flying) showLobby();
           else this.redrawDebrief?.();
         };
         room.onMissionStarted = (session) => this.fly(session);
         room.onReturnToLobby = () => {
           this.land();
-          this.menu.showLobby({ ...lobby, ready: room.ready, pilots });
+          showLobby();
         };
         room.onClosed = (reason, lost) => {
           this.company = SOLO;
@@ -316,6 +325,13 @@ export class App implements MenuActions {
     saveSettings(this.settings);
   }
 
+  rivalryChanged(): void {
+    const { rivalry } = this.settings;
+    saveSettings(this.settings);
+    if (this.company.role === 'host') this.company.room.setRivalry(rivalry);
+    else if (this.company.role === 'solo' && this.flying && this.session instanceof HostSession) this.session.setRivalry(rivalry);
+  }
+
   report(): string {
     const { settings, session, renderer, input } = this;
     return this.diagnostics.report({
@@ -346,6 +362,7 @@ export class App implements MenuActions {
     this.redrawDebrief = null;
     this.replaceSession(session);
     this.flying = true;
+    this.decided = false;
     this.paused = false;
     this.menu.hide();
     this.input.spaceTalks = this.radio.inRoom;
@@ -410,7 +427,36 @@ export class App implements MenuActions {
       pilotId: this.session.pilotId,
       waitingFor: company.role === 'host' ? company.room.waitingFor : [],
       ready: company.role === 'guest' && company.room.ready,
+      tallies: this.tallies(),
     };
+  }
+
+  /** Friends who are here and have been shot down, or have shot this player down, on any evening. */
+  private tallies(): ReadonlyMap<string, Tally> {
+    if (this.company.role === 'solo') return new Map();
+    return new Map(
+      this.roommates.flatMap(({ id, key }) => {
+        const tally = this.rivals.against(key);
+        return tally ? [[id, tally] as const] : [];
+      }),
+    );
+  }
+
+  /** What outlasts the moment: the score against friends, and the end of the mission. */
+  private follow(events: ReturnType<GameSession['drainEvents']>): void {
+    if (this.company.role !== 'solo') this.keepScore(events);
+    this.watchForEnd(events);
+  }
+
+  private keepScore(events: ReturnType<GameSession['drainEvents']>): void {
+    const { pilotId } = this.session;
+    for (const event of events) {
+      if (event.type === 'missionEnded') this.decided = true;
+      if (this.decided || event.type !== 'aircraftDestroyed' || event.by === event.id) continue;
+      if (event.by !== pilotId && event.id !== pilotId) continue;
+      const other = this.roommates.find(({ id }) => id === (event.by === pilotId ? event.id : event.by));
+      if (other?.key && this.session.frame().mission.rivalry) this.rivals.record(other.key, other.callsign, event.by === pilotId);
+    }
   }
 
   private watchForEnd(events: ReturnType<GameSession['drainEvents']>): void {
@@ -436,7 +482,7 @@ export class App implements MenuActions {
   }
 
   private self(): Pilot {
-    return { id: HOST_ID, callsign: this.settings.callsign || NO_NAME, model: this.settings.aircraft };
+    return { id: HOST_ID, callsign: this.settings.callsign || NO_NAME, model: this.settings.aircraft, key: this.rivals.ownKey };
   }
 
   private createDemo(): GameSession {
@@ -455,11 +501,11 @@ export class App implements MenuActions {
 
   private showLobby(): void {
     if (this.company.role !== 'host') return;
-    const { code, pilots, bots, waitingFor } = this.company.room;
+    const { code, pilots, bots, waitingFor, rivalry } = this.company.room;
     const link = new URL(location.href);
     link.search = `?join=${code}`;
     link.hash = '';
-    this.menu.showLobby({ code, inviteLink: link.href, pilots, bots, waitingFor, ready: true, isHost: true });
+    this.menu.showLobby({ code, inviteLink: link.href, pilots, bots, waitingFor, rivalry, tallies: this.tallies(), ready: true, isHost: true });
   }
 
   private readonly project = (point: Vec3): ScreenPoint => {

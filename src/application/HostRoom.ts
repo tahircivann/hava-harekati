@@ -33,6 +33,7 @@ export class HostRoom {
   private host: Pilot;
   private session: HostSession | null = null;
   private botPlan: BotPlan = 'equal';
+  private withRivalry = false;
   private readonly talking = new Set<string>();
 
   constructor(
@@ -67,9 +68,14 @@ export class HostRoom {
     return this.botPlan;
   }
 
+  /** Nemeses, streaks, bounties and awards in battles. */
+  get rivalry(): boolean {
+    return this.withRivalry;
+  }
+
   /** Everyone flies under the same sky: the mission's own, unless the host picked another. */
   start(mission: MissionDefinition, timeOfDay: TimeOfDay = mission.timeOfDay): HostSession {
-    const definition = { ...mission, timeOfDay, bots: this.botPlan };
+    const definition = { ...mission, timeOfDay, bots: this.botPlan, rivalry: this.withRivalry };
     this.session?.dispose();
     this.session = this.startSession(definition, this.host, (guestId, snapshot) => this.send(guestId, snapshot));
     for (const guest of this.guests.values()) this.session.addGuest(guest);
@@ -103,6 +109,14 @@ export class HostRoom {
   /** Decides about the computer pilots, from the next team battle on. */
   planBots(plan: BotPlan): void {
     this.botPlan = plan;
+  }
+
+  /** At once, also in the middle of a battle. */
+  setRivalry(on: boolean): void {
+    if (on === this.withRivalry) return;
+    this.withRivalry = on;
+    this.session?.setRivalry(on);
+    this.announceRoster();
   }
 
   /** Ends the current mission for everyone and goes back to choosing the next one. */
@@ -139,7 +153,7 @@ export class HostRoom {
     this.announceRoster();
   }
 
-  private admit(guestId: string, { version, callsign, model }: Hello): void {
+  private admit(guestId: string, { version, callsign, model, key }: Hello): void {
     if (this.guests.has(guestId)) return;
     if (version !== PROTOCOL_VERSION) {
       this.send(guestId, {
@@ -152,7 +166,7 @@ export class HostRoom {
       this.send(guestId, { type: 'refused', reason: `This room is full (${MAX_PILOTS} pilots).` });
       return;
     }
-    const pilot: Pilot = { id: guestId, callsign: this.uniqueCallsign(callsign), model, team: this.smallerTeam(), ready: false };
+    const pilot: Pilot = { id: guestId, callsign: this.uniqueCallsign(callsign), model, team: this.smallerTeam(), ready: false, key };
     this.guests.set(guestId, pilot);
     this.send(guestId, { type: 'welcome', pilotId: guestId });
     this.announceRoster();
@@ -196,8 +210,8 @@ export class HostRoom {
   }
 
   private announceRoster(): void {
-    const pilots = this.pilots.map(({ id, callsign, model, team, ready }) => ({ id, callsign, model, team, ready }));
-    this.broadcast({ type: 'roster', pilots });
+    const pilots = this.pilots.map(({ id, callsign, model, team, ready, key }) => ({ id, callsign, model, team, ready, key }));
+    this.broadcast({ type: 'roster', pilots, rivalry: this.withRivalry });
     this.network.voice.reach([...this.guests.keys()]);
     this.onRosterChanged(pilots);
   }

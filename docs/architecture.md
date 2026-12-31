@@ -111,6 +111,7 @@ An aircraft in smoke is `hidden`: no lock, no aim assist, no marker or radar for
 - Rockets and smoke are not predicted. The host sends every rocket in its snapshots, so everyone sees the same one, and guests only run the seeker for the marker on their screen.
 - Guests hit slightly more easily (`AIM_ASSIST.remote`) to make up for that delay.
 - A worker timer keeps the host running while its tab is in the background.
+- `domain/mission/rivalry.ts` follows feuds, streaks and titles of one battle. The host decides (`HostRoom.setRivalry`), and `MissionStatus.rivalry` tells the guests, null while it is off. `presentation/RivalBook.ts` keeps the score of all evenings in `localStorage`. Friends are recognised by a random key that travels with `hello` and `roster`; every browser counts for itself.
 - `peerNetwork.ts` remembers the host's room code and tries several times before it gives up. `HostNetwork.refresh` renews the connection to the broker (after a battle, a change of network or a long time away), because a dead one looks alive to the browser. `App.enterRoom` lets friends wait for the host, before a room opens and after it was lost.
 - The `start` message carries the host's `BattleRules` (minutes and points). Both sides build the same mission with `withRules`.
 - `GameSimulation.changeAircraft` notes a wish and fulfils it at the next launch or over the base, with a new `Aircraft` under the same id and the same share of damage. Guests and the renderer replace theirs as soon as the model in the snapshot differs.

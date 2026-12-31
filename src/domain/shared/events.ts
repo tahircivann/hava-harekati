@@ -19,6 +19,12 @@ export type GameEvent =
   | { readonly type: 'resupplied'; readonly id: string }
   /** Continues in another aircraft without having lost the last one. */
   | { readonly type: 'aircraftChanged'; readonly id: string }
+  /** Shot this pilot down so often in a row that it has become personal. */
+  | { readonly type: 'nemesisFound'; readonly nemesis: string; readonly victim: string }
+  | { readonly type: 'revengeTaken'; readonly by: string; readonly on: string; readonly points: number }
+  /** `kills` in one life, so there is a price on the pilot's head. */
+  | { readonly type: 'streakReached'; readonly by: string; readonly kills: number }
+  | { readonly type: 'bountyClaimed'; readonly by: string; readonly on: string; readonly kills: number; readonly points: number }
   | { readonly type: 'objectiveStarted'; readonly label: string }
   | { readonly type: 'objectiveCompleted'; readonly label: string }
   | { readonly type: 'reinforcements'; readonly text: string }

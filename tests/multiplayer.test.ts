@@ -115,8 +115,8 @@ describe('protocol', () => {
       sequence: 4,
       inputs: [[100, -999, 1, 0, 0, 3, null, null]],
     });
-    const hello = decodeGuestMessage(encode({ type: 'hello', version: 1, callsign: `  ${'x'.repeat(80)} `, model: 'swift' }));
-    expect(hello).toMatchObject({ callsign: 'x'.repeat(14), model: 'swift' });
+    const hello = decodeGuestMessage(encode({ type: 'hello', version: 1, callsign: `  ${'x'.repeat(80)} `, model: 'swift', key: 'k'.repeat(80) }));
+    expect(hello).toMatchObject({ callsign: 'x'.repeat(14), model: 'swift', key: 'k'.repeat(24) });
   });
 
   it('packs aircraft without losing anything', () => {
@@ -174,7 +174,7 @@ describe('rooms', () => {
     let answer = '';
     const network = internet.connect('old');
     network.onMessage = (text) => (answer = text);
-    network.send(encode({ type: 'hello', version: PROTOCOL_VERSION + 1, callsign: 'Old', model: 'kestrel' }));
+    network.send(encode({ type: 'hello', version: PROTOCOL_VERSION + 1, callsign: 'Old', model: 'kestrel', key: '' }));
     internet.pass(0.1);
     internet.pass(0.1);
     expect(answer).toContain('refused');
@@ -292,6 +292,28 @@ describe('rooms', () => {
     expect(early.joined.session).toBeNull();
     // Friends must find the room after a long battle.
     expect(internet.refreshed).toBe(1);
+  });
+
+  it('lets the host switch rivalry for everybody, also during a battle', () => {
+    const internet = new FakeInternet(0.02, 0);
+    const room = openHostRoom(internet);
+    room.setRivalry(true);
+    const { room: friend, joined } = joinAs(internet, 'guest');
+    internet.pass(1);
+    internet.pass(1);
+    expect(friend.rivalry).toBe(true);
+    const session = room.start(TEAM_BATTLE);
+    const play = () => {
+      for (let i = 0; i < 40; i++) {
+        session.advance(TICK, NEUTRAL_INPUT);
+        internet.pass(TICK);
+      }
+      return joined.session!.frame().mission.rivalry;
+    };
+    expect(play()).toEqual({ bonus: 1, feuds: [], streaks: [], awards: [] });
+    room.setRivalry(false);
+    expect(play()).toBeNull();
+    expect(friend.rivalry).toBe(false);
   });
 
   it('tells friends whether a closed room may come back', () => {

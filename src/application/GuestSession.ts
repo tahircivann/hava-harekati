@@ -286,5 +286,6 @@ const WAITING: MissionStatus = {
   pilots: [],
   teams: [],
   ladder: null,
+  rivalry: null,
   markers: [],
 };

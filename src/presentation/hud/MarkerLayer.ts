@@ -4,6 +4,7 @@ import { interceptPoint } from '../../domain/shared/ballistics';
 import { addScaled, distance, forwardOf, type Vec3 } from '../../domain/shared/math';
 import { h } from '../dom';
 import { liveryOf } from '../liveries';
+import { isNemesis, tagOf } from '../rivalry';
 
 export interface ScreenPoint {
   readonly x: number;
@@ -25,6 +26,7 @@ export interface Steering {
 const IVORY = '#f6eeda';
 const YELLOW = '#ffc94a';
 const RED = '#ff6a4d';
+const PINK = '#ffb3e2';
 const INK = 'rgba(8, 24, 30, 0.6)';
 const GUN_RANGE = 700;
 const BRACKET_RANGE = 2600;
@@ -75,7 +77,7 @@ export class MarkerLayer {
       .sort((a, b) => a.range - b.range);
     for (const { other, range } of others) {
       if (other.faction === own.aircraft.faction) this.drawFriend(other, frame, view);
-      else if (!other.smoking && !other.concealed) this.drawHostile(other, range, view);
+      else if (!other.smoking && !other.concealed) this.drawHostile(other, range, frame, own, view);
     }
     this.drawLead(frame, own, view);
     this.drawRocketSight(own, view);
@@ -98,8 +100,9 @@ export class MarkerLayer {
     this.g.setTransform(ratio, 0, 0, ratio, 0, 0);
   }
 
-  private drawHostile(target: AircraftFrame, range: number, view: ViewProjection): void {
+  private drawHostile(target: AircraftFrame, range: number, { mission }: Frame, own: OwnFrame, view: ViewProjection): void {
     const { g } = this;
+    const colour = isNemesis(mission.rivalry, target.id, own.aircraft.id) ? PINK : RED;
     const p = view(target.position);
     if (!p.inFront || range > BRACKET_RANGE) return;
     const s = Math.max(9, Math.min(46, 5200 / range));
@@ -115,7 +118,7 @@ export class MarkerLayer {
     g.strokeStyle = INK;
     g.lineWidth = 4;
     g.stroke();
-    g.strokeStyle = RED;
+    g.strokeStyle = colour;
     g.lineWidth = 1.8;
     g.stroke();
     g.lineWidth = 1.6;
@@ -125,6 +128,9 @@ export class MarkerLayer {
       g.fillStyle = IVORY;
       g.fillText(`${target.callsign} ${formatRange(range)}`.trim(), label.x, label.y);
     }
+    const tag = tagOf(mission.rivalry, target.id, own.aircraft.id);
+    g.fillStyle = colour;
+    if (tag) g.fillText(tag, p.x, p.y - s - 13);
     g.fillStyle = RED;
     if (target.health < 1) {
       g.globalAlpha = 0.9;

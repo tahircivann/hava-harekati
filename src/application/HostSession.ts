@@ -60,6 +60,11 @@ export class HostSession implements GameSession {
     this.simulation.changeAircraft(pilotId, model);
   }
 
+  /** For everybody in this battle, from now on. */
+  setRivalry(on: boolean): void {
+    this.simulation.mission.setRivalry(on);
+  }
+
   removeGuest(id: string): void {
     if (this.guests.delete(id)) this.simulation.removePilot(id);
   }

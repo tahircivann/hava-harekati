@@ -9,6 +9,7 @@ import type { MissionDefinition, Objective, SquadronOrder } from './MissionDefin
 import type { PlayerModel } from '../aircraft/AircraftSpec';
 import { rungAt, type Ladder } from './ladder';
 import { PilotRoster, type PilotRecord } from './PilotRoster';
+import { Rivalry, type RivalryStatus } from './rivalry';
 
 export type MissionPhase = 'active' | 'completed' | 'failed';
 
@@ -34,6 +35,8 @@ export interface MissionStatus {
   readonly teams: readonly TeamScore[];
   /** Null unless this is a tournament. */
   readonly ladder: Ladder | null;
+  /** Null while the pilots fly without it. */
+  readonly rivalry: RivalryStatus | null;
   /** Places the current objective wants pilots to go to. */
   readonly markers: readonly Vec3[];
 }
@@ -41,6 +44,8 @@ export interface MissionStatus {
 /** In a dogfight or team battle, for the pilot and the team. */
 export const KILL_POINTS = 1;
 export const CRASH_POINTS = -1;
+/** For a revenge, and for shooting down somebody on a run. */
+const BONUS_POINTS = 1;
 /** After the first pilot is home, the others get this long to follow. */
 const LANDING_GRACE = 20;
 /** The next wave comes early when the sky is already clear. */
@@ -63,6 +68,7 @@ export class MissionManager {
   private nextWaveIn = 0;
   private home = new Set<string>();
   private graceLeft = LANDING_GRACE;
+  private rivalry: Rivalry | null = null;
 
   constructor(
     readonly definition: MissionDefinition,
@@ -72,6 +78,14 @@ export class MissionManager {
   ) {
     this.roster = new PilotRoster(definition.spares);
     if (definition.mode === 'teams') for (const team of TEAMS) this.teamPoints.set(team, 0);
+    this.setRivalry(definition.rivalry ?? false);
+  }
+
+  /** Can change in the middle of a battle. What has happened before is forgotten then. */
+  setRivalry(on: boolean): void {
+    if (this.definition.mode === 'coop' || on === (this.rivalry !== null)) return;
+    // In a tournament a point is an aircraft mastered, so honour has to be enough.
+    this.rivalry = on ? new Rivalry(this.definition.ladder ? 0 : BONUS_POINTS, (id) => this.ai.controls(id), this.emit) : null;
   }
 
   /** Call once, after the first pilots have been enlisted: the opposition scales with them. */
@@ -89,7 +103,8 @@ export class MissionManager {
       this.score(event.id, killer);
     } else if (event.type === 'structureDestroyed' && event.by !== null) {
       this.roster.creditStructure(event.by);
-    }
+    } else if (event.type === 'gunFired' && this.roster.has(event.by)) this.rivalry?.shot(event.by);
+    else if (event.type === 'aircraftHit' && this.roster.has(event.by)) this.rivalry?.hit(event.by);
   }
 
   private score(victim: string, killer: string | null): void {
@@ -101,8 +116,12 @@ export class MissionManager {
       // In a tournament nobody falls back to an aircraft they have already mastered.
       const { ladder } = this.definition;
       if (!ladder || rungAt(ladder, this.roster.pointsOf(victim)).kills > 0) this.addPoints(victim, CRASH_POINTS);
+      this.rivalry?.crashed(victim);
+    } else {
+      this.addPoints(killer, KILL_POINTS);
+      if (this.roster.has(killer)) this.addPoints(killer, this.rivalry?.shotDown(victim, killer) ?? 0);
+      else this.rivalry?.lost(victim);
     }
-    else this.addPoints(killer, KILL_POINTS);
   }
 
   private addPoints(id: string, points: number): void {
@@ -140,6 +159,7 @@ export class MissionManager {
       pilots: this.roster.pilots,
       teams: [...this.teamPoints].map(([team, points]) => ({ team, points })),
       ladder: this.definition.ladder ?? null,
+      rivalry: this.rivalry?.status(this.roster.pilots.map(({ id }) => id), this.phase !== 'active') ?? null,
       markers: objective && this.phase === 'active' ? this.markersFor(objective) : [],
     };
   }
