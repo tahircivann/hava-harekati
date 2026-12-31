@@ -38,7 +38,7 @@ const FLAK_RATE = 4;
 
 const GUNS: Readonly<Partial<Record<AircraftFrame['model'], ShotName>>> = { spitfire: 'cannon', bf109: 'cannon', heron: 'cannon', f16: 'gatling', kaan: 'gatling' };
 
-/** Turns what happens into sound: recordings (recordings.ts) for guns, engines and explosions, computed sounds (synth.ts) for the rest. */
+/** Turns what happens into sound. All sounds are computed when the game starts (see synth.ts), so there are no audio files to load or license. */
 export class SoundSystem {
   private context: AudioContext | null = null;
   private master: GainNode | null = null;

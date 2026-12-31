@@ -26,7 +26,7 @@ The game rules are plain TypeScript that knows nothing about Three.js, Rapier, t
 
 Contexts report what happened as events (`src/domain/shared/events.ts`). Missions, sound, effects and the kill feed all react to the same events.
 
-Guns, engines, explosions and hits are recordings (`public/sounds`, sources in [sounds.md](sounds.md), cut by `tools/sounds/cut.py`). `audio/recordings.ts` loads them after the first click. `audio/synth.ts` computes all other sounds as plain numbers, and also the recorded ones if a file does not arrive. `SoundBank` keeps them all, `EngineVoice` is the running engine of one aircraft (the own one and the two nearest others), and `SoundSystem` turns events into sounds with distance, delay and direction. `cadence.ts` keeps the shots of a burst at steady intervals, because events only arrive picture by picture.
+There are no audio files. `audio/synth.ts` computes every sound as plain numbers, `SoundBank` does that once after the first click in small pieces, `EngineVoice` is the running engine of one aircraft (the own one and the two nearest others), and `SoundSystem` turns events into sounds with distance, delay and direction. `cadence.ts` keeps the shots of a burst at steady intervals, because events only arrive picture by picture.
 
 The version in the menu is the number of commits (`vite.config.ts`), so it rises by itself.
 

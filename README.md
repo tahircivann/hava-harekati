@@ -4,7 +4,7 @@ An arcade flight combat game for the browser. Defend an island bay, Istanbul or 
 
 ![A Kestrel fighter flying towards an island with raiders ahead](docs/screenshot.jpg)
 
-Built with TypeScript, Three.js, Rapier and Vite. All models, missions and names were made for this project. The sounds are computed or cut out of [public domain recordings](docs/sounds.md).
+Built with TypeScript, Three.js, Rapier and Vite. All models, sounds, missions and names were made for this project.
 
 ## Play
 
