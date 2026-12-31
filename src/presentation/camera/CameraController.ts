@@ -4,8 +4,9 @@ import { AIRCRAFT_SPECS } from '../../domain/aircraft/AircraftSpec';
 import type { GameEvent } from '../../domain/shared/events';
 import { GUARD } from '../../domain/shared/Faction';
 import type { AimPoint } from '../../domain/flight/ControlInput';
-import { add, clamp, damp, distance, forwardOf, lerp, lerpAngle, rotateByAttitude, vec3, type Vec3 } from '../../domain/shared/math';
+import { add, clamp, damp, distance, forwardOf, headingOf, lerp, lerpAngle, rotateByAttitude, vec3, type Vec3 } from '../../domain/shared/math';
 import type { Terrain } from '../../domain/world/Terrain';
+import type { Glance } from '../input/InputController';
 
 const BASE_FOV = 62;
 
@@ -17,6 +18,12 @@ const USUAL_LENGTH = 6.4;
 
 /** How much the horizon tilts with the wings. */
 const TILT = 0.24;
+/** Looking around stops short of straight up and down. */
+const GLANCE_STEEPEST = 1.35;
+/** From the nose one can look over the shoulder, but not all the way round. */
+const GLANCE_SHOULDER = 2.7;
+/** From this angle on the view swings back round the side of the aircraft, and not over its top. */
+const ROUND_THE_SIDE = 2.2;
 /** From this pull on, in g, the picture starts to shake. */
 const SHAKY_LOAD = 5.2;
 /** From here on the camera goes after the falling wreck of the own aircraft. */
@@ -40,6 +47,9 @@ export class CameraController {
   private yaw = 0;
   private readonly look = new Vector3(0, 0, -1);
   private readonly up = new Vector3(0, 1, 0);
+  /** Where the player looks around to: in the world from behind, and from the nose as the turn of the head. */
+  private free: { yaw: number; pitch: number } | null = null;
+  private head = { yaw: 0, pitch: 0 };
   private shake = 0;
   /** Opening of the lens that goes with the speed, and 0..1 for the push of the boost. */
   private pace = BASE_FOV;
@@ -97,29 +107,34 @@ export class CameraController {
   }
 
   /** `wreck` is where the own aircraft falls after a loss. */
-  update(frame: Frame, aim: AimPoint | null, lookBack: boolean, wreck: Vec3 | null, dt: number): void {
+  update(frame: Frame, aim: AimPoint | null, glance: Glance | null, lookBack: boolean, wreck: Vec3 | null, dt: number): void {
     this.time += dt;
     this.shake = Math.max(0, this.shake - dt * 1.5);
     const own = frame.own?.aircraft;
     this.chasing = own?.alive === true;
-    if (own?.alive) this.chase(own, aim, lookBack, dt);
+    if (!own?.alive) {
+      this.free = null;
+      this.head = { yaw: 0, pitch: 0 };
+    }
+    if (own?.alive) this.chase(own, aim, glance, lookBack && !glance, dt);
     else if (own) this.watch(own, wreck, dt);
     else this.spectate(frame, dt);
   }
 
-  private chase(aircraft: AircraftFrame, aim: AimPoint | null, lookBack: boolean, dt: number): void {
+  private chase(aircraft: AircraftFrame, aim: AimPoint | null, glance: Glance | null, lookBack: boolean, dt: number): void {
     this.lost = 0;
     const { attitude, load, speed } = aircraft;
     const canopy = toVector(rotateByAttitude(attitude, vec3(0, 1, 0)));
     const nose = toVector(forwardOf(attitude));
-    const wanted = this.view !== 'nose' && aim ? toVector(forwardOf({ ...aim, bank: 0 })) : nose;
+    this.lookAround(glance, dt);
+    const target = this.view === 'nose' ? null : (this.free ?? aim);
+    const wanted = target ? toVector(forwardOf({ ...target, bank: 0 })) : nose;
     if (!this.settled) {
       this.settled = true;
       this.look.copy(wanted);
       this.up.set(0, 1, 0);
     }
-    const follow = 1 - Math.exp(-(aim ? 13 : 5.5) * dt);
-    this.look.lerp(wanted, follow).normalize();
+    this.turnTo(wanted, 1 - Math.exp(-(this.free ? 22 : aim ? 13 : 5.5) * dt));
     this.turnUp(canopy, dt);
     const strain = clamp((Math.abs(load) - SHAKY_LOAD) / 3, 0, 1) * 0.42;
     this.shake = Math.max(this.shake, strain);
@@ -133,7 +148,8 @@ export class CameraController {
     if (this.view === 'nose') {
       const eye = add(aircraft.position, rotateByAttitude(attitude, vec3(0, 1.1, -1)));
       this.camera.position.set(eye.x, eye.y, eye.z);
-      this.point(lookBack ? nose.negate() : nose, canopy);
+      const ahead = toVector(rotateByAttitude(attitude, forwardOf({ ...this.head, bank: 0 })));
+      this.point(lookBack ? ahead.negate() : ahead, canopy);
       return;
     }
     const { back, up } = REACH[this.view];
@@ -143,6 +159,31 @@ export class CameraController {
     position.y = Math.max(position.y, this.terrain.surfaceAt(position.x, position.z) + 3);
     this.camera.position.copy(position);
     this.point(look, this.up);
+  }
+
+  /** The aircraft flies on by itself while the player looks around. */
+  private lookAround(glance: Glance | null, dt: number): void {
+    const fromNose = this.view === 'nose';
+    if (!glance || !fromNose) {
+      this.head.yaw = damp(this.head.yaw, 0, 10, dt);
+      this.head.pitch = damp(this.head.pitch, 0, 10, dt);
+    }
+    if (!glance || fromNose) this.free = null;
+    if (!glance) return;
+    if (!fromNose) this.free ??= headingOf(this.look);
+    const looking = this.free ?? this.head;
+    // Sideways the same travel covers the same distance on the screen, also when looking up or down.
+    looking.yaw -= glance.right * Math.min(3, 1 / Math.cos(looking.pitch));
+    looking.pitch = clamp(looking.pitch + glance.up, -GLANCE_STEEPEST, GLANCE_STEEPEST);
+    if (fromNose) looking.yaw = clamp(looking.yaw, -GLANCE_SHOULDER, GLANCE_SHOULDER);
+  }
+
+  private turnTo(wanted: Vector3, share: number): void {
+    const { look, up } = this;
+    const angle = look.angleTo(wanted);
+    if (angle < ROUND_THE_SIDE) look.lerp(wanted, share);
+    else look.applyAxisAngle(up, (new Vector3().crossVectors(look, wanted).dot(up) < 0 ? -1 : 1) * angle * share);
+    look.normalize();
   }
 
   /** Keeps the horizon nearly level. Straight up or down there is none, so there the canopy decides. */

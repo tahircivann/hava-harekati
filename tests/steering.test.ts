@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Vector3 } from 'three';
+import type { Terrain } from '../src/domain/world/Terrain';
 import type { AircraftFrame, Frame } from '../src/application/Frame';
 import { AIRCRAFT_SPECS } from '../src/domain/aircraft/AircraftSpec';
 import { FlightController } from '../src/domain/flight/FlightController';
-import { vec3, wrapAngle } from '../src/domain/shared/math';
+import { forwardOf, vec3, wrapAngle } from '../src/domain/shared/math';
 import { Sightings } from '../src/presentation/hud/Sightings';
+import { CameraController } from '../src/presentation/camera/CameraController';
 import { InputController } from '../src/presentation/input/InputController';
 import { DEFAULTS, type Settings } from '../src/presentation/settings';
 
@@ -139,6 +142,59 @@ describe('steering', () => {
     touch();
     fire('keydown', { code: 'ArrowRight' });
     expect(fly(input, 4).turned).toBeGreaterThan(50);
+  });
+});
+
+describe('looking around with the middle button', () => {
+  it('leaves the aircraft on its way, also when the free mouse ends at the edge of the window', () => {
+    const input = start();
+    fire('mousedown', { button: 1 });
+    mouse(200, 700);
+    mouse(290, 990);
+    expect(input.takeGlance()!.right).toBeGreaterThan(1);
+    expect(Math.abs(fly(input, 2).turned)).toBeLessThan(1);
+    // Resting at the edge goes on turning the view.
+    expect(input.takeGlance()!.right).toBeGreaterThan(1);
+    fire('mouseup', { button: 1 });
+    expect(input.takeGlance()).toBeNull();
+    expect(Math.abs(fly(input, 2).turned)).toBeLessThan(1);
+    mouse(-300, 690);
+    expect(fly(input, 2).turned).toBeLessThan(-10);
+  });
+
+  it('does not take the stick away from the arrow keys', () => {
+    const input = start();
+    fire('keydown', { code: 'ArrowRight' });
+    fire('mousedown', { button: 1 });
+    fly(input, 0.1);
+    fire('keyup', { code: 'ArrowRight' });
+    mouse(300, 500);
+    expect(input.steering).toBe('keys');
+  });
+
+  it.each(['behind', 'the nose'])('turns the view from %s and brings it back', (from) => {
+    const camera = new CameraController({ surfaceAt: () => 0, skylineAt: () => 0 } as unknown as Terrain);
+    if (from === 'the nose') for (let i = 0; i < 2; i++) camera.nextView();
+    const attitude = { yaw: 0.4, pitch: 0.1, bank: 0 };
+    const aircraft = { id: 'me', model: 'kestrel', alive: true, attitude, position: vec3(0, 900, 0), velocity: vec3(0, 0, -90), load: 1, speed: 90, boosting: false };
+    const frame = { own: { aircraft }, aircraft: [aircraft] } as unknown as Frame;
+    const ahead = forwardOf(attitude);
+    /** Degrees between the view and the way the aircraft flies. */
+    const watch = (seconds: number, right: number | null, up = 0): number => {
+      const steps = Math.round(seconds / DT);
+      for (let i = 0; i < steps; i++) camera.update(frame, { yaw: 0.4, pitch: 0.1 }, right === null ? null : { right: right / steps, up: up / steps }, false, null, DT);
+      const look = camera.camera.getWorldDirection(new Vector3());
+      expect(look.length()).toBeCloseTo(1);
+      return (Math.acos(Math.min(1, look.dot(new Vector3(ahead.x, ahead.y, ahead.z)))) * 180) / Math.PI;
+    };
+    expect(watch(1, null)).toBeLessThan(1);
+    expect(watch(1, Math.PI / 2)).toBeGreaterThan(70);
+    expect(watch(1, null)).toBeLessThan(2);
+    // Over the shoulder, and up as far as it goes.
+    expect(watch(1, Math.PI * 0.85)).toBeGreaterThan(130);
+    expect(watch(1, null)).toBeLessThan(2);
+    watch(1, Math.PI, 9);
+    expect(watch(1.5, null)).toBeLessThan(2);
   });
 });
 

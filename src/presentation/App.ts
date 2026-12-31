@@ -152,7 +152,7 @@ export class App implements MenuActions {
     // In a paused battle nothing shakes or falls. With friends it goes on behind the menu.
     const still = this.paused && this.company.role === 'solo';
     this.camera.feel(events, session.pilotId);
-    this.camera.update(frame, this.input.aim, this.input.lookBack, this.renderer.wreckOf(session.pilotId), still ? 0 : seconds);
+    this.camera.update(frame, this.input.aim, this.input.takeGlance(), this.input.lookBack, this.renderer.wreckOf(session.pilotId), still ? 0 : seconds);
     this.renderer.render(frame, events, this.camera.camera, this.camera.hidesOwnAircraft, seconds, still);
     if (this.flying) {
       this.hud.notice(events, frame, session.pilotId);

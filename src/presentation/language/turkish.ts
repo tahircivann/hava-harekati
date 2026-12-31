@@ -200,6 +200,8 @@ export const TURKISH = {
   V: 'V',
   'Change view': 'Görüşü değiştir',
   C: 'C',
+  'Middle button': 'Orta tuş',
+  'Hold to look around. The aircraft flies on': 'Basılı tutup etrafına bak. Uçak yoluna devam eder',
   'Look back': 'Arkaya bak',
   M: 'M',
   'Sound on or off': 'Sesi aç veya kapat',

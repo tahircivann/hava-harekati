@@ -8,6 +8,8 @@ const DEAD_ZONE = 0.05;
 const RESPONSE = 1.5;
 /** Radians the aim point moves per pixel of mouse travel. */
 const MOUSE_STEP = 0.0017;
+/** The same for looking around: a hand's width goes all the way round to the tail. */
+const GLANCE_STEP = 0.0035;
 /** The aim point stays above and below the horizon, and within sight of the nose. */
 const AIM_STEEPEST = 1.45;
 const AIM_REACH = 1.5;
@@ -29,12 +31,20 @@ const KEY_RETURN = 3.5;
 const ARROW_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] as const;
 const FLIGHT_KEYS: ReadonlySet<string> = new Set([...ARROW_KEYS, 'KeyA', 'KeyD', 'KeyW', 'KeyS']);
 
+/** How far the pilot turns the head: to the right and up, in radians. */
+export interface Glance {
+  readonly right: number;
+  readonly up: number;
+}
+
 /**
  * The mouse moves an aim point through the world and the aircraft flies there. Arrow keys and touch
  * move a control stick instead, and A and D roll. While flying the pointer is locked if the browser allows it; the
  * mouse works without the lock as well.
  */
 export class InputController {
+  /** Travel of the mouse since the last frame while its middle button is held, in radians. Null while it steers. */
+  private glance: Glance | null = null;
   /** Stick position inside the unit circle. x right, y up. */
   readonly stick = { x: 0, y: 0 };
   /** Where the mouse points. Null while flying with keys, touch or not at all. */
@@ -86,6 +96,8 @@ export class InputController {
     window.addEventListener('mousemove', (e) => this.moveStick(e));
     window.addEventListener('mousedown', (e) => {
       this.setButton(e.button, true);
+      // Some browsers scroll with the middle button.
+      if (this.engaged && e.button === 1) e.preventDefault();
       this.lockPointer();
     });
     window.addEventListener('mouseup', (e) => this.setButton(e.button, false));
@@ -145,6 +157,13 @@ export class InputController {
     }
   }
 
+  /** How far the player has looked around since the last call. Null when the view belongs to the flight. */
+  takeGlance(): Glance | null {
+    const { glance } = this;
+    if (glance) this.glance = { right: 0, up: 0 };
+    return glance;
+  }
+
   private useTouch(touch: boolean): void {
     if (this.usesTouch === touch) return;
     this.usesTouch = touch;
@@ -175,6 +194,7 @@ export class InputController {
    * rudder moves the nose to the right.
    */
   follow(own: { readonly attitude: Attitude; readonly swing: number } | null, fromNose: boolean, dt: number): void {
+    if (this.glance && !this.locked) this.look(this.push.x * EDGE_SPEED * dt, this.push.y * EDGE_SPEED * dt);
     // A new aircraft starts with its flaps up.
     if (!own && this.engaged) this.flaps = false;
     if (!own || !this.engaged || this.usesTouch || this.steersWithKeys) {
@@ -184,7 +204,7 @@ export class InputController {
     const { attitude, swing } = own;
     const nose = forwardOf(attitude);
     if (!this.aim) this.aim = aimAlong(nose);
-    const pushed = !this.locked && (this.push.x !== 0 || this.push.y !== 0);
+    const pushed = !this.locked && !this.glance && (this.push.x !== 0 || this.push.y !== 0);
     if (pushed) this.moveAim(this.push.x * EDGE_SPEED * dt, this.push.y * EDGE_SPEED * dt);
     if (this.axis('KeyQ', 'KeyE') !== 0) {
       // The rudder takes the aim point along. Otherwise the aircraft would fight its own rudder to get back there.
@@ -238,6 +258,11 @@ export class InputController {
     if (edge.x === 0 && edge.y === 0) this.leftEdge = true;
     if (this.leftEdge) this.push = edge;
     if (!this.engaged || this.usesTouch || (event.movementX === 0 && event.movementY === 0)) return;
+    if (this.glance) {
+      const step = GLANCE_STEP * this.settings.sensitivity;
+      this.look(event.movementX * step, -event.movementY * step);
+      return;
+    }
     // A nudge of the desk does not take the stick away from somebody who flies with the keys.
     if (this.steersWithKeys && (this.steeringKeyDown || !this.travels(event))) return;
     this.steersWithKeys = false;
@@ -246,6 +271,10 @@ export class InputController {
     if (!this.aim) return;
     const step = MOUSE_STEP * this.settings.sensitivity;
     this.moveAim(event.movementX * step, -event.movementY * step);
+  }
+
+  private look(right: number, up: number): void {
+    if (this.glance) this.glance = { right: this.glance.right + right, up: this.glance.up + (this.settings.invertY ? -up : up) };
   }
 
   /** In radians, to the right and up as the hand moves. */
@@ -289,6 +318,12 @@ export class InputController {
     if (!this.engaged && down) return;
     if (button === 0) this.fire = down;
     if (button === 2) this.bomb = down;
+    if (button === 1 && down !== (this.glance !== null)) {
+      this.glance = down ? { right: 0, up: 0 } : null;
+      // Looking around may have taken the free mouse to the edge. That must not turn the aircraft afterwards.
+      this.push = { x: 0, y: 0 };
+      this.leftEdge = false;
+    }
   }
 
   private press(event: KeyboardEvent): void {
@@ -310,6 +345,7 @@ export class InputController {
   private letGo(): void {
     this.fire = false;
     this.bomb = false;
+    this.glance = null;
     this.push = { x: 0, y: 0 };
     this.keys.clear();
   }

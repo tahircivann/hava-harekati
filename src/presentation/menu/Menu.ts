@@ -83,6 +83,7 @@ const KEYS: readonly (readonly [Phrase, Phrase])[] = [
   ['X', 'Airbrake'],
   ['G', 'Flaps down or up: tighter turns when slow'],
   ['V', 'Change view'],
+  ['Middle button', 'Hold to look around. The aircraft flies on'],
   ['C', 'Look back'],
   ['M', 'Sound on or off'],
   ['I', 'Frames per second on or off'],

@@ -23,6 +23,7 @@ Built with TypeScript, Three.js, Rapier and Vite. All models, sounds, missions a
 | X | Airbrake |
 | G | Flaps down / up: tighter turns at low speed, but more drag |
 | V | Change view: chase, far, nose |
+| Middle mouse button | Hold to look around while the aircraft flies on |
 | C | Look back |
 | Esc or P | Pause |
 | M | Sound on / off |
