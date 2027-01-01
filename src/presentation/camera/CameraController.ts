@@ -28,6 +28,11 @@ const ROUND_THE_SIDE = 2.2;
 const SHAKY_LOAD = 5.2;
 /** From here on the camera goes after the falling wreck of the own aircraft. */
 const WATCH_DISTANCE = 55;
+/** How the one who shot the player down is shown: from ahead and to the side (radians), this close (m). */
+const PORTRAIT_SIDE = 0.65;
+const PORTRAIT_REACH = 13;
+/** Gun positions are larger, and stand on the ground. */
+const PORTRAIT_OF_GUN = { reach: 46, up: 16 };
 
 /**
  * Third-person chase camera. With the mouse it looks where the pilot aims and the aircraft follows;
@@ -59,6 +64,8 @@ export class CameraController {
   /** Seconds since the own aircraft was lost. */
   private lost = 0;
   private crashed = false;
+  /** The portrait that is on the screen: for how long, from which side, and where its subject was last. */
+  private portrait: { age: number; yaw: number; at: Vec3 } | null = null;
   private view: (typeof VIEWS)[number] = 'chase';
   private chasing = false;
   private spectatedId: string | null = null;
@@ -90,6 +97,7 @@ export class CameraController {
     this.settled = false;
     this.shake = 0;
     this.spectatedId = null;
+    this.portrait = null;
   }
 
   feel(events: readonly GameEvent[], ownId: string): void {
@@ -106,8 +114,8 @@ export class CameraController {
     }
   }
 
-  /** `wreck` is where the own aircraft falls after a loss. */
-  update(frame: Frame, aim: AimPoint | null, glance: Glance | null, lookBack: boolean, wreck: Vec3 | null, dt: number): void {
+  /** `wreckOf` tells where a lost aircraft falls, and `culprit` is who is to be shown after the own one. */
+  update(frame: Frame, aim: AimPoint | null, glance: Glance | null, lookBack: boolean, wreckOf: (id: string) => Vec3 | null, culprit: string | null, dt: number): void {
     this.time += dt;
     this.shake = Math.max(0, this.shake - dt * 1.5);
     const own = frame.own?.aircraft;
@@ -116,8 +124,11 @@ export class CameraController {
       this.free = null;
       this.head = { yaw: 0, pitch: 0 };
     }
+    if (own?.alive || culprit === null) this.portrait = null;
     if (own?.alive) this.chase(own, aim, glance, lookBack && !glance, dt);
-    else if (own) this.watch(own, wreck, dt);
+    else if (own) {
+      if (culprit === null || !this.face(frame, culprit, wreckOf, dt)) this.watch(own, wreckOf(own.id), dt);
+    }
     else this.spectate(frame, dt);
   }
 
@@ -228,6 +239,42 @@ export class CameraController {
     camera.position.y = Math.max(camera.position.y, terrain.surfaceAt(camera.position.x, camera.position.z) + 3);
     this.look.lerp(toVector(wreck ?? position).sub(camera.position).normalize(), 1 - Math.exp(-7 * dt)).normalize();
     camera.lookAt(camera.position.clone().add(this.look));
+  }
+
+  /** Flies ahead of whoever shot the player down and looks back at them. False if they were gone before. */
+  private face(frame: Frame, id: string, wreckOf: (id: string) => Vec3 | null, dt: number): boolean {
+    const aircraft = frame.aircraft.find((a) => a.id === id && a.alive);
+    const gun = aircraft ? undefined : frame.structures.find((s) => s.id === id);
+    const subject = aircraft ?? gun;
+    if (!subject && !this.portrait) return false;
+    const heading = aircraft?.attitude.yaw ?? gun?.yaw ?? this.portrait!.yaw;
+    const portrait = (this.portrait ??= { age: 0, yaw: heading, at: subject!.position });
+    portrait.age += dt;
+    const { camera } = this;
+    if (subject) {
+      portrait.yaw = lerpAngle(portrait.yaw, heading, 1 - Math.exp(-2.5 * dt));
+      portrait.at = subject.position;
+      const angle = portrait.yaw + Math.PI - PORTRAIT_SIDE + portrait.age * 0.14;
+      const longer = aircraft ? Math.max(0, AIRCRAFT_SPECS[aircraft.model].hull.z - USUAL_LENGTH) : 0;
+      // A narrow picture needs more room for the wings.
+      const room = Math.max(1, 1.25 / camera.aspect);
+      const reach = (aircraft ? PORTRAIT_REACH + longer * 1.3 + 5 * Math.exp(-2.2 * portrait.age) : PORTRAIT_OF_GUN.reach) * room;
+      const { x, y, z } = portrait.at;
+      camera.position.set(x + Math.sin(angle) * reach, y + (aircraft ? 2.4 : PORTRAIT_OF_GUN.up), z + Math.cos(angle) * reach);
+      camera.position.y = Math.max(camera.position.y, this.terrain.surfaceAt(camera.position.x, camera.position.z) + 3);
+    } else {
+      // Somebody took revenge already, so one watches them fall.
+      const { x, y, z } = wreckOf(id) ?? portrait.at;
+      const share = 1 - Math.exp(-6 * dt);
+      portrait.at = { x: lerp(portrait.at.x, x, share), y: lerp(portrait.at.y, y, share), z: lerp(portrait.at.z, z, share) };
+    }
+    camera.fov = 50;
+    camera.updateProjectionMatrix();
+    camera.lookAt(portrait.at.x, portrait.at.y, portrait.at.z);
+    // The name stands below, on the left.
+    camera.rotateX(-0.07);
+    if (camera.aspect > 1.1) camera.rotateY(0.1);
+    return true;
   }
 
   /** Behind the menu: follow one of the AI pilots from a slow orbit. */

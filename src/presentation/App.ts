@@ -25,6 +25,7 @@ import { InputController } from './input/InputController';
 import type { Invitation } from './menu/Lobby';
 import { Menu, type FlightContext, type MenuActions } from './menu/Menu';
 import { Diagnostics } from './Diagnostics';
+import { Downfall } from './Downfall';
 import { FullScreen } from './FullScreen';
 import { Radio } from './Radio';
 import { setLanguage } from './language/language';
@@ -63,6 +64,7 @@ export class App implements MenuActions {
   private readonly input: InputController;
   private readonly sound: SoundSystem;
   private readonly hud = new GameHUD();
+  private readonly downfall = new Downfall();
   private readonly menu: Menu;
   private readonly radio: Radio;
   private readonly diagnostics: Diagnostics;
@@ -152,8 +154,13 @@ export class App implements MenuActions {
     this.hands = input;
     if (this.paused && this.company.role === 'solo') return;
     this.session.advance(seconds, input);
+    this.downfall.step(seconds);
     // Nobody sees or hears a background tab. Without this, events would pile up until it returns.
-    if (document.hidden) this.follow(this.session.drainEvents());
+    if (document.hidden) {
+      const events = this.session.drainEvents();
+      this.downfall.observe(events, this.session.pilotId);
+      this.follow(events);
+    }
   }
 
   draw(seconds: number): void {
@@ -166,13 +173,15 @@ export class App implements MenuActions {
     const events = session.drainEvents();
     // In a paused battle nothing shakes or falls. With friends it goes on behind the menu.
     const still = this.paused && this.company.role === 'solo';
+    this.downfall.observe(events, session.pilotId);
+    const culprit = this.settings.showCulprit && !frame.own?.aircraft.alive ? this.downfall.culprit : null;
     this.camera.feel(events, session.pilotId);
-    this.camera.update(frame, this.input.aim, this.input.takeGlance(), this.input.lookBack, this.renderer.wreckOf(session.pilotId), still ? 0 : seconds);
+    this.camera.update(frame, this.input.aim, this.input.takeGlance(), this.input.lookBack, (id) => this.renderer.wreckOf(id), culprit, still ? 0 : seconds);
     if (!this.flying || !this.menu.covers) this.renderer.render(frame, events, this.camera.camera, this.camera.hidesOwnAircraft, seconds, still);
     const strikes = this.renderer.takeStrikes();
     if (this.flying) {
       this.hud.notice(events, frame, session.pilotId);
-      this.hud.update(frame, this.project, this.input, still ? 0 : seconds);
+      this.hud.update(frame, this.project, this.input, culprit, still ? 0 : seconds);
       if (frame.own && this.input.usesTouch) this.input.touch.showLeft(frame.own);
       if (!this.paused) {
         const { steering } = this.input;
@@ -449,6 +458,7 @@ export class App implements MenuActions {
     const terrain = this.terrainOf(session.definition.map);
     this.renderer.begin(session.definition, terrain);
     this.camera.reset(terrain);
+    this.downfall.reset();
   }
 
   private terrainOf(map: MapId): Terrain {

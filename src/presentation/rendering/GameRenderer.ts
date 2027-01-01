@@ -294,7 +294,7 @@ export class GameRenderer {
     if (this.storm.group.visible) this.stormAround(camera, still ? 0 : dt);
     this.scenery.sea.update(camera.position, dt);
     this.scenery.landscape.update(camera.position);
-    const focus = frame.own?.aircraft.position ?? camera.position;
+    const focus = frame.own?.aircraft.alive ? frame.own.aircraft.position : camera.position;
     this.sky.follow(camera.position, new Vector3(focus.x, focus.y, focus.z));
     this.webgl.render(this.scene, camera);
     this.lastFrame = frame;

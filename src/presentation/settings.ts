@@ -32,6 +32,8 @@ export interface Settings {
   showSpeed: boolean;
   /** Explosions light up the whole picture for a moment. */
   flashes: boolean;
+  /** After being shot down, the camera goes to whoever did it. */
+  showCulprit: boolean;
   /** 0 .. 1 */
   volume: number;
   /** Number of campaign missions completed in a row from the start. */
@@ -60,6 +62,7 @@ export const DEFAULTS: Omit<Settings, 'language'> = {
   keysTurn: false,
   showSpeed: false,
   flashes: true,
+  showCulprit: true,
   volume: 0.7,
   progress: 0,
 };
@@ -88,6 +91,7 @@ export const loadSettings = (): Settings => {
       },
       rivalry: settings.rivalry !== false,
       flashes: settings.flashes !== false,
+      showCulprit: settings.showCulprit !== false,
       map: MAP_IDS.find((map) => map === settings.map) ?? 'bay',
     };
   } catch {

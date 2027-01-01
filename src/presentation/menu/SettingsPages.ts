@@ -115,6 +115,7 @@ export class SettingsPages {
           check('invert', touch ? t('Pulling the stick down raises the nose') : t('Mouse down raises the nose'), settings.invertY, (on) => (settings.invertY = on)),
           touch ? null : check('keys-turn', t('A and D turn the aircraft instead of rolling it'), settings.keysTurn, (on) => (settings.keysTurn = on)),
           check('flashes', t('Bright flash of explosions and lightning'), settings.flashes, (on) => (settings.flashes = on)),
+          check('culprit', t('When shot down, show who did it'), settings.showCulprit, (on) => (settings.showCulprit = on)),
           check('speed', t('Show frames per second (FPS) while flying'), settings.showSpeed, (on) => (settings.showSpeed = on)),
         ),
         button(t('Your rivals'), () => this.openRivals(), 'plain'),

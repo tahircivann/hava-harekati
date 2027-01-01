@@ -91,6 +91,8 @@ The room code and the invite link are also in the menu during the battle (Esc), 
 
 **Another aircraft during the battle:** Menu, then **Change aircraft**. You get it at once low over the runway, otherwise after your next loss.
 
+**Shot down?** For a second you see your own aircraft fall, then the camera goes to whoever did it: their name, their aircraft, what is left of it and the score between you in this battle. You do not wait any longer for the next aircraft than without it. It can be switched off under **Settings**.
+
 **Rivalry** (the host can switch it off and on, before a battle or from the flight menu): whoever shoots you down three times in a row becomes your nemesis, and revenge scores an extra point. So does ending a run of three or more kills. At the end there are titles, and the game remembers the score against every friend from one evening to the next. That score is kept in each player's browser only. **Settings**, then **Your rivals** shows it, with a code to move it to another device.
 
 **Another game afterwards:** the host chooses **Back to the lobby**, and everybody stays in the room. If the host has left, they only open a room again: their browser keeps its room code, so the old link still works, and friends who are waiting come back by themselves within three minutes.

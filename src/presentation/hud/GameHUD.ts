@@ -10,6 +10,7 @@ import type { PilotRecord } from '../../domain/mission/PilotRoster';
 import { rungAt, type Ladder } from '../../domain/mission/ladder';
 import { TOURNAMENT_NAME } from '../../domain/mission/missions';
 import { inEveryLanguage, t, tell } from '../language/language';
+import { CulpritCard } from './CulpritCard';
 import { createFrost } from './frost';
 import { shortRung } from '../ladder';
 import { describeReward } from '../reward';
@@ -50,6 +51,7 @@ export class GameHUD {
   private readonly dim = h('div', { className: 'strain', hidden: true });
   private readonly frost = createFrost();
   private readonly strain = new GStrain();
+  private readonly culprit = new CulpritCard();
   private scoreText = '';
   /** Null until the battle has told. */
   private rivalry: boolean | null = null;
@@ -71,6 +73,7 @@ export class GameHUD {
       this.instruments.left,
       this.instruments.middle,
       this.instruments.right,
+      this.culprit.root,
     );
     window.addEventListener('resize', () => this.fit());
     this.fit();
@@ -90,12 +93,14 @@ export class GameHUD {
     this.hurtLevel = 0;
     this.rivalry = null;
     this.strain.reset();
+    this.culprit.reset();
     this.markers.clear();
   }
 
   notice(events: readonly GameEvent[], frame: Frame, ownId: string): void {
     const nameOf = (id: string): string =>
       frame.mission.pilots.find((p) => p.id === id)?.callsign ?? (frame.structures.some((s) => s.id === id) ? t('Flak') : t('Raider'));
+    this.culprit.observe(events, ownId);
     const battle = frame.mission.kind === 'duel';
     const won = battle ? ` +${KILL_POINTS}` : '';
     const lost = battle ? ` −${-CRASH_POINTS}` : '';
@@ -182,7 +187,10 @@ export class GameHUD {
     return this.strain.dimming;
   }
 
-  update(frame: Frame, view: ViewProjection, steering: Steering, dt: number): void {
+  /** `culprit` is who shot the player down, while the camera shows them. */
+  update(frame: Frame, view: ViewProjection, steering: Steering, culprit: string | null, dt: number): void {
+    this.culprit.update(frame, culprit);
+    this.root.classList.toggle('downed', culprit !== null);
     this.hurtLevel = Math.max(0, this.hurtLevel - dt * 1.6);
     this.hurt.style.opacity = this.hurtLevel.toFixed(2);
     this.strain.step(frame.own?.aircraft.alive ? frame.own.aircraft.load : 0, dt);

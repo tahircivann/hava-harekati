@@ -1630,6 +1630,54 @@ kbd {
   font-size: 28px;
 }
 
+/* Who shot the player down. The camera looks at them, and everything that belongs to the lost aircraft makes room. */
+.hud.downed :is(.corner, .panel, .hurt),
+.hud.downed + .touch :is(.touch-stick, .touch-button:not(.pause, .talk)) {
+  opacity: 0;
+}
+.culprit {
+  position: absolute;
+  left: 48px;
+  bottom: 48px;
+  zoom: var(--size);
+  display: grid;
+  justify-items: start;
+  font-weight: 800;
+  text-shadow: none;
+  animation: strike 0.28s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+.culprit small,
+.culprit p {
+  margin: 0;
+  padding: 0 24px;
+  background: var(--black);
+  font-size: 22px;
+  line-height: 40px;
+}
+.culprit b {
+  padding: 0 24px 8px;
+  background: var(--livery);
+  color: var(--black);
+  font: 900 150px/132px var(--display);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.culprit p:empty {
+  display: none;
+}
+.hud.downed .alert {
+  left: auto;
+  right: 48px;
+  bottom: 48px;
+  font-size: 30px;
+}
+@keyframes strike {
+  from {
+    opacity: 0;
+    translate: -60px 0;
+  }
+}
+
 .side {
   position: absolute;
   top: 22px;
@@ -2230,6 +2278,27 @@ kbd {
   .panel {
     zoom: 1;
   }
+  .culprit {
+    left: calc(20px + env(safe-area-inset-left));
+    bottom: 20px;
+    zoom: 1;
+  }
+  &.downed .alert {
+    right: calc(20px + env(safe-area-inset-right));
+    bottom: 20px;
+    font-size: 20px;
+  }
+  .culprit small,
+  .culprit p {
+    padding: 0 12px;
+    font-size: 16px;
+    line-height: 26px;
+  }
+  .culprit b {
+    padding: 0 12px 4px;
+    font-size: 72px;
+    line-height: 64px;
+  }
   .panel.right,
   .panel.middle,
   .face,
@@ -2298,6 +2367,9 @@ kbd {
     }
     .alert {
       bottom: 340px;
+    }
+    &.downed .alert {
+      bottom: 200px;
     }
   }
 }
@@ -3003,6 +3075,7 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   .wait::after,
   .messages p,
+  .culprit,
   .headline,
   .hero img {
     animation: none !important;

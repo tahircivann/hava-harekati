@@ -182,7 +182,7 @@ describe('looking around with the middle button', () => {
     /** Degrees between the view and the way the aircraft flies. */
     const watch = (seconds: number, right: number | null, up = 0): number => {
       const steps = Math.round(seconds / DT);
-      for (let i = 0; i < steps; i++) camera.update(frame, { yaw: 0.4, pitch: 0.1 }, right === null ? null : { right: right / steps, up: up / steps }, false, null, DT);
+      for (let i = 0; i < steps; i++) camera.update(frame, { yaw: 0.4, pitch: 0.1 }, right === null ? null : { right: right / steps, up: up / steps }, false, () => null, null, DT);
       const look = camera.camera.getWorldDirection(new Vector3());
       expect(look.length()).toBeCloseTo(1);
       return (Math.acos(Math.min(1, look.dot(new Vector3(ahead.x, ahead.y, ahead.z)))) * 180) / Math.PI;
@@ -195,6 +195,42 @@ describe('looking around with the middle button', () => {
     expect(watch(1, null)).toBeLessThan(2);
     watch(1, Math.PI, 9);
     expect(watch(1.5, null)).toBeLessThan(2);
+  });
+});
+
+describe('the view of whoever shot the player down', () => {
+  const camera = (): CameraController => new CameraController({ surfaceAt: () => 0, skylineAt: () => 0 } as unknown as Terrain);
+  const own = { id: 'me', model: 'kestrel', alive: false, position: vec3(0, 900, 0), velocity: vec3(0, 0, -90), attitude: { yaw: 0, pitch: 0, bank: 0 } };
+  const ann = (z: number): object => ({ id: 'ann', model: 'f16', alive: true, position: vec3(700, 600, z), attitude: { yaw: 1, pitch: 0, bank: 0.5 } });
+  const see = (view: CameraController, others: object[], culprit: string | null): void =>
+    view.update({ own: { aircraft: own }, aircraft: [own, ...others], structures: [] } as unknown as Frame, null, null, false, (id) => (id === 'me' ? vec3(0, 850, 0) : null), culprit, DT);
+  /** Degrees between the middle of the picture and a place. */
+  const aside = ({ camera: eye }: CameraController, z: number): number =>
+    (eye.getWorldDirection(new Vector3()).angleTo(new Vector3(700, 600, z).sub(eye.position)) * 180) / Math.PI;
+
+  it('flies along ahead of them, near enough to see the aircraft', () => {
+    const view = camera();
+    for (let i = 0; i < 180; i++) {
+      see(view, [ann(-i)], 'ann');
+      expect(aside(view, -i)).toBeLessThan(15);
+      expect(view.camera.position.distanceTo(new Vector3(700, 600, -i))).toBeLessThan(30);
+    }
+    const nose = forwardOf({ yaw: 1, pitch: 0, bank: 0 });
+    expect(view.camera.position.clone().sub(new Vector3(700, 600, -179)).dot(new Vector3(nose.x, nose.y, nose.z))).toBeGreaterThan(5);
+  });
+
+  it('stays where it is when they are shot down meanwhile, and with the wreck when they are gone already', () => {
+    const view = camera();
+    see(view, [ann(0)], 'ann');
+    const place = view.camera.position.clone();
+    see(view, [], 'ann');
+    expect(view.camera.position.distanceTo(place)).toBe(0);
+    expect(aside(view, 0)).toBeLessThan(15);
+
+    const late = camera();
+    late.camera.position.set(0, 900, 40);
+    for (let i = 0; i < 60; i++) see(late, [], 'ann');
+    expect(late.camera.position.distanceTo(new Vector3(0, 850, 0))).toBeLessThan(90);
   });
 });
 
