@@ -74,7 +74,7 @@ const drawLead = (pen: Pen, { x, y }: ScreenPoint, target: ScreenPoint, size: nu
   const apart = Math.hypot(target.x - x, target.y - y);
   // Tells whose circle it is.
   if (apart > r) {
-    pen.faded(0.5, () =>
+    pen.faded(0.4, () =>
       pen.line(YELLOW, 1.4 * size, (g) => {
         g.moveTo(target.x, target.y);
         g.lineTo(x + ((target.x - x) / apart) * r, y + ((target.y - y) / apart) * r);

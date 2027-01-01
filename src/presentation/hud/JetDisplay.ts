@@ -31,13 +31,13 @@ export const drawSeeker = (pen: Pen, g: CanvasRenderingContext2D, frame: Frame, 
   const { lock } = own;
   if (r > 0) {
     g.setLineDash([13 * size, 7 * size]);
-    pen.faded(lock ? 0.95 : 0.55, () => pen.line(GREEN, 1.6 * size, circle(nose.x, nose.y, r)));
+    pen.faded(lock ? 0.6 : 0.35, () => pen.line(GREEN, 1.6 * size, circle(nose.x, nose.y, r)));
     g.setLineDash([]);
   }
 
   const reach = AIRCRAFT_SPECS[aircraft.model].rocket?.reach ?? 0;
   const ahead = lock ? [...frame.aircraft, ...frame.structures].find(({ id }) => id === lock.targetId) : nearestAhead(frame, own, reach * 1.5);
-  if (ahead && reach > 0) drawRange(pen, nose.x + r + 20 * size, nose.y, distance(ahead.position, position), reach, size);
+  if (ahead && reach > 0) pen.faded(lock ? 0.75 : 0.5, () => drawRange(pen, nose.x + r + 20 * size, nose.y, distance(ahead.position, position), reach, size));
 
   const target = lock && ahead && view(ahead.position);
   if (!lock || !target?.inFront) return;

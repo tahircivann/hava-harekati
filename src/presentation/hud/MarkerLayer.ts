@@ -31,6 +31,8 @@ export interface Steering {
 const BRACKET_RANGE = 2600;
 const ARROW_RANGE = 1500;
 const MOST_ARROWS = 2;
+/** How strongly things are drawn that are not aimed at, so that the target and the sight stand out. */
+const BACKGROUND = 0.65;
 /** Ellipse on which the arrows stand, in shares of the screen. */
 interface ArrowRing {
   readonly middle: number;
@@ -96,13 +98,13 @@ export class MarkerLayer {
     if (nose.inFront) this.reticle.draw(this.pen, own, nose, solution, view, size, dt);
     this.names.length = 0;
     for (const { other } of others) if (other.faction === faction) this.drawFriend(other, frame, view);
-    for (const { other, range } of enemies) this.drawHostile(other, range, frame, own, view);
+    for (const { other, range } of enemies) this.drawHostile(other, range, frame, own, view, solution?.target.id === other.id || own.lock?.targetId === other.id);
     this.drawArrows(enemies.filter(({ other }) => !markers.some((marker) => distance(marker, other.position) < 25)), view, steering.usesTouch);
     this.drawRocketSight(own, view);
     this.drawRockets(frame, own, view);
     if (isJet(own.aircraft.model)) {
       // On a touch screen the buttons are in the way. The numbers stand below then.
-      if (!steering.usesTouch) drawFlightScales(this.pen, own, nose, size, this.width, this.height);
+      if (!steering.usesTouch) this.pen.faded(BACKGROUND, () => drawFlightScales(this.pen, own, nose, size, this.width, this.height));
       if (nose.inFront) drawSeeker(this.pen, g, frame, own, view, nose, size, this.height);
     }
     if (steering.aim) this.drawAim(steering.aim, own, view);
@@ -123,7 +125,7 @@ export class MarkerLayer {
     this.g.setTransform(ratio, 0, 0, ratio, 0, 0);
   }
 
-  private drawHostile(target: AircraftFrame, range: number, { mission }: Frame, own: OwnFrame, view: ViewProjection): void {
+  private drawHostile(target: AircraftFrame, range: number, { mission }: Frame, own: OwnFrame, view: ViewProjection, aimedAt: boolean): void {
     const { pen, size } = this;
     const p = view(target.position);
     if (!p.inFront || range > BRACKET_RANGE) return;
@@ -131,7 +133,7 @@ export class MarkerLayer {
     const s = clamp(5200 / range, 10, 46) * size;
     // The diamond of the seeker goes around it.
     const sought = own.lock?.targetId === target.id;
-    pen.faded(range < 1200 ? 1 : 0.8, () => {
+    pen.faded(aimedAt ? 1 : BACKGROUND, () => {
       if (!sought) pen.line(colour, 2.2 * size, corners(p.x, p.y, s, s * 0.45));
       let y = p.y - Math.max(s, sought ? 48 * size : 0) - 12 * size;
       if (target.health < 1) {
@@ -152,7 +154,8 @@ export class MarkerLayer {
 
   private drawFriend(friend: AircraftFrame, frame: Frame, view: ViewProjection): void {
     const p = view(friend.position);
-    if (p.inFront) this.pen.text(friend.callsign || t('Wingman'), p.x, p.y - 20 * this.size, 14 * this.size, liveryOf(friend.id, frame.mission.pilots));
+    if (!p.inFront) return;
+    this.pen.faded(BACKGROUND, () => this.pen.text(friend.callsign || t('Wingman'), p.x, p.y - 20 * this.size, 14 * this.size, liveryOf(friend.id, frame.mission.pilots)));
   }
 
   /** The nearest enemies that are out of sight. */
@@ -165,7 +168,7 @@ export class MarkerLayer {
       const angle = Math.atan2(p.y - this.height / 2, p.x - this.width / 2);
       if (taken.some((a) => Math.cos(a - angle) > 0.94)) continue;
       taken.push(angle);
-      this.drawArrow(angle, RED, [other.callsign, formatRange(range)], usesTouch && this.width > this.height ? AMONG_BUTTONS : AROUND);
+      this.pen.faded(BACKGROUND, () => this.drawArrow(angle, RED, [other.callsign, formatRange(range)], usesTouch && this.width > this.height ? AMONG_BUTTONS : AROUND));
     }
   }
 
@@ -235,7 +238,7 @@ export class MarkerLayer {
   private drawAim(aim: AimPoint, own: OwnFrame, view: ViewProjection): void {
     const p = view(addScaled(own.aircraft.position, forwardOf({ ...aim, bank: 0 }), 420));
     const scale = sightScale(this.size);
-    if (p.inFront) this.pen.faded(0.9, () => this.pen.line(YELLOW, 1.6 * scale, circle(p.x, p.y, 24 * scale)));
+    if (p.inFront) this.pen.faded(0.7, () => this.pen.line(YELLOW, 1.6 * scale, circle(p.x, p.y, 24 * scale)));
   }
 
   /** Where the thumb or the arrow keys hold the stick. */

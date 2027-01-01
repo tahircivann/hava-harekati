@@ -1486,6 +1486,27 @@ kbd {
 .alert {
   zoom: var(--size);
 }
+/* What nobody looks at in the middle of a fight stands back. It comes forward when it has to warn. */
+.corner,
+.side,
+.panel,
+.objective {
+  transition: opacity 0.3s;
+}
+.corner,
+.middle {
+  opacity: 0.8;
+}
+.scores,
+.objective,
+.panel.left,
+.panel.right {
+  opacity: 0.7;
+}
+.panel:is(.alarm, :has(.alarm)),
+.objective:has(.alarm) {
+  opacity: 1;
+}
 .corner {
   position: absolute;
   top: 18px;
