@@ -280,7 +280,7 @@ const createDeck = (detail: Texture, sunDirection: Vector3, light: Light): Mesh<
         float reach = distance(vWorld.xz, uStrike);
         colour += vec3(0.72, 0.8, 1.0) * uFlash * (exp(-reach / 420.0) * 1.5 + exp(-reach / 1700.0) * 0.35) * (0.5 + thick);
         vec3 look = normalize(vWorld - cameraPosition);
-        float haze = hazeAmount(vDepth, uFogRange.x, uFogRange.y);
+        float haze = hazeAmount(vDepth, uFogRange.x, uFogRange.y, 1.0);
         colour = mix(colour, hazeColour(uHorizon, uSun * 0.16 * uOver, dot(look, uSunDirection), haze), haze);
         // What flies into it does not get cut off in front of one's eyes.
         gl_FragColor = vec4(colour, smoothstep(12.0, 90.0, vDepth));

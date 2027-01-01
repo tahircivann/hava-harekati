@@ -66,7 +66,7 @@ const vertexShader = /* glsl */ `
     vStrength = aTail.w * mix(0.8, 1.0, crossing) * max(0.85, pow(thin, 0.3));
     // Far away the colour matters more than the hot core.
     vTint.a *= mix(0.6, 1.0, thin);
-    vStrength *= smoothstep(2.0, 8.0, depth) * (1.0 - hazeAmount(-head.z, uFogRange.x, uFogRange.y));
+    vStrength *= smoothstep(2.0, 8.0, depth) * (1.0 - hazeAmount(-head.z, uFogRange.x, uFogRange.y, 1.0));
     vec4 clip = front ? headClip : tailClip;
     gl_Position = vec4(pixel / (uResolution * 0.5), clip.z / clip.w, 1.0);
   }

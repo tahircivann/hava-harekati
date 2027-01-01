@@ -10,6 +10,7 @@ import {
   ShaderMaterial,
   SphereGeometry,
   Vector3,
+  Vector4,
   PMREMGenerator,
   Scene,
   type Texture,
@@ -71,6 +72,7 @@ export class Sky {
           uStars: { value: 0 },
           uCirrus: { value: new Color() },
           uDetail: { value: detail },
+          uGround: { value: new Vector4() },
         },
         vertexShader: /* glsl */ `
           varying vec3 vDirection;
@@ -87,6 +89,8 @@ export class Sky {
           uniform float uStars;
           uniform vec3 uCirrus;
           uniform sampler2D uDetail;
+          /** Colour, and 1 in w while the surroundings are drawn for reflections. */
+          uniform vec4 uGround;
           varying vec3 vDirection;
 
           /** At most one star in every cell of a grid around the camera. */
@@ -115,6 +119,7 @@ export class Sky {
             colour = mix(colour, uCirrus * (0.9 + 0.5 * pow(toSun, 6.0)), veil);
             colour = mix(colour, uSun * 1.25 + 0.2, smoothstep(0.9988, 0.9993, toSun) * uGlare);
             if (uStars > 0.0) colour += vec3(0.85, 0.92, 1.0) * stars(d) * uStars * smoothstep(0.04, 0.3, d.y);
+            colour = mix(colour, uGround.rgb, uGround.w * smoothstep(0.0, -0.16, d.y));
             gl_FragColor = vec4(colour, 1.0);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
@@ -199,12 +204,17 @@ export class Sky {
 
   private reflectionOf(light: Light): WebGLRenderTarget {
     this.paint(light);
+    // Polished metal needs a dark ground below the bright sky, or it looks like white paint.
+    const ground = this.dome.material.uniforms.uGround!.value as Vector4;
+    const { r, g, b } = light.groundLight.clone().lerp(light.deepWater, 0.45).multiplyScalar(0.5);
+    ground.set(r, g, b, 1);
     const surroundings = new Scene();
     this.dome.position.set(0, 0, 0);
     surroundings.add(this.dome);
     const target = this.reflector.fromScene(surroundings, 0, 1, 20000);
+    ground.w = 0;
     this.group.add(this.dome);
-    this.scene.environmentIntensity = 0.55;
+    this.scene.environmentIntensity = 0.62;
     return target;
   }
 

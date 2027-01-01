@@ -3,6 +3,7 @@ import type { AircraftFrame } from '../../application/Frame';
 import type { GameEvent } from '../../domain/shared/events';
 import { clamp, distance, dot, rotateByAttitude, subtract, vec3, type Vec3 } from '../../domain/shared/math';
 import { createRandom } from '../../domain/shared/random';
+import type { Markings } from './Markings';
 import { receiveShade } from './Shade';
 import { MAX_HITS, paintSkin } from './skinShader';
 
@@ -52,6 +53,7 @@ export class AircraftSkin {
     private readonly hull: Hull,
     glow: IUniform<number>,
     detail: IUniform<Texture | null>,
+    markings: Markings,
   ) {
     const { material } = this;
     if (skinDetail.fine) material.defines!.FINE_SKIN = '';
@@ -65,6 +67,10 @@ export class AircraftSkin {
         uGuns: { value: hull.guns },
         uDamage: this.damage,
         uHits: { value: this.hits },
+        uMarks: { value: markings.texture },
+        uLetters: { value: markings.letters },
+        uNumber: { value: markings.number },
+        uInk: { value: markings.ink },
       });
       Object.assign(shader, paintSkin(shader));
     };

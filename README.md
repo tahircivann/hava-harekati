@@ -65,7 +65,7 @@ You can choose between seven aircraft:
 
 The game speaks English and Turkish. It starts in the language of your browser; the button at the top of the menu and **Settings** change it. Friends in one room can use different languages.
 
-The graphics adapt to the speed of your device. You can set a fixed level under **Settings**.
+Every aircraft carries the first two letters of its pilot's name and a number. The graphics adapt to the speed of your device. You can set a fixed level under **Settings**.
 
 There are four missions on the island bay, played in order, and two on each city map. Every map also has a **Dogfight**: the first pilot with 10 points wins, or the best after 8 minutes. With friends, the host chooses the length (3 to 20 minutes) and the points. Alone you fight three computer pilots; friends who join take their places. In a **Team battle**, Gold flies against Blue and the first team with 10 points wins, or the better one after 8 minutes; computer pilots fill the teams. In both of these battles, a kill scores 1 point and crashing on your own costs 1. Being shot down costs no points, and the next aircraft is as good as new.
 

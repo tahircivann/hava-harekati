@@ -18,7 +18,7 @@ export const paintSkin = ({ vertexShader, fragmentShader }: { vertexShader: stri
     .replace('#include <common>', `#include <common>\n${TOOLS}`)
     .replace('#include <color_fragment>', `#include <color_fragment>\n${SKIN}`)
     .replace('#include <roughnessmap_fragment>', `
-      float roughnessFactor = clamp(vFinish.x + painted * ((wear.g - 0.5) * 0.5 + panels * 0.2), 0.05, 1.0);
+      float roughnessFactor = clamp(vFinish.x + painted * ((wear.g - 0.5) * 0.5 + panels * 0.2 + bare * (0.05 + (plateLuck - 0.5) * 0.14)), 0.05, 1.0);
       roughnessFactor = mix(mix(roughnessFactor, 0.5, max(bared, rim)), 0.92, max(sooty, hole));`)
     .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = max(mix(painted * 0.12, 0.85, bare), 0.6 * max(bared, rim)) * (1.0 - max(sooty, hole));')
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${UNEVEN}`)
@@ -34,6 +34,12 @@ const TOOLS = /* glsl */ `
   uniform float uDamage;
   /** Place and radius. */
   uniform vec4 uHits[${MAX_HITS}];
+  /** Letters above, number below. */
+  uniform sampler2D uMarks;
+  /** Middle (z, y) on the side of the hull, and 1 / size. */
+  uniform vec4 uLetters;
+  uniform vec4 uNumber;
+  uniform vec3 uInk;
   varying vec2 vFinish;
   varying vec3 vPlace;
   varying vec3 vFace;
@@ -102,9 +108,51 @@ const SKIN = /* glsl */ `
     }
   #endif
 
+  // The sun bleaches what faces it, and the airflow draws dirt and oil back from every seam across it.
+  float light = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
+  // Not the pilots' own colours: one must still tell them apart.
+  float strongest = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
+  float pure = (strongest - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b))) / max(strongest, 0.001) * smoothstep(0.2, 0.45, strongest);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(light) * 1.25 + 0.015, painted * (1.0 - bare) * (1.0 - coated * 0.6) * (1.0 - 0.85 * pure) * (0.1 + 0.2 * smoothstep(0.2, 0.9, vFace.y)) * (0.5 + wear.r));
+  float behind = fract(vPlace.z / PANEL.y) * PANEL.y;
+  #ifdef FINE_SKIN
+    vec2 windX = vec2(level ? dFdx(vPlace.x) : dFdx(vPlace.y), dFdx(vPlace.z)) * vec2(1.7, 0.09);
+    vec2 windY = vec2(level ? dFdy(vPlace.x) : dFdy(vPlace.y), dFdy(vPlace.z)) * vec2(1.7, 0.09);
+    vec4 drawnOut = textureGrad(uDetail, vec2(level ? vPlace.x : vPlace.y, vPlace.z) * vec2(1.7, 0.09), windX, windY);
+  #else
+    vec4 drawnOut = wear;
+  #endif
+  diffuseColor.rgb *= 1.0 - (painted - coated * 0.6) * 0.34 * exp(-behind * 3.2) * smoothstep(0.42, 0.68, drawnOut.g);
+  // Sheets of bare metal come from different mills.
+  diffuseColor.rgb *= 1.0 + bare * (plateLuck - 0.5) * 0.28;
+
+  // Letters and number, brushed on by hand and as worn as the paint below them.
+  {
+    vec2 sideX = dFdx(vPlace.zy);
+    vec2 sideY = dFdy(vPlace.zy);
+    vec2 offNumber = (vPlace.zy - uNumber.xy) * uNumber.zw;
+    bool small = max(abs(offNumber.x), abs(offNumber.y)) < 0.5;
+    vec4 where = small ? uNumber : uLetters;
+    vec2 at = (vPlace.zy - where.xy) * where.zw;
+    // Engines on the wings stay blank.
+    if (max(abs(at.x), abs(at.y)) < 0.5 && facing.x > 0.25 && abs(vPlace.x) < 2.3) {
+      at.x *= vFace.x > 0.0 ? -1.0 : 1.0;
+      vec2 flip = vec2(1.0, 0.5) * where.zw;
+      float ink = textureGrad(uMarks, vec2(at.x + 0.5, at.y * 0.5 + (small ? 0.25 : 0.75)), sideX * flip, sideY * flip).r;
+      ink *= painted * smoothstep(0.25, 0.5, facing.x) * (1.0 - 0.75 * smoothstep(0.55, 0.68, fine.r * 0.65 + wear.g * 0.35));
+      diffuseColor.rgb = mix(diffuseColor.rgb, uInk * (0.85 + wear.r * 0.3), ink * 0.9);
+    }
+  }
+
   // Wind and boots take the paint off where the skin meets the air and around the seams.
   float worn = fine.r * 0.7 + wear.g * 0.3 + smoothstep(0.4, 0.95, -vFace.z) * 0.11 + (1.0 - smoothstep(0.0, 0.08, toSeam)) * 0.09;
   float bared = painted * (1.0 - bare) * (1.0 - coated) * smoothstep(0.725, 0.755, worn);
+
+  #ifdef FINE_SKIN
+    // Scratches from boots, tools and hail run with the wind.
+    float scratch = smoothstep(0.66, 0.7, drawnOut.r) * smoothstep(0.5, 0.62, wear.b) * clamp(0.02 / pixel, 0.0, 1.0);
+    bared = max(bared, scratch * 0.7 * (painted - coated) * (1.0 - bare));
+  #endif
 
   // Around the hull without a jump, unlike the projection above.
   float around = abs(vPlace.x) - vPlace.y;

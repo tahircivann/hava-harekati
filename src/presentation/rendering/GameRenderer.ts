@@ -37,6 +37,7 @@ import { ATMOSPHERES } from './atmosphere';
 import { Light } from './Light';
 import { installShade } from './Shade';
 import { Storm } from './Storm';
+import { inscriptionOf, type Inscription } from './Markings';
 import { BodyMotion, roughAir, seedOf } from './BodyMotion';
 import { SurfaceRig } from './ControlSurfaces';
 import { ExhaustFlames } from './ExhaustFlames';
@@ -97,6 +98,8 @@ const ROCKET_REACH = 20;
 const TANK_CHANCE = 0.25;
 /** Metres between the puffs of soot behind a boosting propeller aircraft. */
 const EXHAUST_GAP = 2.6;
+
+const inscribe = ({ id, callsign }: AircraftFrame, pilots: readonly PilotRecord[]): Inscription => inscriptionOf(callsign, pilots.findIndex((pilot) => pilot.id === id), seedOf(id));
 
 /** Draws frames. Holds no game state: everything here can be rebuilt from the next frame. */
 export class GameRenderer {
@@ -387,7 +390,7 @@ export class GameRenderer {
   }
 
   private createAircraft(aircraft: AircraftFrame, pilots: readonly PilotRecord[]): AircraftView {
-    const object = this.models.create(aircraft.model, liveryOf(aircraft.id, pilots));
+    const object = this.models.create(aircraft.model, liveryOf(aircraft.id, pilots), inscribe(aircraft, pilots));
     const propellers = object.children.filter((child) => child.name.startsWith('Prop')).map((blades) => new Propeller(blades));
     const rockets = object.children.filter((child) => child.name.startsWith('Rocket')).sort((a, b) => a.name.localeCompare(b.name));
     const parts = object.children.filter((child) => !child.name.startsWith('Prop'));
@@ -509,7 +512,8 @@ export class GameRenderer {
     // The fuel goes up a moment after the warhead.
     if (apart) this.effects.explosion(add(position, scale(drift, 0.2)), 0.75, 'air', drift, 0.24);
     if (!last) return;
-    const object = this.models.create(last.model, liveryOf(id, this.lastFrame?.mission.pilots ?? []));
+    const pilots = this.lastFrame?.mission.pilots ?? [];
+    const object = this.models.create(last.model, liveryOf(id, pilots), inscribe(last, pilots));
     // A wreck looks like the aircraft it was a moment ago, only worse.
     const skin = object.userData.skin as AircraftSkin;
     skin.start(1 - last.health, this.aircraft.get(id)?.skin);

@@ -57,13 +57,16 @@ export class Sea {
         uFogRange: { value: new Vector2(0, 1) },
       },
       vertexShader: /* glsl */ `
+        ${HAZE}
         varying vec3 vWorld;
         varying float vDepth;
+        varying float vAir;
         void main() {
           vec4 world = modelMatrix * vec4(position, 1.0);
           vWorld = world.xyz;
           vec4 view = viewMatrix * world;
           vDepth = -view.z;
+          vAir = airBetween(cameraPosition.y, 0.0);
           gl_Position = projectionMatrix * view;
         }`,
       fragmentShader: /* glsl */ `
@@ -83,6 +86,7 @@ export class Sea {
         ${SUNLIT}
         varying vec3 vWorld;
         varying float vDepth;
+        varying float vAir;
 
         /** Slope of the waves in xy, height in z. */
         vec3 waves(vec2 p) {
@@ -134,7 +138,7 @@ export class Sea {
           float body = mix(0.42, 1.0, smoothstep(0.0, 11.0, depth));
           float alpha = smoothstep(-0.7, 0.9, depth) * max(body, max(foam * 0.9, fresnel));
 
-          float haze = hazeAmount(vDepth, uFogRange.x, uFogRange.y);
+          float haze = hazeAmount(vDepth, uFogRange.x, uFogRange.y, vAir);
           colour = mix(colour, hazeColour(uHorizon, uSun * 0.22, dot(-view, uSunDirection), haze), haze);
           gl_FragColor = vec4(colour, alpha);
           #include <tonemapping_fragment>

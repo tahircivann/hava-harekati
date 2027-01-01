@@ -19,6 +19,7 @@ import type { StructureKind } from '../../domain/world/Structure';
 import type { Vec3 } from '../../domain/shared/math';
 import { AircraftSkin, spreadPlaces, type Hull } from './AircraftSkin';
 import { buildFlames, type Flame } from './ExhaustFlames';
+import { markingsOf, type Inscription } from './Markings';
 import { receiveShade } from './Shade';
 import { simplify } from './simplify';
 
@@ -132,6 +133,8 @@ const FLAME_GAP = 0.45;
 /** Size in metres of what may get lost on a distant aircraft. */
 const DISTANT_CELL = 0.42;
 
+const UNKNOWN: Inscription = { letters: '', number: '' };
+
 /** Landmarks are lit from below at night. */
 const FLOODLIGHT = 0.16;
 const GLASS_ROUGHNESS = 0.08;
@@ -167,11 +170,11 @@ export class ModelLibrary {
    * A new instance whose moving parts are separate children, found by name. An aircraft has its
    * own `userData.skin`, and `userData.setDamage` for a quick look at damage from 0 to 1.
    */
-  create(name: ModelName, livery?: string): Object3D {
+  create(name: ModelName, livery?: string, inscription: Inscription = UNKNOWN): Object3D {
     const root = new Object3D();
     let material = modelMaterial;
     if (isAircraft(name)) {
-      const skin = new AircraftSkin(this.hull(name), modelGlow, modelDetail);
+      const skin = new AircraftSkin(this.hull(name), modelGlow, modelDetail, markingsOf(name, inscription));
       material = skin.material;
       root.userData.skin = skin;
       root.userData.setDamage = (value: number) => skin.setDamage(value);
