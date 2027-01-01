@@ -14,32 +14,18 @@ const pilot = (direction: Vec3): OwnFrame => {
 };
 
 describe('gunsight', () => {
-  it('has closed when the nose points where the rounds will meet the target', () => {
+  it('shows the place where the rounds will meet the target', () => {
     const target = enemy('a', vec3(60, 40, -400), vec3(90, -15, 20));
     const lead = interceptPoint(ZERO, SHOT_SPEED, target.position, target.velocity)!;
-    const solution = solveGunsight(pilot(lead.point), [target], null)!;
+    const solution = solveGunsight(pilot(vec3(0, 0, -1)), [target], null)!;
+    expect(solution.target).toBe(target);
     expect(distance(solution.lead, lead.point)).toBeLessThan(0.01);
-    expect(solution.open).toBe(0);
-    expect(solution.onTarget).toBe(true);
   });
 
-  it('is open when the nose is on a crossing target itself', () => {
-    const target = enemy('a', vec3(0, 0, -400), vec3(90, 0, 0));
-    const solution = solveGunsight(pilot(target.position), [target], null)!;
-    expect(solution.lead.x).toBeGreaterThan(40);
-    expect(solution.open).toBeGreaterThan(0.5);
-    expect(solution.onTarget).toBe(false);
-  });
-
-  it('closes steadily as the nose comes nearer, and is shut exactly when the guns hit', () => {
-    const target = enemy('a', vec3(0, 0, -400));
-    const solutions = Array.from({ length: 41 }, (_, i) => solveGunsight(pilot(vec3(Math.tan(0.4 - i * 0.01), 0, -1)), [target], null)!);
-    expect(solutions[0]!.open).toBe(1);
-    for (const [i, { open, onTarget }] of solutions.entries()) {
-      if (i > 0) expect(open).toBeLessThanOrEqual(solutions[i - 1]!.open);
-      expect(onTarget).toBe(open === 0);
-    }
-    expect(solutions.at(-1)!.onTarget).toBe(true);
+  it('is ahead of a crossing target, and on one that stands still', () => {
+    const own = pilot(vec3(0, 0, -1));
+    expect(solveGunsight(own, [enemy('a', vec3(0, 0, -400), vec3(90, 0, 0))], null)!.lead.x).toBeGreaterThan(40);
+    expect(distance(solveGunsight(own, [enemy('a', vec3(0, 0, -400))], null)!.lead, vec3(0, 0, -400))).toBeLessThan(0.01);
   });
 
   it('takes the enemy next to the nose, and not the nearest one', () => {

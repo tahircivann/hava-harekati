@@ -43,19 +43,6 @@ export class Pen {
     g.fill();
   }
 
-  /** Light that spills over the edge of a lit mark. */
-  glow(colour: string, trace: Trace): void {
-    const { g } = this;
-    const alpha = g.globalAlpha;
-    g.globalAlpha = alpha * 0.18;
-    g.beginPath();
-    trace(g);
-    g.strokeStyle = colour;
-    g.lineWidth = 10;
-    g.stroke();
-    g.globalAlpha = alpha;
-  }
-
   text(text: string, x: number, y: number, size: number, colour: string, align: CanvasTextAlign = 'center'): void {
     const { g } = this;
     g.font = TEXT.replace('{}', Math.max(size, SMALLEST_TEXT).toFixed(1));

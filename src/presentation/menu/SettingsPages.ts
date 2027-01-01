@@ -10,7 +10,7 @@ const KEYS: readonly (readonly [Phrase, Phrase])[] = [
   ['Mouse', 'Aim: the aircraft flies to where you point'],
   ['A / D', 'Roll left or right: hold to spin right round'],
   ['Arrows', 'Stick: turn, climb, dive, loop'],
-  ['Left button or F', 'Machine gun: put the crosshair on the yellow dot ahead of the enemy. The ring around it closes as you get nearer. Once it is shut, fire'],
+  ['Left button or F', 'Machine gun: put the crosshair on the yellow circle ahead of the enemy, not on the enemy'],
   ['Right button or B', 'Rocket: flies to where the nose points, or to a locked target from the F-16 and the KAAN'],
   ['R', 'Smoke: hides you and shakes off rockets'],
   ['W / S', 'Throttle'],

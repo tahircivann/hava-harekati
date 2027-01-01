@@ -8,7 +8,7 @@ import { isNemesis, tagOf } from '../rivalry';
 import { isJet } from './gunsight';
 import { drawFlightScales, drawSeeker } from './JetDisplay';
 import { arrowHead, circle, corners, diamond, IVORY, Pen, PINK, RED, YELLOW } from './Pen';
-import { Reticle } from './Reticle';
+import { Reticle, sightScale } from './Reticle';
 
 export interface ScreenPoint {
   readonly x: number;
@@ -93,7 +93,6 @@ export class MarkerLayer {
       const bracketed = others.some(({ other, range }) => range < BRACKET_RANGE && distance(other.position, marker) < 25);
       this.drawObjective(marker, own, view, i === 0, bracketed);
     });
-    // Under the names, which the open ring would strike through.
     if (nose.inFront) this.reticle.draw(this.pen, own, nose, solution, view, size, dt);
     this.names.length = 0;
     for (const { other } of others) if (other.faction === faction) this.drawFriend(other, frame, view);
@@ -232,18 +231,11 @@ export class MarkerLayer {
     }
   }
 
-  /** Where the mouse points and the aircraft is heading: two corners. The crosshair follows them. */
+  /** Where the mouse points and the aircraft is heading. The crosshair follows it. */
   private drawAim(aim: AimPoint, own: OwnFrame, view: ViewProjection): void {
     const p = view(addScaled(own.aircraft.position, forwardOf({ ...aim, bank: 0 }), 420));
-    if (!p.inFront) return;
-    const s = 13 * this.size;
-    this.pen.line(IVORY, 2.2 * this.size, (g) => {
-      for (const side of [-1, 1]) {
-        g.moveTo(p.x + side * (s - 7 * this.size), p.y + side * s);
-        g.lineTo(p.x + side * s, p.y + side * s);
-        g.lineTo(p.x + side * s, p.y + side * (s - 7 * this.size));
-      }
-    });
+    const scale = sightScale(this.size);
+    if (p.inFront) this.pen.faded(0.9, () => this.pen.line(YELLOW, 1.6 * scale, circle(p.x, p.y, 24 * scale)));
   }
 
   /** Where the thumb or the arrow keys hold the stick. */

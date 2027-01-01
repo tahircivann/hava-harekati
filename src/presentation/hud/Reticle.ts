@@ -1,21 +1,15 @@
 import type { AircraftFrame, OwnFrame } from '../../application/Frame';
-import { lerp, type Vec3 } from '../../domain/shared/math';
+import type { Vec3 } from '../../domain/shared/math';
 import { isJet, solveGunsight, type Solution } from './gunsight';
 import { circle, GREEN, IVORY, RED, slashes, YELLOW, type Pen } from './Pen';
 import type { ScreenPoint, ViewProjection } from './MarkerLayer';
 
-/** Radius of the ring around the place to aim at: wide open, and closed. */
-const OPEN = 80;
-const SHUT = 14;
-/** Seconds in which the ring closes in on another target. */
-const GLIDE = 0.25;
 const HIT_SECONDS = 0.14;
 const KILL_SECONDS = 0.6;
 
 /** The sight of the guns. */
 export class Reticle {
   private targetId: string | null = null;
-  private glide = 0;
   private hit = 0;
   private kill = 0;
   /** Where the last victim was. */
@@ -33,25 +27,16 @@ export class Reticle {
   /** Finds what the guns are aimed at. */
   aim(own: OwnFrame, enemies: readonly AircraftFrame[]): Solution | null {
     const solution = solveGunsight(own, enemies, this.targetId);
-    const id = solution?.target.id ?? null;
-    if (id !== this.targetId) {
-      this.targetId = id;
-      this.glide = 1;
-    }
+    this.targetId = solution?.target.id ?? null;
     return solution;
   }
 
   draw(pen: Pen, own: OwnFrame, nose: ScreenPoint, solution: Solution | null, view: ViewProjection, size: number, dt: number): void {
     this.hit = Math.max(0, this.hit - dt);
     this.kill = Math.max(0, this.kill - dt);
-    this.glide = Math.max(0, this.glide - dt / GLIDE);
-    const firm = solution?.onTarget === true;
     const lead = solution && view(solution.lead);
-    if (solution && lead?.inFront) {
-      const open = lerp(solution.open, 1, this.glide * this.glide);
-      drawRing(pen, lead, view(solution.target.position), open, firm, size);
-    }
-    drawCrosshair(pen, nose, firm ? YELLOW : isJet(own.aircraft.model) ? GREEN : IVORY, firm, size);
+    if (solution && lead?.inFront) drawLead(pen, lead, view(solution.target.position), sightScale(size));
+    drawCrosshair(pen, nose, isJet(own.aircraft.model) ? GREEN : IVORY, sightScale(size));
 
     const grave = this.kill > 0 && this.grave && view(this.grave);
     if (grave && grave.inFront) {
@@ -67,34 +52,35 @@ export class Reticle {
   }
 }
 
-/** Shows where the nose and the plain rockets point. The ring closes between its strokes. */
-const drawCrosshair = (pen: Pen, { x, y }: ScreenPoint, colour: string, firm: boolean, size: number): void => {
-  const from = (firm ? 17 : 6) * size;
-  const to = (firm ? 27 : 17) * size;
-  pen.line(colour, (firm ? 3.6 : 2.8) * size, (g) => {
+/** The circles to aim with do not shrink on a small screen. */
+export const sightScale = (size: number): number => Math.max(size, 1);
+
+/** Shows where the nose and the plain rockets point. */
+const drawCrosshair = (pen: Pen, { x, y }: ScreenPoint, colour: string, size: number): void => {
+  const r = 15 * size;
+  pen.line(colour, 2 * size, (g) => {
+    circle(x, y, r)(g);
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-      g.moveTo(x + dx * from, y + dy * from);
-      g.lineTo(x + dx * to, y + dy * to);
+      g.moveTo(x + dx * r, y + dy * r);
+      g.lineTo(x + dx * (r + 8 * size), y + dy * (r + 8 * size));
     }
   });
+  pen.shape(colour, circle(x, y, 1.8 * size));
 };
 
-/** The yellow ring around the place ahead of an enemy. It closes as the nose comes nearer. Once it is shut, the guns hit. */
-const drawRing = (pen: Pen, { x, y }: ScreenPoint, target: ScreenPoint, open: number, firm: boolean, size: number): void => {
+/** The yellow circle ahead of an enemy. Whoever puts the crosshair on it hits. */
+const drawLead = (pen: Pen, { x, y }: ScreenPoint, target: ScreenPoint, size: number): void => {
+  const r = 8 * size;
   const apart = Math.hypot(target.x - x, target.y - y);
-  // Tells whose ring it is.
-  if (apart > 24 * size) {
-    const gap = (10 * size) / apart;
-    pen.faded(0.55, () =>
-      pen.line(YELLOW, 1.6 * size, (g) => {
+  // Tells whose circle it is.
+  if (apart > r) {
+    pen.faded(0.5, () =>
+      pen.line(YELLOW, 1.4 * size, (g) => {
         g.moveTo(target.x, target.y);
-        g.lineTo(x + (target.x - x) * gap, y + (target.y - y) * gap);
+        g.lineTo(x + ((target.x - x) / apart) * r, y + ((target.y - y) / apart) * r);
       }),
     );
   }
-  const ring = circle(x, y, lerp(SHUT, OPEN, open) * size);
-  if (firm) pen.glow(YELLOW, ring);
-  // Far from the nose it only shows the way.
-  pen.faded(1 - open * 0.25, () => pen.line(YELLOW, (firm ? 6 : 3.2) * size, ring));
-  pen.shape(YELLOW, circle(x, y, (firm ? 5 : 3) * size));
+  pen.line(YELLOW, 2.2 * size, circle(x, y, r));
+  pen.shape(YELLOW, circle(x, y, 2 * size));
 };
