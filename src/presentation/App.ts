@@ -173,6 +173,7 @@ export class App implements MenuActions {
     if (this.flying) {
       this.hud.notice(events, frame, session.pilotId);
       this.hud.update(frame, this.project, this.input, still ? 0 : seconds);
+      if (frame.own && this.input.usesTouch) this.input.touch.showLeft(frame.own);
       if (!this.paused) {
         const { steering } = this.input;
         this.diagnostics.observe({ seconds, own: frame.own, input: this.hands, steering, link: session.link ?? null });

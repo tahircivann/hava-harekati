@@ -1,10 +1,20 @@
-import { h } from '../dom';
+import type { OwnFrame } from '../../application/Frame';
+import { h, setText } from '../dom';
 import { inEveryLanguage, label, t, type Phrase } from '../language/language';
 
 const STICK_REACH = 58;
 
 /** Some systems take a touch away without a word, for example for a notification. Then only the capture ends. */
 const LETTING_GO = ['pointerup', 'pointercancel', 'lostpointercapture'] as const;
+
+/** Outlines for the buttons, 24 x 24. */
+const ICONS = {
+  fire: 'M8 22 V10 Q8 4 12 1 Q16 4 16 10 V22 Z',
+  rocket: 'M10 18 V7 Q10 3 12 1 Q14 3 14 7 V18 L18 23 H6 Z',
+  smoke: 'M6 19 A5 5 0 0 1 5 9.2 A6.5 6.5 0 0 1 17.4 7.6 A5.8 5.8 0 0 1 18 19 Z',
+  boost: 'M12 2 L21 11 V16 L12 7.4 L3 16 V11 Z M12 10 L21 19 V24 L12 15.4 L3 24 V19 Z',
+  brake: 'M4 4 H20 V9 H4 Z M12 23 L4 14 H20 Z',
+} as const;
 
 type Hold = 'fire' | 'rocket' | 'boost' | 'brake' | 'smoke' | 'rudder-left' | 'rudder-right';
 
@@ -23,7 +33,10 @@ export class TouchControls {
   private readonly held = new Set<Hold>();
   private readonly flaps = tapButton('flaps', 'Flaps', () => this.onFlaps());
   private readonly knob = h('i');
-  private readonly base = h('div', { className: 'touch-stick' }, this.knob);
+  private readonly hull = h('b');
+  private readonly base = h('div', { className: 'touch-stick' }, h('span', {}, this.hull, ' ', label('Hull')), this.knob);
+  private readonly rounds = h('b');
+  private readonly buttons = new Map<Hold, HTMLElement>();
   private readonly talk = tapButton('talk', 'Talk', () => this.onTalk());
   private stickPointer: number | null = null;
   private centre = { x: 0, y: 0 };
@@ -73,6 +86,23 @@ export class TouchControls {
     this.flaps.classList.toggle('down', down);
   }
 
+  /** The controls themselves show how much is left, so nobody has to look away from the battle. */
+  showLeft({ aircraft, ammo, maxAmmo, rockets, maxRockets, smoke, maxSmoke, boostCharge }: OwnFrame): void {
+    setText(this.hull, String(Math.ceil(aircraft.health * 100)));
+    setText(this.rounds, String(ammo));
+    fill(this.base, Math.ceil(aircraft.health * 10) / 10);
+    this.base.classList.toggle('alarm', aircraft.health < 0.35);
+    this.fillButton('fire', Math.ceil((ammo / maxAmmo) * 24) / 24);
+    this.fillButton('rocket', maxRockets > 0 ? rockets / maxRockets : 0);
+    this.fillButton('smoke', maxSmoke > 0 ? smoke / maxSmoke : 0);
+    this.fillButton('boost', Math.round(boostCharge * 50) / 50);
+  }
+
+  private fillButton(control: Hold, left: number): void {
+    const button = this.buttons.get(control);
+    if (button) fill(button, left);
+  }
+
   show(visible: boolean): void {
     this.root.hidden = !visible;
     this.held.clear();
@@ -112,7 +142,10 @@ export class TouchControls {
   }
 
   private holdButton(control: Hold, text: Phrase | '←' | '→', spoken?: Phrase): HTMLButtonElement {
-    const button = h('button', { type: 'button', className: `touch-button ${control}` }, text === '←' || text === '→' ? text : label(text));
+    const arrow = text === '←' || text === '→';
+    const icon = control in ICONS ? drawIcon(ICONS[control as keyof typeof ICONS]) : null;
+    const button = h('button', { type: 'button', className: `touch-button ${control}` }, icon, arrow ? text : h('span', {}, label(text)), control === 'fire' ? this.rounds : null);
+    this.buttons.set(control, button);
     if (spoken) inEveryLanguage(() => (button.ariaLabel = t(spoken)));
     button.addEventListener('pointerdown', (e) => {
       button.setPointerCapture(e.pointerId);
@@ -128,6 +161,23 @@ export class TouchControls {
     return button;
   }
 }
+
+/** Sets how far the ring around a control is closed. */
+const fill = (control: HTMLElement, left: number): void => {
+  const text = left.toFixed(3);
+  if (control.dataset['left'] === text) return;
+  control.dataset['left'] = text;
+  control.style.setProperty('--left', text);
+};
+
+const drawIcon = (outline: string): SVGSVGElement => {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', outline);
+  svg.append(path);
+  return svg;
+};
 
 const tapButton = (name: string, text: Phrase, action: () => void): HTMLButtonElement => {
   const button = h('button', { type: 'button', className: `touch-button ${name}` }, label(text));

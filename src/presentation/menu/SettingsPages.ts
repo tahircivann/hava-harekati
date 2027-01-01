@@ -7,11 +7,11 @@ import type { Drawer } from './Drawer';
 import { button, choiceRow, copyButton, scrolling, switchRow } from './parts';
 
 const KEYS: readonly (readonly [Phrase, Phrase])[] = [
-  ['Mouse', 'Aim: the aircraft flies to the yellow ring'],
+  ['Mouse', 'Aim: the aircraft flies to the white corners'],
   ['A / D', 'Roll left or right: hold to spin right round'],
   ['Arrows', 'Stick: turn, climb, dive, loop'],
-  ['Left button or F', 'Machine gun'],
-  ['Right button or B', 'Rocket: flies to the white crosshair, or to a locked target from the F-16 and the KAAN'],
+  ['Left button or F', 'Machine gun: lay the sight on the enemy. When it turns bold, you hit'],
+  ['Right button or B', 'Rocket: flies to where the nose points, or to a locked target from the F-16 and the KAAN'],
   ['R', 'Smoke: hides you and shakes off rockets'],
   ['W / S', 'Throttle'],
   ['Q / E', 'Rudder: swing the nose left or right'],
@@ -29,7 +29,7 @@ const KEYS: readonly (readonly [Phrase, Phrase])[] = [
 
 const TOUCH_KEYS: readonly (readonly [Phrase, Phrase])[] = [
   ['Left thumb', 'Stick, anywhere on the left half. Hold it up for a loop'],
-  ['Fire, Rocket', 'Hold to shoot. Rockets fly to the white crosshair, those of the F-16 and the KAAN to a locked target'],
+  ['Fire, Rocket', 'Hold to shoot. Rockets fly to where the nose points, those of the F-16 and the KAAN to a locked target'],
   ['Smoke', 'Hides you and shakes off rockets'],
   ['Boost, Brake', 'Hold. Otherwise you fly at full power'],
   ['← →', 'Rudder: swing the nose left or right, for small corrections'],

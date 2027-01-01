@@ -2,13 +2,18 @@ import type { Frame } from '../../application/Frame';
 import type { Vec3 } from '../../domain/shared/math';
 import type { Runway } from '../../domain/world/maps/WorldMap';
 import { h } from '../dom';
+import { t } from '../language/language';
 import { liveryOf } from '../liveries';
+import { sightOf } from './gunsight';
+import { GREEN, IVORY, RED, YELLOW } from './Pen';
 import { Sightings } from './Sightings';
 
 const SIZE = 164;
 const RANGE = 2200;
+/** Half of what the camera sees to the side, radians. */
+const VIEW = 0.72;
 
-/** Round map with the own aircraft in the centre and its nose pointing up. */
+/** Map with the own aircraft in the centre and its nose pointing up: round, or the square screen of a jet. */
 export class Radar {
   readonly canvas = h('canvas', { className: 'radar', width: SIZE * 2, height: SIZE * 2 });
   private readonly g = this.canvas.getContext('2d')!;
@@ -37,23 +42,41 @@ export class Radar {
       return reach > limit ? { x: (x / reach) * limit, y: (y / reach) * limit, outside: true } : { x, y, outside: false };
     };
 
-    g.fillStyle = 'rgba(20, 18, 15, 0.74)';
-    g.beginPath();
-    g.arc(0, 0, radius, 0, Math.PI * 2);
-    g.fill();
-    g.strokeStyle = 'rgba(251, 247, 238, 0.22)';
-    g.lineWidth = 1;
-    for (const r of [0.33, 0.66]) {
+    const jet = sightOf(own.model) === 'jet';
+    const frameColour = jet ? GREEN : IVORY;
+    const rim = (): void => {
       g.beginPath();
-      g.arc(0, 0, radius * r, 0, Math.PI * 2);
-      g.stroke();
-    }
+      if (jet) g.rect(-radius, -radius, radius * 2, radius * 2);
+      else g.arc(0, 0, radius, 0, Math.PI * 2);
+    };
+    g.fillStyle = 'rgba(20, 18, 15, 0.76)';
+    rim();
+    g.fill();
+    // What lies ahead, in front of the camera.
+    g.globalAlpha = 0.13;
+    g.fillStyle = frameColour;
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.arc(0, 0, radius, -Math.PI / 2 - VIEW, -Math.PI / 2 + VIEW);
+    g.fill();
+    g.globalAlpha = 0.35;
+    g.strokeStyle = frameColour;
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.arc(0, 0, radius / 2, 0, Math.PI * 2);
+    g.stroke();
+    g.globalAlpha = 1;
+    g.fillStyle = frameColour;
+    g.font = '800 13px "Sofia Sans", sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(t('N'), sin * (radius - 11), -cos * (radius - 11));
 
     const runway = place({ x: base.x, y: 0, z: base.z });
     g.save();
     g.translate(runway.x, runway.y);
     g.rotate(yaw - base.yaw);
-    g.fillStyle = '#fbf7ee';
+    g.fillStyle = IVORY;
     g.fillRect(-2, -7, 4, 14);
     g.restore();
 
@@ -61,12 +84,12 @@ export class Radar {
       if (structure.health <= 0) continue;
       const p = place(structure.position);
       if (p.outside) continue;
-      g.fillStyle = structure.faction === own.faction ? '#fbf7ee' : '#ff6a4d';
+      g.fillStyle = structure.faction === own.faction ? IVORY : RED;
       g.fillRect(p.x - 2, p.y - 2, 4, 4);
     }
     for (const marker of frame.mission.markers) {
       const p = place(marker);
-      g.strokeStyle = '#ffc53d';
+      g.strokeStyle = YELLOW;
       g.lineWidth = 1.6;
       g.beginPath();
       g.arc(p.x, p.y, 5.5, 0, Math.PI * 2);
@@ -83,18 +106,17 @@ export class Radar {
       const sighting = other.hidden ? null : this.sightings.of(other);
       const p = sighting && place(sighting.position);
       if (!sighting || !p || p.outside) continue;
-      g.fillStyle = '#ff6a4d';
+      g.fillStyle = RED;
       g.globalAlpha = sighting.strength;
-      this.arrow(p.x, p.y, yaw - sighting.yaw, 4.5);
+      this.arrow(p.x, p.y, yaw - sighting.yaw, 5.5);
       g.globalAlpha = 1;
     }
     g.fillStyle = liveryOf(own.id, frame.mission.pilots);
-    this.arrow(0, 0, 0, 6);
+    this.arrow(0, 0, 0, 7);
 
-    g.strokeStyle = 'rgba(251, 247, 238, 0.75)';
-    g.lineWidth = 2;
-    g.beginPath();
-    g.arc(0, 0, radius, 0, Math.PI * 2);
+    g.strokeStyle = frameColour;
+    g.lineWidth = 2.4;
+    rim();
     g.stroke();
   }
 

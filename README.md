@@ -10,11 +10,11 @@ Built with TypeScript, Three.js, Rapier and Vite. All models, sounds, missions a
 
 | Control | Action |
 | --- | --- |
-| Mouse | Aim: the aircraft flies to the yellow ring |
+| Mouse | Aim: the aircraft flies to the white corners |
 | A / D | Roll left / right. Hold to spin right round |
 | Arrow keys | Stick: left and right turn, up climbs, down dives |
 | Left mouse button or F | Machine gun |
-| Right mouse button or B | Rocket: flies to the white crosshair, or to a locked target from the F-16 and the KAAN |
+| Right mouse button or B | Rocket: flies to where the nose points, or to a locked target from the F-16 and the KAAN |
 | R | Smoke: hides you and shakes off rockets |
 | W / S | Throttle up / down |
 | Q / E | Rudder: swing the nose left / right |
@@ -33,14 +33,14 @@ The **Full screen** button is at the top right of the menu. Pressing Esc in flig
 
 On phones and tablets, steer with the left thumb and use the buttons on the right. The aircraft flies at full power unless you hold **Brake**. The arrows are the rudder, and **Flaps** at the top left stays lit while the flaps are down.
 
-- **Steering with the mouse:** move the yellow ring to where you want to go. The aircraft rolls, pulls and follows. The white crosshair shows where the guns point. You can change **Mouse sensitivity** under **Settings**.
+- **Steering with the mouse:** move the two white corners to where you want to go. The aircraft rolls, pulls and follows. You can change **Mouse sensitivity** under **Settings**.
 - **Steering with keys or thumb:** sideways banks and turns, and up pulls. Do both together for a tight turn, or hold up for a loop.
 - **Speed is everything:** hard turns and climbs cost speed, and a dive brings it back. Each aircraft turns best at medium speed (Kestrel: about 270 km/h). Below about 100 km/h the wings stop carrying and the nose drops: lower the nose and add power.
-- **Rudder (Q / E):** swings the nose sideways with the wings nearly level, and the yellow ring goes along. Good for small aiming corrections. It costs some speed.
-- **Flaps (G):** lower them for slow, tight turns and raise them to go fast. You can see them move on the wings and in the **Flaps** gauge. Above about 300 km/h the air pushes them back up.
-- **Aiming:** shoot at the yellow circle ahead of a raider, not at the raider.
-- **Plain rockets (Kestrel, Swift, Heron, Spitfire, Bf 109):** they fly straight to where the nose points. Dive at a target on the ground, and fire when the ring around the crosshair turns yellow. Hold the button for a salvo. They are hard to hit an aircraft with, but one brings down a light one and two any other.
-- **Homing rockets (F-16 and KAAN):** keep an enemy near the crosshair until the diamond turns red and says **Locked**, then fire. The rocket follows its target. One hit brings down any aircraft. Without a lock it flies straight ahead. The F-16 locks on from 1600 m, the KAAN from 1450 m. From that far a jet can still outrun it with boost. It cannot lock through hills, smoke or storm clouds. In missions it also locks on buildings and ships.
+- **Rudder (Q / E):** swings the nose sideways with the wings nearly level, and the white corners go along. Good for small aiming corrections. It costs some speed.
+- **Flaps (G):** lower them for slow, tight turns and raise them to go fast. You can see them move on the wings and, while they are down, in the **Flaps** gauge. Above about 300 km/h the air pushes them back up.
+- **Aiming:** lay the sight on the enemy itself. In range it turns yellow and allows for the flight of the rounds, as the gyro sights of the time did, so you do not have to aim ahead. When it turns bold, you hit. Each kind of aircraft has its own: six diamonds (Spitfire, Kestrel, Swift, Heron), a ring (Bf 109), and a green display with speed, height and seeker (F-16, KAAN). Three short marks show the nose when the sight has moved away from it. A red arc shows from which side you are hit: above is ahead, below is behind.
+- **Plain rockets (Kestrel, Swift, Heron, Spitfire, Bf 109):** they fly straight to where the nose points. Dive at a target on the ground, and fire when the ring on the ground turns yellow. Hold the button for a salvo. They are hard to hit an aircraft with, but one brings down a light one and two any other.
+- **Homing rockets (F-16 and KAAN):** keep an enemy inside the dashed circle until the diamond closes, turns red and says **Locked on**, then fire. The rocket follows its target. One hit brings down any aircraft. Without a lock it flies straight ahead. The F-16 locks on from 1600 m, the KAAN from 1450 m. From that far a jet can still outrun it with boost. It cannot lock through hills, smoke or storm clouds. In missions it also locks on buildings and ships.
 - **Smoke (R):** for four seconds nobody can aim at you, you vanish from enemy radar, and rockets lose you. Use it when you see **Rocket!**, not before.
 - **Hiding (Kaçkar mountains):** in battles you cannot see or lock enemies behind a mountain, and neither can they. The radar shows where you last saw them. If you have seen nobody for a while, it shows everybody again.
 - **Repair and rearm:** fly low over your own runway. You do not need to land.

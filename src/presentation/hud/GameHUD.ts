@@ -1,7 +1,6 @@
-import type { Frame, OwnFrame } from '../../application/Frame';
+import type { Frame } from '../../application/Frame';
 import type { MissionStatus } from '../../domain/mission/MissionManager';
 import type { GameEvent } from '../../domain/shared/events';
-import { clamp } from '../../domain/shared/math';
 import type { Runway, WorldMap } from '../../domain/world/maps/WorldMap';
 import { AIRCRAFT_SPECS } from '../../domain/aircraft/AircraftSpec';
 import { h, setText } from '../dom';
@@ -10,68 +9,22 @@ import type { Reward } from '../../domain/mission/rewards';
 import type { PilotRecord } from '../../domain/mission/PilotRoster';
 import { rungAt, type Ladder } from '../../domain/mission/ladder';
 import { TOURNAMENT_NAME } from '../../domain/mission/missions';
-import { inEveryLanguage, label, t, tell, type Phrase } from '../language/language';
+import { inEveryLanguage, t, tell } from '../language/language';
 import { createFrost } from './frost';
 import { shortRung } from '../ladder';
 import { describeReward } from '../reward';
 import { bonusOf, isNemesis } from '../rivalry';
 import { liveryOf, TEAM_COLOURS, teamName } from '../liveries';
+import { Instruments } from './Instruments';
 import { MarkerLayer, type Steering, type ViewProjection } from './MarkerLayer';
 import { Radar } from './Radar';
 import { GStrain } from './strain';
 
 const MESSAGE_SECONDS = 4;
+const KILL_MESSAGE_SECONDS = 2.6;
 const SHORT_LIST = 4;
-const SVG = 'http://www.w3.org/2000/svg';
-
-/** Instrument: a large number, and a bar that shows how much of the most it is. */
-class Reading {
-  readonly root: HTMLElement;
-  private readonly value = h('b');
-  private readonly fill = h('i');
-
-  constructor(className: string, unit: Phrase) {
-    this.root = h('div', { className: `reading ${className}` }, h('p', {}, this.value, h('span', {}, label(unit))), h('div', { className: 'bar' }, this.fill));
-  }
-
-  set(text: string, fraction: number, alarm = false): void {
-    setText(this.value, text);
-    this.fill.style.width = `${Math.round(clamp(fraction, 0, 1) * 100)}%`;
-    this.root.classList.toggle('alarm', alarm);
-  }
-}
-
-/** Largest angle in degrees, as shown. */
-const FLAP_ANGLE = 40;
-
-/** Cross-section of the wing with its flap, and the angle in degrees. */
-class FlapGauge {
-  readonly root: HTMLElement;
-  private readonly flap: SVGPathElement;
-  private readonly angle = h('b');
-
-  constructor() {
-    const svg = document.createElementNS(SVG, 'svg');
-    svg.setAttribute('viewBox', '0 0 64 26');
-    const path = (name: string, d: string): SVGPathElement => {
-      const element = document.createElementNS(SVG, 'path');
-      element.setAttribute('class', name);
-      element.setAttribute('d', d);
-      svg.append(element);
-      return element;
-    };
-    path('wing', 'M2 9 C6 3 18 2 41 6 L41 11 C22 13 8 13 2 9 Z');
-    this.flap = path('flap', 'M43 6.4 L62 9 L43 11 Z');
-    this.root = h('span', {}, svg, this.angle);
-  }
-
-  set(flaps: number): void {
-    const degrees = Math.round(flaps * FLAP_ANGLE);
-    this.flap.setAttribute('transform', `rotate(${degrees} 43 8.5)`);
-    setText(this.angle, flaps < 0.02 ? t('Up') : `${degrees}°`);
-    this.root.classList.toggle('down', flaps >= 0.02);
-  }
-}
+/** Below this its texts could not be read. */
+const SMALLEST = 0.72;
 
 /** Everything drawn over the battle: instruments, objective, messages, radar and target markers. */
 export class GameHUD {
@@ -79,21 +32,15 @@ export class GameHUD {
   private readonly markers = new MarkerLayer();
   private readonly radar = new Radar();
   private base: Runway | null = null;
-  private readonly speed = new Reading('speed', 'km/h');
-  private readonly ammo = new Reading('ammo', 'rounds');
-  private readonly throttle = h('i');
-  private readonly boost = h('i');
-  private readonly altitude = h('b');
-  private readonly flaps = new FlapGauge();
-  private readonly load = h('b');
-  private readonly rockets = h('div', { className: 'pips rockets' });
-  private readonly smoke = h('div', { className: 'pips' });
-  private readonly hull = h('i');
-  private readonly spares = h('span', { className: 'spares' });
+  private size = 1;
+  private readonly instruments = new Instruments();
   private readonly step = h('span');
   private readonly objective = h('strong');
   private readonly progress = h('em');
   private readonly note = h('small');
+  /** Time left in a battle. */
+  private readonly clock = h('b', { className: 'clock' });
+  private readonly banner = h('div', { className: 'objective' }, this.step, h('p', {}, this.objective, this.progress), this.clock, this.note);
   private readonly alert = h('p', { className: 'alert' });
   private readonly messages = h('div', { className: 'messages' });
   private readonly feed = h('ul', { className: 'feed' });
@@ -118,32 +65,22 @@ export class GameHUD {
       this.hurt,
       this.markers.canvas,
       h('div', { className: 'corner' }, this.radar.canvas),
-      h('div', { className: 'objective' }, this.step, h('p', {}, this.objective, this.progress), this.note),
-      this.messages,
+      h('div', { className: 'announcements' }, this.banner, this.messages),
       this.alert,
       h('div', { className: 'side' }, this.scores, this.feed),
-      h(
-        'div',
-        { className: 'panel left' },
-        this.speed.root,
-        h(
-          'dl',
-          {},
-          h('dt', {}, label('Altitude')),
-          h('dd', {}, this.altitude, ' m'),
-          h('dt', {}, label('Load')),
-          h('dd', {}, this.load, ' g'),
-          h('dt', {}, label('Throttle')),
-          h('dd', { className: 'bar' }, this.throttle),
-          h('dt', {}, label('Boost')),
-          h('dd', { className: 'bar boost' }, this.boost),
-          h('dt', {}, label('Flaps')),
-          h('dd', { className: 'flaps' }, this.flaps.root),
-        ),
-      ),
-      h('div', { className: 'panel middle' }, h('span', {}, label('Hull')), h('div', { className: 'bar hull' }, this.hull), this.spares),
-      h('div', { className: 'panel right' }, h('div', { className: 'load' }, h('span', {}, label('Rockets')), this.rockets, h('span', {}, label('Smoke')), this.smoke), this.ammo.root),
+      this.instruments.left,
+      this.instruments.middle,
+      this.instruments.right,
     );
+    window.addEventListener('resize', () => this.fit());
+    this.fit();
+  }
+
+  /** Grows and shrinks with the window, as the menu does. Drawn for 1440 x 810. */
+  private fit(): void {
+    this.size = Math.min(1.7, Math.max(SMALLEST, Math.min(window.innerWidth / 1440, window.innerHeight / 810)));
+    // The instruments stand side by side, so they also have to fit into a narrow window.
+    this.root.style.setProperty('--size', Math.min(this.size, window.innerWidth / 1000).toFixed(3));
   }
 
   begin(map: WorldMap): void {
@@ -153,6 +90,7 @@ export class GameHUD {
     this.hurtLevel = 0;
     this.rivalry = null;
     this.strain.reset();
+    this.markers.clear();
   }
 
   notice(events: readonly GameEvent[], frame: Frame, ownId: string): void {
@@ -164,16 +102,16 @@ export class GameHUD {
     for (const event of events) {
       switch (event.type) {
         case 'aircraftHit':
-          if (event.id === ownId) this.hurtLevel = Math.min(1, this.hurtLevel + 0.4);
-          else if (event.by === ownId) this.markers.confirmHit(false);
+          if (event.id === ownId) this.feelHit(event.by, frame);
+          else if (event.by === ownId) this.markers.reticle.confirmHit();
           break;
         case 'structureHit':
-          if (event.by === ownId) this.markers.confirmHit(false);
+          if (event.by === ownId) this.markers.reticle.confirmHit();
           break;
         case 'aircraftDestroyed': {
-          if (event.by === ownId) this.markers.confirmHit(true);
+          if (event.by === ownId) this.markers.reticle.confirmKill(event.position);
           if (event.id === ownId) this.report(event.by === null ? t('You crashed') + lost : t('{0} shot you down', nameOf(event.by)), true);
-          else if (event.by === ownId) this.report(t('You shot down {0}', withArticle(nameOf(event.id))) + won, true);
+          else if (event.by === ownId) this.celebrate(t('{0} is down', nameOf(event.id)), won.trim());
           else this.report(event.by === null ? t('{0} crashed', nameOf(event.id)) : t('{0} shot down {1}', nameOf(event.by), withArticle(nameOf(event.id))), false);
           break;
         }
@@ -203,7 +141,7 @@ export class GameHUD {
           if (event.id === ownId) this.reward(event);
           break;
         case 'structureDestroyed':
-          if (event.by === ownId) this.markers.confirmHit(true);
+          if (event.by === ownId) this.markers.reticle.confirmKill(event.position);
           break;
         case 'objectiveCompleted':
           this.say(t('Objective complete'), true);
@@ -230,10 +168,13 @@ export class GameHUD {
   /** Says what a kill has given back, and lets the instruments light up that show it. */
   private reward(reward: Reward): void {
     this.say(describeReward(reward), true);
-    const lit = [reward.hull > 0 && this.hull.parentElement, reward.rounds > 0 && this.ammo.root, reward.rockets > 0 && this.rockets];
-    for (const instrument of lit) {
-      if (instrument) instrument.animate([{ filter: 'brightness(2.4)', scale: 1.12 }, { filter: 'none', scale: 1 }], { duration: 900, easing: 'ease-out' });
-    }
+    this.instruments.lightUp(reward);
+  }
+
+  private feelHit(by: string, frame: Frame): void {
+    this.hurtLevel = Math.min(1, this.hurtLevel + 0.4);
+    const attacker = frame.aircraft.find(({ id }) => id === by) ?? frame.structures.find(({ id }) => id === by);
+    if (attacker) this.markers.sting(by, attacker.position);
   }
 
   /** 0..1, how far the pilot's sight has gone in a hard turn. */
@@ -253,30 +194,12 @@ export class GameHUD {
     this.dim.style.opacity = this.strain.dimming.toFixed(2);
     // The dark ring closes in. Scaling needs no new painting.
     this.dim.style.scale = (2.1 - 1.1 * this.strain.dimming).toFixed(3);
-    this.markers.draw(frame, view, steering, dt);
+    this.markers.draw(frame, view, steering, this.size, dt);
     if (this.base) this.radar.draw(frame, this.base, dt);
     this.updateMission(frame.mission, frame.own?.aircraft.id);
-    if (frame.own) this.updateInstruments(frame.own);
+    if (frame.own) this.instruments.update(frame.own);
     this.alert.classList.toggle('danger', (frame.own?.threat != null && !frame.own.aircraft.hidden) || frame.own?.cover === 'betrayed');
     setText(this.alert, this.alertFor(frame, steering) || (steering.flaps && frame.own?.flapsHeldUp ? t('Too fast for flaps') : ''));
-  }
-
-  private updateInstruments(own: OwnFrame): void {
-    const { aircraft } = own;
-    this.speed.set(String(Math.round(aircraft.speed * 3.6)), aircraft.speed / 180);
-    this.ammo.set(String(own.ammo), own.ammo / own.maxAmmo, own.ammo < 80);
-    setText(this.altitude, String(Math.max(0, Math.round(own.altitude))));
-    setText(this.load, aircraft.load.toFixed(1));
-    this.load.parentElement?.classList.toggle('alarm', aircraft.load > 6);
-    this.throttle.style.width = `${Math.round(own.throttle * 100)}%`;
-    this.throttle.parentElement?.classList.toggle('alarm', own.braking);
-    this.flaps.set(aircraft.surfaces.flaps);
-    this.boost.style.width = `${Math.round(own.boostCharge * 100)}%`;
-    this.hull.style.width = `${Math.round(aircraft.health * 100)}%`;
-    this.hull.parentElement?.classList.toggle('alarm', aircraft.health < 0.35);
-    this.rockets.classList.toggle('homing', own.homing);
-    showPips(this.rockets, own.rockets, own.maxRockets);
-    showPips(this.smoke, own.smoke, own.maxSmoke);
   }
 
   /** Somebody flies another aircraft. In a tournament that is news for everybody. */
@@ -313,8 +236,12 @@ export class GameHUD {
     const counted = mission.total > 1 && !versus && mission.kind !== 'returnToBase';
     setText(this.progress, counted ? `${mission.done}/${mission.total}` : '');
     const self = mission.pilots.find((p) => p.id === ownId);
-    setText(this.note, ladder && self ? describeRung(ladder, self.points) : tell(mission.note));
-    setText(this.spares, mission.spares === null ? '' : t('{0} spare aircraft', mission.spares));
+    const clock = versus && !ladder ? (/^\d+:\d\d/.exec(mission.note)?.[0] ?? '') : '';
+    setText(this.clock, clock);
+    this.clock.classList.toggle('alarm', /^0:[0-2]/.test(clock));
+    this.banner.classList.toggle('duel', versus);
+    setText(this.note, ladder && self ? describeRung(ladder, self.points) : clock ? '' : tell(mission.note));
+    this.instruments.showSpares(mission.spares);
 
     const scoreOf = (p: PilotRecord): number => (versus ? p.points : p.kills);
     const text = mission.pilots.length > 1 ? JSON.stringify([mission.teams, mission.pilots.map((p) => [p.id, scoreOf(p)]), rivalry?.streaks, rivalry?.feuds]) : '';
@@ -367,6 +294,12 @@ export class GameHUD {
     setTimeout(() => line.remove(), MESSAGE_SECONDS * 1000);
   }
 
+  private celebrate(text: string, points: string): void {
+    const line = h('p', { className: 'kill' }, h('span', {}, text), points ? h('b', {}, points) : null);
+    this.messages.append(line);
+    setTimeout(() => line.remove(), KILL_MESSAGE_SECONDS * 1000);
+  }
+
   private report(text: string, own: boolean): void {
     const line = h('li', { className: own ? 'own' : '' }, text);
     this.feed.append(line);
@@ -383,12 +316,3 @@ const describeRung = (ladder: Ladder, points: number): string => {
 };
 
 const withArticle = (name: string): string => (name === t('Raider') ? t('a raider') : name);
-
-/** One mark for each rocket or smoke screen, faded when used. */
-const showPips = (box: HTMLElement, left: number, most: number): void => {
-  if (box.childElementCount !== most) {
-    box.style.setProperty('--columns', String(most > 8 ? 8 : Math.min(4, most)));
-    box.replaceChildren(...Array.from({ length: most }, () => h('i')));
-  }
-  [...box.children].forEach((pip, i) => pip.classList.toggle('spent', i >= left));
-};

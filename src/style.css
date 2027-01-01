@@ -1459,15 +1459,16 @@ kbd {
   color: var(--ivory);
   font-size: 17px;
   line-height: 1.35;
-  text-shadow: 0 1px 4px rgb(20 18 15 / 0.85);
+  /* Around the letters on all sides, to be read against clouds and sea. */
+  text-shadow: 0 0 2px rgb(20 18 15 / 0.9), 1px 1px 1px rgb(20 18 15 / 0.75), -1px -1px 1px rgb(20 18 15 / 0.45);
 }
 .hud::before {
   content: '';
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(to top, rgb(20 18 15 / 0.55), transparent 190px),
-    linear-gradient(to bottom, rgb(20 18 15 / 0.4), transparent 130px);
+    linear-gradient(to top, rgb(20 18 15 / 0.42), transparent 190px),
+    linear-gradient(to bottom, rgb(20 18 15 / 0.34), transparent 130px);
 }
 .hurt {
   opacity: 0;
@@ -1477,10 +1478,18 @@ kbd {
 .strain {
   background: radial-gradient(ellipse at center, rgb(4 7 10 / 0.08) 20%, rgb(4 7 10 / 0.28) 40%, rgb(4 7 10 / 0.64) 60%, rgb(4 7 10 / 0.86) 78%);
 }
+/* Drawn for 1440 x 810. GameHUD tells how large it is on this screen. */
+.corner,
+.side,
+.panel,
+.announcements,
+.alert {
+  zoom: var(--size);
+}
 .corner {
   position: absolute;
-  top: 22px;
-  left: 22px;
+  top: 18px;
+  left: 18px;
 }
 .radar {
   display: block;
@@ -1488,13 +1497,18 @@ kbd {
   height: 164px;
 }
 
-.objective {
+.announcements {
   position: absolute;
-  top: 20px;
+  top: 18px;
   left: 50%;
-  width: max-content;
-  max-width: calc(100% - 460px);
   translate: -50% 0;
+  display: grid;
+  justify-items: center;
+  gap: 24px;
+  width: max-content;
+  max-width: 62%;
+}
+.objective {
   text-align: center;
 }
 .objective p {
@@ -1515,11 +1529,35 @@ kbd {
   font-size: 16px;
 }
 
+.objective.duel > span,
+.objective.duel p,
+.objective.duel strong {
+  display: inline;
+  font-size: 17px;
+  font-weight: 500;
+}
+.objective.duel > span::after {
+  content: ', ';
+}
+.objective.duel strong {
+  display: inline-block;
+}
+.clock {
+  display: block;
+  font: 900 50px/1 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+.clock:empty {
+  display: none;
+}
+.clock.alarm {
+  color: var(--red);
+}
+.objective.duel small {
+  display: block;
+}
+
 .messages {
-  position: absolute;
-  top: 122px;
-  left: 0;
-  right: 0;
   display: grid;
   justify-items: center;
   gap: 6px;
@@ -1532,6 +1570,22 @@ kbd {
 }
 .messages .good {
   color: var(--signal);
+}
+.messages .kill {
+  display: flex;
+  font-size: 46px;
+  line-height: 60px;
+  text-shadow: none;
+  text-transform: uppercase;
+}
+.kill span {
+  padding: 0 20px;
+  background: var(--black);
+}
+.kill b {
+  padding: 0 18px;
+  background: var(--signal);
+  color: var(--black);
 }
 @keyframes arrive {
   from {
@@ -1626,122 +1680,249 @@ kbd {
 
 .panel {
   position: absolute;
-  bottom: 22px;
+  bottom: 20px;
   display: flex;
-  align-items: center;
-  gap: 18px;
+  align-items: end;
+}
+.panel b {
+  font-family: var(--display);
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
 }
 .panel.left {
-  left: 26px;
-}
-.panel.right {
-  right: 26px;
+  left: 18px;
+  gap: 20px;
 }
 .panel.middle {
   left: 50%;
   translate: -50% 0;
-  bottom: 30px;
-}
-.panel dl {
   display: grid;
-  grid-template-columns: auto 96px;
-  align-items: center;
-  gap: 2px 12px;
+  justify-items: center;
+  gap: 2px;
+}
+.panel.right {
+  right: 26px;
+  gap: 22px;
+}
+
+.dial {
+  position: relative;
+  width: 176px;
+  height: 176px;
+  text-align: center;
+  text-shadow: none;
+}
+.face {
+  position: absolute;
+  inset: 0;
+}
+.face .ground {
+  fill: rgb(20 18 15 / 0.8);
+}
+.face .rim,
+.face .charge,
+.face .ticks {
+  fill: none;
+  stroke: rgb(251 247 238 / 0.2);
+  stroke-width: 7;
+}
+.face .charge {
+  stroke: var(--signal);
+}
+.face .ticks {
+  stroke: var(--ivory);
+  stroke-width: 2;
+}
+.face .needle {
+  fill: var(--red);
+}
+.dial p {
+  position: absolute;
+  top: 84px;
+  left: 0;
+  right: 0;
   margin: 0;
+}
+.dial b {
+  display: block;
+  font-size: 47px;
+  line-height: 42px;
+}
+.dial span {
+  display: block;
+  font-size: 15px;
+  line-height: 18px;
+}
+.dial small {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 9px;
+  color: var(--signal);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.flight {
+  width: 158px;
+  margin-bottom: 10px;
+}
+.flight p {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin: 0;
+}
+.altitude b {
+  font-size: 50px;
+  line-height: 46px;
+}
+.altitude span {
+  font-size: 18px;
+  font-weight: 800;
+}
+.flight .extra {
+  align-items: center;
   font-size: 16px;
 }
-.panel dd {
-  margin: 0;
+.extra b {
+  font-size: 27px;
+  line-height: 30px;
 }
-.panel dd b {
-  font-size: 20px;
-  font-variant-numeric: tabular-nums;
+.extra.alarm b {
+  color: var(--red);
 }
-.flaps span {
+.wing {
+  width: 48px;
+  overflow: visible;
+  fill: rgb(251 247 238 / 0.6);
+}
+.wing .flap {
+  fill: var(--signal);
+}
+.lever {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  font-size: 15px;
 }
-.flaps svg {
-  width: 50px;
-  overflow: visible;
+.lever .bar {
+  flex: 1;
+  height: 10px;
+  background: rgb(20 18 15 / 0.62);
 }
-.flaps path {
-  fill: rgb(251 247 238 / 0.55);
+.lever.alarm .bar i {
+  background: var(--red);
 }
-.flaps .down .flap,
-.flaps .down b {
-  fill: var(--signal);
+.lever.boost {
+  display: none;
   color: var(--signal);
 }
+.jet .dial,
+.jet .altitude {
+  display: none;
+}
+.jet .flight {
+  width: 212px;
+  margin-left: 8px;
+}
+.jet .lever {
+  display: grid;
+  gap: 0;
+}
+.jet .lever .bar {
+  flex: none;
+}
+
 .hull {
-  width: 220px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.hull b {
+  min-width: 1.5em;
+  font-size: 40px;
+  line-height: 34px;
+  text-align: right;
+}
+.segments {
+  display: flex;
+  gap: 4px;
+  transform: skewX(-17deg);
+}
+.segments i {
+  width: 20px;
   height: 14px;
+  background: var(--ivory);
+  box-shadow: 0 0 0 1px rgb(20 18 15 / 0.6);
 }
-.boost i {
-  background: var(--signal);
+.middle.alarm b {
+  color: var(--red);
 }
-.bar.alarm i {
+.middle.alarm .segments i:not(.spent) {
   background: var(--red);
 }
 .spares:empty {
   display: none;
 }
 
-.reading {
-  width: 168px;
-}
-.reading p {
-  display: flex;
-  align-items: baseline;
+.stores {
+  display: grid;
   gap: 8px;
-  margin: 0 0 4px;
+  margin-bottom: 30px;
+  font-size: 15px;
 }
-.reading b {
-  min-width: 1.45em;
-  font: 900 72px/0.78 var(--display);
-  font-variant-numeric: tabular-nums;
-}
-.reading .bar {
-  height: 8px;
-}
-.reading.ammo .bar i {
-  background: var(--signal);
-}
-.reading.alarm b {
-  color: var(--red);
-}
-.reading.alarm .bar i {
-  background: var(--red);
-}
-
-.load {
+.ammo {
   display: grid;
   justify-items: end;
-  gap: 6px;
-  font-size: 16px;
+  font-size: 15px;
 }
-.pips {
+.ammo > b {
+  font-size: 80px;
+  line-height: 62px;
+}
+.panel .pips {
   display: grid;
-  grid-template-columns: repeat(var(--columns), 9px);
+  grid-template-columns: repeat(var(--columns), auto);
+  justify-content: start;
   gap: 5px;
 }
 .pips i {
   width: 9px;
-  height: 13px;
-  border-radius: 50%;
-  background: var(--ivory);
-}
-.pips.rockets i {
   height: 20px;
-  border-radius: 9px 9px 0 0 / 12px 12px 0 0;
+  border-radius: 9px 9px 0 0 / 13px 13px 0 0;
+  background: var(--ivory);
+  box-shadow: 0 0 0 1px rgb(20 18 15 / 0.6);
+}
+.pips.smoke i {
+  height: 9px;
+  border-radius: 50%;
 }
 .pips.homing i {
-  height: 32px;
+  width: 16px;
+  height: 42px;
+  border-radius: 0;
+  box-shadow: none;
+  clip-path: polygon(50% 0, 73% 16%, 73% 80%, 100% 100%, 0 100%, 27% 80%, 27% 16%);
+}
+.panel .pips.belt {
+  gap: 3px;
+  margin-top: 8px;
+}
+.pips.belt i {
+  width: 7px;
+  height: 22px;
+  background: var(--signal);
+}
+.right.alarm .ammo b {
+  color: var(--red);
+}
+.right.alarm .belt i:not(.spent) {
   background: var(--red);
 }
-.pips.pips .spent {
-  background: rgb(251 247 238 / 0.2);
+.panel.panel .spent {
+  background: rgb(20 18 15 / 0.55);
+  box-shadow: none;
 }
 
 /* Touch controls */
@@ -1767,16 +1948,52 @@ kbd {
   border-radius: 50%;
   background: rgb(20 18 15 / 0.3);
   pointer-events: none;
-  opacity: 0.6;
 }
-.touch-stick.held {
-  opacity: 1;
+/* The hull on an arc above the thumb, in ten parts. */
+.touch-stick::before {
+  content: '';
+  position: absolute;
+  inset: -16px;
+  border-radius: 50%;
+  background: conic-gradient(from 240deg, var(--ivory) calc(var(--left, 1) * 240deg), rgb(20 18 15 / 0.6) 0 240deg, transparent 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 9px), #000 calc(100% - 8px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 9px), #000 calc(100% - 8px));
+}
+.touch-stick.alarm::before {
+  background: conic-gradient(from 240deg, var(--red) calc(var(--left, 1) * 240deg), rgb(20 18 15 / 0.6) 0 240deg, transparent 0);
+}
+@supports (mask-composite: intersect) {
+  .touch-stick::before {
+    mask:
+      radial-gradient(farthest-side, transparent calc(100% - 9px), #000 calc(100% - 8px)),
+      repeating-conic-gradient(from 240deg, #000 0 22deg, transparent 0 24deg);
+    mask-composite: intersect;
+  }
+}
+.touch-stick span {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  translate: -50% 0;
+  font-size: 15px;
+  line-height: 22px;
+  white-space: nowrap;
+  text-shadow: 0 0 3px rgb(20 18 15);
+}
+.touch-stick b {
+  font: 900 25px/22px var(--display);
+}
+.touch-stick.alarm b {
+  color: var(--red);
 }
 .touch-stick i {
   position: absolute;
   inset: 36px;
   border-radius: 50%;
-  background: rgb(251 247 238 / 0.8);
+  background: rgb(251 247 238 / 0.5);
+}
+.touch-stick.held i {
+  background: rgb(251 247 238 / 0.85);
 }
 .touch-button {
   position: absolute;
@@ -1787,8 +2004,10 @@ kbd {
   border-radius: 50%;
   background: rgb(20 18 15 / 0.62);
   box-shadow: inset 0 0 0 2px rgb(251 247 238 / 0.75);
+  justify-items: center;
   text-align: center;
   font-size: 16px;
+  line-height: 1.15;
   font-weight: 800;
   touch-action: none;
 }
@@ -1800,13 +2019,46 @@ kbd {
   background: var(--signal);
   color: var(--black);
 }
+/* What is left closes the ring. */
+.touch-button:is(.fire, .rocket, .smoke, .boost) {
+  box-shadow: none;
+}
+.touch-button:is(.fire, .rocket, .smoke, .boost)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(var(--ring, var(--ivory)) calc(var(--left, 1) * 1turn), rgb(251 247 238 / 0.16) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 6px), #000 calc(100% - 5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 6px), #000 calc(100% - 5px));
+}
+.touch-button:is(.fire, .boost) {
+  --ring: var(--signal);
+}
+.touch-button svg {
+  width: 24px;
+  height: 24px;
+  fill: currentColor;
+}
+.touch-button span {
+  font-size: 13px;
+}
+.touch-button.fire span {
+  display: none;
+}
+.touch-button.fire svg {
+  width: 36px;
+  height: 36px;
+}
+.touch-button.fire b {
+  font: 900 27px/24px var(--display);
+  font-variant-numeric: tabular-nums;
+}
 .touch-button.fire {
   right: calc(22px + env(safe-area-inset-right));
   bottom: 26px;
   width: 98px;
   height: 98px;
-  font-size: 20px;
-  box-shadow: inset 0 0 0 4px var(--signal);
 }
 .touch-button.rocket {
   right: calc(130px + env(safe-area-inset-right));
@@ -1894,59 +2146,29 @@ kbd {
   }
 }
 
-/* Room for the flap gauge next to the hull. */
-@media (max-width: 1150px) {
-  .panel.middle > span:first-child {
-    display: none;
-  }
-  .hull {
-    width: 130px;
-  }
-}
-@media (max-width: 900px) {
-  .corner,
-  .side {
-    zoom: 0.72;
-  }
-  .panel.left dl,
-  .panel.middle span {
-    display: none;
-  }
-  .panel.left,
-  .panel.right {
-    zoom: 0.8;
-  }
-  .hull {
-    width: 22vw;
-  }
-  .objective {
-    max-width: calc(100% - 290px);
-  }
-  .objective p {
-    font-size: 18px;
-  }
-}
-/* While the thumbs steer, the instruments move to the middle of the lower edge. */
+/* While the thumbs steer, the controls themselves show what is left. */
 .hud:has(+ .touch:not([hidden])) {
   .corner {
     top: 12px;
     left: calc(12px + env(safe-area-inset-left));
     zoom: 0.62;
   }
+  .announcements,
+  .alert {
+    zoom: 1;
+  }
   .side {
     top: 80px;
     right: calc(14px + env(safe-area-inset-right));
     zoom: 0.8;
   }
-  .objective {
+  .announcements {
     top: 10px;
+    gap: 8px;
     max-width: calc(100% - 380px);
   }
   .objective p {
     font-size: 17px;
-  }
-  .messages {
-    top: 92px;
   }
   /* Four pilots fit above the buttons. */
   .scores .rest {
@@ -1965,35 +2187,68 @@ kbd {
   .messages p {
     font-size: 22px;
   }
+  .messages .kill {
+    font-size: 27px;
+    line-height: 36px;
+  }
+  .kill span,
+  .kill b {
+    padding: 0 12px;
+  }
+  .objective.duel > span,
+  .objective.duel p {
+    display: none;
+  }
+  .clock {
+    font-size: 32px;
+  }
   .alert {
     bottom: 92px;
     font-size: 17px;
   }
-  .panel.left dl,
-  .panel.middle span {
+  .panel {
+    zoom: 1;
+  }
+  .panel.right,
+  .panel.middle,
+  .face,
+  .dial small,
+  .flight .extra,
+  .lever {
     display: none;
   }
-  .panel.left,
-  .panel.right {
-    zoom: 1;
-    bottom: 26px;
-    scale: 0.52;
-    transform-origin: bottom;
-  }
   .panel.left {
-    left: calc(50% - 132px);
-    transform-origin: 50% 100%;
-  }
-  .panel.right {
-    right: auto;
-    left: calc(50% - 40px);
-  }
-  .panel.middle {
+    left: 50%;
     bottom: 12px;
+    gap: 18px;
+    translate: -50% 0;
   }
-  .hull {
-    width: 150px;
-    height: 8px;
+  .dial,
+  .flight {
+    width: auto;
+    height: auto;
+    margin: 0;
+  }
+  .jet .dial,
+  .jet .altitude {
+    display: flex;
+  }
+  .dial p {
+    position: static;
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    text-shadow: 0 0 3px rgb(20 18 15);
+  }
+  .dial b,
+  .altitude b {
+    font-size: 29px;
+    line-height: 26px;
+  }
+  .dial span,
+  .altitude span {
+    font-size: 14px;
+    font-weight: 500;
   }
 }
 @media (orientation: portrait) {
@@ -2010,22 +2265,15 @@ kbd {
     right: calc(95px + env(safe-area-inset-right));
   }
   .hud:has(+ .touch:not([hidden])) {
-    .objective {
+    .announcements {
       top: 122px;
       max-width: calc(100% - 24px);
-    }
-    .messages {
-      top: 200px;
     }
     .side {
       top: 280px;
     }
-    .panel.left,
-    .panel.right {
-      bottom: 266px;
-    }
-    .panel.middle {
-      bottom: 252px;
+    .panel.left {
+      bottom: 262px;
     }
     .alert {
       bottom: 340px;
@@ -2039,13 +2287,6 @@ kbd {
   }
   .scores .team:not(:first-child) {
     margin-top: 0;
-  }
-}
-
-/* The rocket button covers the word behind the number. */
-@media (max-width: 760px) {
-  .hud:has(+ .touch:not([hidden])) .reading.ammo span {
-    display: none;
   }
 }
 
