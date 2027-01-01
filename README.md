@@ -57,7 +57,7 @@ You can choose between seven aircraft:
 | --- | --- |
 | Kestrel | Good at everything, 8 plain rockets |
 | Swift | Fast and nimble, but fragile. Has to come close (600 m), 4 plain rockets |
-| Heron | Tough and slow to turn, 16 plain rockets |
+| Heron | Tough and slow to turn. Its guns reach 800 m, and it carries 16 plain rockets |
 | F-16 | Fast jet with four homing rockets. Light armour, and it turns wide |
 | Spitfire | Turns tightest of all and its cannon hit hard from up to 850 m. Light armour, little ammunition, 4 plain rockets |
 | Bf 109 | Gains speed quickly. One precise cannon in the nose that reaches 850 m, 4 plain rockets. Light armour, and it turns wider than a Spitfire |

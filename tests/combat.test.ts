@@ -123,6 +123,8 @@ describe('machine gun', () => {
     // A round also has the speed of the aircraft, so it flies somewhat past the range of the gun.
     expect(hits('swift', 950)).toBe(false);
     expect(hits('spitfire', 950)).toBe(true);
+    expect(hits('heron', 980)).toBe(true);
+    expect(hits('kestrel', 980)).toBe(false);
     expect(hits('bf109', 950)).toBe(true);
   });
 
