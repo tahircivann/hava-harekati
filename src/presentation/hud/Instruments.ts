@@ -2,7 +2,7 @@ import type { OwnFrame } from '../../application/Frame';
 import { clamp } from '../../domain/shared/math';
 import { h, setText } from '../dom';
 import { label, t } from '../language/language';
-import { sightOf } from './gunsight';
+import { isJet } from './gunsight';
 
 const SVG = 'http://www.w3.org/2000/svg';
 /** The dial goes three quarters round, from the lower left to this speed in km/h. */
@@ -157,7 +157,7 @@ export class Instruments {
 
   update(own: OwnFrame): void {
     const { aircraft } = own;
-    const jet = sightOf(aircraft.model) === 'jet';
+    const jet = isJet(aircraft.model);
     // A jet shows its speed and height in front of the pilot, unless the buttons of a touch screen are there.
     this.left.classList.toggle('jet', jet);
     this.boost.set(own.boostCharge);

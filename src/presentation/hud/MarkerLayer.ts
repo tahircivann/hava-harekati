@@ -5,7 +5,7 @@ import { h } from '../dom';
 import { liveryOf } from '../liveries';
 import { t } from '../language/language';
 import { isNemesis, tagOf } from '../rivalry';
-import { sightOf } from './gunsight';
+import { isJet } from './gunsight';
 import { drawFlightScales, drawSeeker } from './JetDisplay';
 import { arrowHead, circle, corners, diamond, IVORY, Pen, PINK, RED, YELLOW } from './Pen';
 import { Reticle } from './Reticle';
@@ -95,17 +95,17 @@ export class MarkerLayer {
     });
     this.names.length = 0;
     for (const { other } of others) if (other.faction === faction) this.drawFriend(other, frame, view);
-    for (const { other, range } of enemies) this.drawHostile(other, range, frame, own, view, solution?.target.id === other.id);
+    for (const { other, range } of enemies) this.drawHostile(other, range, frame, own, view, solution?.target.id === other.id && isJet(own.aircraft.model));
     this.drawArrows(enemies.filter(({ other }) => !markers.some((marker) => distance(marker, other.position) < 25)), view, steering.usesTouch);
     this.drawRocketSight(own, view);
     this.drawRockets(frame, own, view);
-    if (sightOf(own.aircraft.model) === 'jet') {
+    if (isJet(own.aircraft.model)) {
       // On a touch screen the buttons are in the way. The numbers stand below then.
       if (!steering.usesTouch) drawFlightScales(this.pen, own, nose, size, this.width, this.height);
       if (nose.inFront) drawSeeker(this.pen, g, frame, own, view, nose, size, this.height);
     }
     if (nose.inFront) this.reticle.draw(this.pen, own, nose, solution, view, size, dt);
-    if (steering.aim) this.drawAim(steering.aim, own, view);
+    if (steering.aim) this.drawAim(steering.aim, own, view, nose);
     else this.drawStick(steering.stick);
     this.drawStings(own, dt);
   }
@@ -123,7 +123,7 @@ export class MarkerLayer {
     this.g.setTransform(ratio, 0, 0, ratio, 0, 0);
   }
 
-  /** `framed`: the sight is on it, so it needs no corners of its own. */
+  /** `framed`: the sight of a jet is on it, so it needs no corners of its own. */
   private drawHostile(target: AircraftFrame, range: number, { mission }: Frame, own: OwnFrame, view: ViewProjection, framed: boolean): void {
     const { pen, size } = this;
     const p = view(target.position);
@@ -134,7 +134,7 @@ export class MarkerLayer {
     const sought = own.lock?.targetId === target.id;
     pen.faded(range < 1200 || framed ? 1 : 0.8, () => {
       if (!framed && !sought) pen.line(colour, 2.2 * size, corners(p.x, p.y, s, s * 0.45));
-      let y = p.y - Math.max(framed ? this.reticle.reach : s, sought ? 48 * size : 0) - 12 * size;
+      let y = p.y - Math.max(framed ? 26 * size : 0, s, sought ? 48 * size : 0) - 12 * size;
       if (target.health < 1 || framed) {
         const half = 21 * size;
         pen.line(colour, 3.4 * size, (g) => {
@@ -232,10 +232,17 @@ export class MarkerLayer {
     }
   }
 
-  /** Where the mouse points and the aircraft is heading. The sight of the guns follows it. */
-  private drawAim(aim: AimPoint, own: OwnFrame, view: ViewProjection): void {
+  /** Where the mouse points and the aircraft is heading. The crosshair follows it. */
+  private drawAim(aim: AimPoint, own: OwnFrame, view: ViewProjection, nose: ScreenPoint): void {
     const p = view(addScaled(own.aircraft.position, forwardOf({ ...aim, bank: 0 }), 420));
     if (!p.inFront) return;
+    if (!isJet(own.aircraft.model)) {
+      // Once the nose has arrived there is nothing more to show.
+      const apart = Math.hypot(p.x - nose.x, p.y - nose.y);
+      this.pen.faded(clamp(apart / (30 * this.size), 0.3, 0.85), () => this.pen.line(YELLOW, 1.6 * this.size, circle(p.x, p.y, 25 * this.size)));
+      return;
+    }
+    // The display of a jet has enough circles.
     const s = 13 * this.size;
     this.pen.line(IVORY, 2.2 * this.size, (g) => {
       for (const side of [-1, 1]) {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AircraftFrame, OwnFrame } from '../src/application/Frame';
 import { interceptPoint } from '../src/domain/shared/ballistics';
 import { addScaled, distance, forwardOf, normalize, subtract, vec3, ZERO, type Vec3 } from '../src/domain/shared/math';
-import { sightOf, solveGunsight } from '../src/presentation/hud/gunsight';
+import { solveGunsight } from '../src/presentation/hud/gunsight';
 
 const SHOT_SPEED = 600;
 const RANGE = 850;
@@ -19,6 +19,7 @@ describe('gunsight', () => {
     const lead = interceptPoint(ZERO, SHOT_SPEED, target.position, target.velocity)!;
     const solution = solveGunsight(pilot(lead.point), [target], null)!;
     expect(distance(solution.mark, target.position)).toBeLessThan(0.01);
+    expect(distance(solution.lead, lead.point)).toBeLessThan(0.01);
     expect(solution.onTarget).toBe(true);
   });
 
@@ -64,9 +65,5 @@ describe('gunsight', () => {
     const round = addScaled(ZERO, forwardOf(own.aircraft.attitude), SHOT_SPEED * time);
     const miss = subtract(round, addScaled(target.position, target.velocity, time));
     expect(distance(subtract(mark, target.position), miss)).toBeLessThan(0.01);
-  });
-
-  it('gives each aircraft the sight of its time', () => {
-    expect([sightOf('spitfire'), sightOf('bf109'), sightOf('kaan')]).toEqual(['gyro', 'revi', 'jet']);
   });
 });

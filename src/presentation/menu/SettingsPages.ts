@@ -7,10 +7,10 @@ import type { Drawer } from './Drawer';
 import { button, choiceRow, copyButton, scrolling, switchRow } from './parts';
 
 const KEYS: readonly (readonly [Phrase, Phrase])[] = [
-  ['Mouse', 'Aim: the aircraft flies to the white corners'],
+  ['Mouse', 'Aim: the aircraft flies to where you point'],
   ['A / D', 'Roll left or right: hold to spin right round'],
   ['Arrows', 'Stick: turn, climb, dive, loop'],
-  ['Left button or F', 'Machine gun: lay the sight on the enemy. When it turns bold, you hit'],
+  ['Left button or F', 'Machine gun: put the white crosshair on the yellow circle ahead of the enemy. In a jet, put the yellow circle on the enemy'],
   ['Right button or B', 'Rocket: flies to where the nose points, or to a locked target from the F-16 and the KAAN'],
   ['R', 'Smoke: hides you and shakes off rockets'],
   ['W / S', 'Throttle'],

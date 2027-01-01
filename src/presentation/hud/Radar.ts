@@ -4,7 +4,7 @@ import type { Runway } from '../../domain/world/maps/WorldMap';
 import { h } from '../dom';
 import { t } from '../language/language';
 import { liveryOf } from '../liveries';
-import { sightOf } from './gunsight';
+import { isJet } from './gunsight';
 import { GREEN, IVORY, RED, YELLOW } from './Pen';
 import { Sightings } from './Sightings';
 
@@ -42,7 +42,7 @@ export class Radar {
       return reach > limit ? { x: (x / reach) * limit, y: (y / reach) * limit, outside: true } : { x, y, outside: false };
     };
 
-    const jet = sightOf(own.model) === 'jet';
+    const jet = isJet(own.model);
     const frameColour = jet ? GREEN : IVORY;
     const rim = (): void => {
       g.beginPath();

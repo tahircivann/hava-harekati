@@ -202,13 +202,14 @@ export const TURKISH = {
   'Report a problem': 'Sorun bildir',
 
   Mouse: 'Fare',
-  'Aim: the aircraft flies to the white corners': 'Nişan: uçak beyaz köşelere doğru uçar',
+  'Aim: the aircraft flies to where you point': 'Nişan: uçak gösterdiğin yere doğru uçar',
   'A / D': 'A / D',
   'Roll left or right: hold to spin right round': 'Sola veya sağa yat: basılı tutarsan kendi etrafında döner',
   Arrows: 'Ok tuşları',
   'Stick: turn, climb, dive, loop': 'Kumanda kolu: dön, tırman, dal, takla at',
   'Left button or F': 'Sol tuş veya F',
-  'Machine gun: lay the sight on the enemy. When it turns bold, you hit': 'Makineli tüfek: nişanı düşmanın üstüne getir, kalınlaşınca vurursun',
+  'Machine gun: put the white crosshair on the yellow circle ahead of the enemy. In a jet, put the yellow circle on the enemy':
+    'Makineli tüfek: beyaz nişangâhı düşmanın önündeki sarı yuvarlağa getir. Jetlerde sarı yuvarlağı düşmanın üstüne getir',
   'Right button or B': 'Sağ tuş veya B',
   'Rocket: flies to where the nose points, or to a locked target from the F-16 and the KAAN': 'Füze: burnun gösterdiği yere gider, F-16 ve KAAN’da kilitlenen hedefe gider',
   R: 'R',
