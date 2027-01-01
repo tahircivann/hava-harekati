@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { AIRCRAFT_SPECS, HOMING_ROCKET, PLAIN_ROCKET, PLAYER_MODELS, type PlayerModel } from '../src/domain/aircraft/AircraftSpec';
+import { AIRCRAFT_SPECS, PLAIN_ROCKET, PLAYER_MODELS, type PlayerModel } from '../src/domain/aircraft/AircraftSpec';
 import { DamageResolver } from '../src/domain/combat/DamageResolver';
 import { ProjectileSystem } from '../src/domain/combat/ProjectileSystem';
 import { AIM_ASSIST, WeaponSystem } from '../src/domain/combat/WeaponSystem';
@@ -108,6 +108,24 @@ describe('machine gun', () => {
     expect(world.nearestHostile(shooter.position, GUARD, 5000)).toBeNull();
   });
 
+  it('reaches farther from a Spitfire than from a Swift', () => {
+    const hits = (model: PlayerModel, gap: number): boolean => {
+      const { projectiles, weapons, damage, add } = setUp();
+      const shooter = add('me', GUARD, vec3(0, 600, 0), 0, model);
+      const target = add('foe', RAIDERS, vec3(0, 600, -gap), Math.PI / 2, 'pelican');
+      for (let i = 0; i < 300; i++) {
+        weapons.update(shooter, { ...NEUTRAL_INPUT, fire: i < 120 }, AIM_ASSIST.none, 1 / 60);
+        for (const impact of projectiles.step(1 / 60)) damage.resolveImpact(impact);
+      }
+      return target.loadout.health < target.spec.maxHealth;
+    };
+    expect(hits('swift', 500)).toBe(true);
+    // A round also has the speed of the aircraft, so it flies somewhat past the range of the gun.
+    expect(hits('swift', 950)).toBe(false);
+    expect(hits('spitfire', 950)).toBe(true);
+    expect(hits('bf109', 950)).toBe(true);
+  });
+
   it('gives the kill to the attacker when somebody hit flies into the ground, but not much later', () => {
     const { projectiles, damage, add, events } = setUp();
     const ground = { id: null, surface: 'ground', point: vec3(0, 0, 0) } as const;
@@ -212,12 +230,12 @@ describe('plain rockets', () => {
 
 describe('rockets and smoke', () => {
   /** An F-16 behind a Kestrel. `course` steers the target, `smokeAt` is when it hides. */
-  const chase = (course: (seconds: number) => Partial<ControlInput>, smokeAt = Infinity, hold = 1.3, prey: PlayerModel = 'kestrel') => {
+  const chase = (course: (seconds: number) => Partial<ControlInput>, smokeAt = Infinity, hold = 1.3, prey: PlayerModel = 'kestrel', hunter: PlayerModel = 'f16', gap = 600) => {
     const { projectiles, collision, weapons, damage, add, events } = setUp();
-    const jet = add('jet', GUARD, vec3(0, 900, 0), 0, 'f16');
-    const target = add('foe', RAIDERS, vec3(0, 900, -600), 0, prey);
+    const jet = add('jet', GUARD, vec3(0, 900, 0), 0, hunter);
+    const target = add('foe', RAIDERS, vec3(0, 900, -gap), 0, prey);
     let fired = false;
-    for (let t = 0; t < 9; t += 1 / 60) {
+    for (let t = 0; t < 13; t += 1 / 60) {
       jet.fly({ ...NEUTRAL_INPUT, throttle: 1 }, 1 / 60);
       target.fly({ ...NEUTRAL_INPUT, throttle: 1, ...(fired ? course(t) : {}) }, 1 / 60);
       for (const a of [jet, target]) collision.placeAircraft(a.id, a.spec.hull, a.position, a.flight.attitude);
@@ -239,8 +257,23 @@ describe('rockets and smoke', () => {
     expect(jet.loadout.rockets).toBe(3);
   });
 
+  it('lock on farther away from an F-16 than from a KAAN', () => {
+    expect(chase(() => ({}), Infinity, 1.3, 'kestrel', 'kaan', 1540).at).toBeNull();
+    expect(chase(() => ({}), Infinity, 1.3, 'kestrel', 'kaan', 1400).at).toBe('foe');
+    expect(chase(() => ({}), Infinity, 1.3, 'kestrel', 'f16', 1700).at).toBeNull();
+  });
+
+  it('catch whoever just flies on, even from far away, but not who boosts away', () => {
+    const calm = chase(() => ({}), Infinity, 1.3, 'kestrel', 'f16', 1540);
+    expect(calm.at).toBe('foe');
+    expect(calm.target.alive).toBe(false);
+    const quick = chase(() => ({ boost: true }), Infinity, 1.3, 'f16', 'f16', 1540);
+    expect(quick.at).toBe('foe');
+    expect(quick.target.alive).toBe(true);
+  });
+
   it('bring down any aircraft with one hit', () => {
-    for (const { maxHealth } of Object.values(AIRCRAFT_SPECS)) expect(HOMING_ROCKET.damage).toBeGreaterThanOrEqual(maxHealth);
+    for (const { maxHealth } of Object.values(AIRCRAFT_SPECS)) expect(AIRCRAFT_SPECS.f16.rocket!.damage).toBeGreaterThanOrEqual(maxHealth);
   });
 
   it('fly straight without a lock', () => {

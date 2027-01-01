@@ -100,7 +100,7 @@ Missions have a limited number of spare aircraft. Dogfights and team battles do 
 
 ## Rockets and smoke
 
-`WeaponSystem.seek` keeps the `lock` of every aircraft with homing rockets: the hostile nearest to the nose, in reach and with a clear view. `ProjectileSystem.guide` turns the rocket as fast as `ROCKET_TURN` allows, so a hard turn at the right moment escapes it. Buildings can only be locked in missions, because in battles the base belongs to everybody.
+`WeaponSystem.seek` keeps the `lock` of every aircraft with homing rockets: the hostile nearest to the nose, in reach and with a clear view. `RocketSpec.reach` and `GunSpec.range` say how far the weapons of an aircraft go; how long a round or a rocket flies follows from them. `ProjectileSystem.guide` turns the rocket as fast as `ROCKET_TURN` allows, so a hard turn at the right moment escapes it. Buildings can only be locked in missions, because in battles the base belongs to everybody.
 
 An aircraft in smoke or in a storm cloud is `hidden`: no lock, no aim assist, no marker or radar for enemies, and AI pilots and flak hold their fire. A rocket that loses its target strays off course and never finds it again.
 
@@ -137,6 +137,7 @@ Raise `PROTOCOL_VERSION` in `src/application/protocol.ts` whenever messages or r
 - Beyond that distance an aircraft is one simple piece instead of about fifteen, and woods consist of simple trees. `rendering/simplify.ts` makes both from the full models when they are first needed, so there are no extra files.
 - Ground and sea get their fine structure from one small noise texture made at start-up (`rendering/detail.ts`), so there are no images to download.
 - `rendering/haze.ts` replaces three's fog for all materials. Sea and land must use the same haze, or a seam shows at the horizon.
+- `rendering/Shade.ts` keeps the sun away from valleys and from places under a cloud. The sun does not move during a battle, so `relief.ts` computes once, at its start, up to which height the mountains shade every point of the map. The shadows of the clouds are one small texture that drifts with them. Land and sea look both up for every pixel, smaller things for every corner. Every material that the sun lights has to call `receiveShade`, or it shines in the dark. The sharp shadows right around the aircraft still come from three's shadow map.
 - Panel lines, worn paint and camouflage of aircraft are drawn by the shader in `skinShader.ts`, so models need no textures. `AircraftSkin.ts` gives every aircraft its own damage and places of hits, with one shader program for all. The names of the GLB materials decide what is camouflaged or bare metal. An object called `Canopy` is see-through.
 - `rendering/BodyMotion.ts` rocks and shakes the drawn body of an aircraft by a degree or two. Guns, crosshair, camera and collisions use the true pose and must keep doing so. The camera distance does not change with speed either, the own aircraft pulls ahead a little instead.
 - `rendering/Wrecks.ts` lets shot-down aircraft fall in one of three ways (`fall.ts`). `breakWing.ts` cuts the wings off the normal model, so new aircraft need nothing extra. A rocket, and now and then a gun, breaks an aircraft into nose, trunk, tail and wings at once (`breakApart`). The cutting is done when an aircraft appears, one per picture, so that nothing stalls when it is shot down.

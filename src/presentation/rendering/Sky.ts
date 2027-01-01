@@ -20,7 +20,9 @@ import { createRandom } from '../../domain/shared/random';
 import { CLOUD_TOP } from '../../domain/world/weather';
 import type { Atmosphere } from './atmosphere';
 import type { Light } from './Light';
+import { castShade, shadeUniforms, strengthenShade, WIND, type CloudPuff } from './Shade';
 import { Sprites } from './Sprites';
+import type { Terrain } from '../../domain/world/Terrain';
 
 export const FOG_NEAR = 1400;
 export const FOG_FAR = 6800;
@@ -139,7 +141,7 @@ export class Sky {
   }
 
   /** `lights` are all that the day may bring, as in a storm. The first one is there at the beginning. */
-  begin(atmosphere: Atmosphere, lights: readonly [Light, ...Light[]], overcast: boolean): void {
+  begin(terrain: Terrain, atmosphere: Atmosphere, lights: readonly [Light, ...Light[]], overcast: boolean): void {
     const elevation = (atmosphere.sunElevation * Math.PI) / 180;
     const azimuth = (atmosphere.sunAzimuth * Math.PI) / 180;
     this.sunDirection.set(
@@ -153,7 +155,8 @@ export class Sky {
     this.paint(lights[0]);
     this.reflect(lights[0]);
     if (overcast) this.placeWisps(lights.at(-1)!);
-    else this.placeClouds(lights[0].cloudTop, lights[0].cloudBase);
+    // In a storm there is no sun below the clouds, and above them they lie in the sun themselves.
+    castShade(terrain, this.sunDirection, overcast ? [] : this.placeClouds(lights[0].cloudTop, lights[0].cloudBase));
   }
 
   /** Cheap enough for every frame. */
@@ -170,6 +173,7 @@ export class Sky {
     this.ambient.color.copy(light.skyLight);
     this.ambient.groundColor.copy(light.groundLight);
     this.ambient.intensity = light.ambientIntensity;
+    strengthenShade(light.glare);
     this.fog.color.copy(light.horizon);
     this.fog.near = light.fogNear;
     this.fog.far = light.fogFar;
@@ -211,7 +215,12 @@ export class Sky {
     this.sun.position.copy(focus).addScaledVector(this.sunDirection, 800);
   }
 
-  private placeClouds(top: Color, base: Color): void {
+  /** The wind takes the clouds and their shadows along. */
+  drift(dt: number): void {
+    shadeUniforms.uCloudDrift.value.addScaledVector(WIND, dt);
+  }
+
+  private placeClouds(top: Color, base: Color): readonly CloudPuff[] {
     const random = createRandom(12);
     const colour = new Color();
     const puffs: { x: number; y: number; z: number; size: number; shade: number }[] = [];
@@ -240,6 +249,7 @@ export class Sky {
       this.clouds.set(i, p.x, p.y, p.z, p.size * 1.25, colour, 0.72, 0, random() * 6);
     });
     this.clouds.commit(Math.min(900, puffs.length));
+    return puffs;
   }
 
   /** Heads of cloud that stick out of the closed layer, in the sun. */

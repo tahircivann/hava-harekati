@@ -3,6 +3,7 @@ import type { AircraftFrame } from '../../application/Frame';
 import type { GameEvent } from '../../domain/shared/events';
 import { clamp, distance, dot, rotateByAttitude, subtract, vec3, type Vec3 } from '../../domain/shared/math';
 import { createRandom } from '../../domain/shared/random';
+import { receiveShade } from './Shade';
 import { MAX_HITS, paintSkin } from './skinShader';
 
 /** Set by the renderer before the first aircraft appears. */
@@ -56,6 +57,7 @@ export class AircraftSkin {
     if (skinDetail.fine) material.defines!.FINE_SKIN = '';
     material.customProgramCacheKey = () => 'aircraft';
     material.onBeforeCompile = (shader) => {
+      receiveShade(shader);
       Object.assign(shader.uniforms, {
         uGlow: glow,
         uDetail: detail,

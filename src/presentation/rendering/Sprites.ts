@@ -13,6 +13,7 @@ import {
   type Texture,
   type Vector3,
 } from 'three';
+import { CLOUD_FIELD, shadeUniforms } from './Shade';
 
 const vertexShader = /* glsl */ `
   attribute vec4 aPlace;   // xyz, size
@@ -23,17 +24,27 @@ const vertexShader = /* glsl */ `
   varying float vGlow;
   varying float vDepth;
   #ifdef CLOUD
+    const float FIELD = ${CLOUD_FIELD.toFixed(1)};
     uniform vec3 uSunDirection;
+    uniform vec2 uCloudDrift;
     varying vec2 vSeed;
     varying vec3 vToSun;
   #endif
   void main() {
     float c = cos(aLook.y);
     float s = sin(aLook.y);
-    vec4 view = viewMatrix * vec4(aPlace.xyz, 1.0);
+    vec3 place = aPlace.xyz;
+    #ifdef CLOUD
+      place.xz = mod(place.xz + uCloudDrift + FIELD * 0.5, FIELD) - FIELD * 0.5;
+    #endif
+    vec4 view = viewMatrix * vec4(place, 1.0);
     view.xy += mat2(c, s, -s, c) * position.xy * aPlace.w;
     vUv = position.xy * 2.0;
     vColour = aColour;
+    #ifdef CLOUD
+      // Nobody sees them jump from one side of the field to the other.
+      vColour.a *= smoothstep(0.0, 700.0, FIELD * 0.5 - max(abs(place.x), abs(place.z)));
+    #endif
     vGlow = aLook.x;
     vDepth = -view.z;
     #ifdef CLOUD
@@ -123,7 +134,7 @@ export class Sprites {
       fragmentShader,
       defines: cloud ? { CLOUD: '', ...(cloud.simple && { SIMPLE: '' }) } : {},
       uniforms: {
-        ...(cloud && { uDetail: { value: cloud.detail }, uSunDirection: { value: cloud.sunDirection } }),
+        ...(cloud && { uDetail: { value: cloud.detail }, uSunDirection: { value: cloud.sunDirection }, uCloudDrift: shadeUniforms.uCloudDrift }),
         uFogColour: { value: null },
         uFogRange: { value: new Vector2(0, 1) },
         uNearFade: { value: nearFade },

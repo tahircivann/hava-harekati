@@ -19,6 +19,7 @@ import type { StructureKind } from '../../domain/world/Structure';
 import type { Vec3 } from '../../domain/shared/math';
 import { AircraftSkin, spreadPlaces, type Hull } from './AircraftSkin';
 import { buildFlames, type Flame } from './ExhaustFlames';
+import { receiveShade } from './Shade';
 import { simplify } from './simplify';
 
 export type ModelName = AircraftModel | StructureKind | LandmarkKind | 'bomb' | 'rocket' | 'pine' | 'broadleaf';
@@ -97,6 +98,7 @@ export const modelDetail: { value: Texture | null } = { value: null };
  */
 export const modelMaterial = new MeshStandardMaterial({ vertexColors: true, metalness: 0 });
 modelMaterial.onBeforeCompile = (shader) => {
+  receiveShade(shader);
   shader.uniforms.uGlow = modelGlow;
   shader.uniforms.uDetail = modelDetail;
   shader.vertexShader = shader.vertexShader

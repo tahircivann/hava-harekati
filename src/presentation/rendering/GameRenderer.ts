@@ -12,6 +12,7 @@ import {
   PCFShadowMap,
   Quaternion,
   Scene,
+  ShaderChunk,
   ShaderMaterial,
   Vector3,
   WebGLRenderer,
@@ -34,6 +35,7 @@ import type { Quality } from '../settings';
 import { markHits, skinDetail, type AircraftSkin } from './AircraftSkin';
 import { ATMOSPHERES } from './atmosphere';
 import { Light } from './Light';
+import { installShade } from './Shade';
 import { Storm } from './Storm';
 import { BodyMotion, roughAir, seedOf } from './BodyMotion';
 import { SurfaceRig } from './ControlSurfaces';
@@ -138,6 +140,7 @@ export class GameRenderer {
     this.webgl.shadowMap.type = PCFShadowMap;
 
     installHaze();
+    installShade(ShaderChunk.lights_fragment_begin);
     this.detail = createDetailTexture();
     modelDetail.value = this.detail;
     skinDetail.fine = !weakDevice;
@@ -212,7 +215,7 @@ export class GameRenderer {
     const atmosphere = ATMOSPHERES[definition.timeOfDay];
     const overcast = definition.timeOfDay === 'storm';
     const light = overcast ? this.storm.below : Light.of(atmosphere, FOG_NEAR, FOG_FAR);
-    this.sky.begin(atmosphere, overcast ? [light, this.storm.above] : [light], overcast);
+    this.sky.begin(terrain, atmosphere, overcast ? [light, this.storm.above] : [light], overcast);
     this.storm.group.visible = false;
     if (overcast) this.storm.begin();
     this.strikes = [];
@@ -282,6 +285,7 @@ export class GameRenderer {
     this.landingZone.material.uniforms.uTime!.value = this.time;
     this.effects.update(dt);
     this.webgl.toneMappingExposure = EXPOSURE * (1 + DAZZLED * this.effects.dazzle.level);
+    this.sky.drift(still ? 0 : dt);
     if (this.storm.group.visible) this.stormAround(camera, still ? 0 : dt);
     this.scenery.sea.update(camera.position, dt);
     this.scenery.landscape.update(camera.position);

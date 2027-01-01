@@ -123,6 +123,9 @@ const CHARACTER: Readonly<Record<PlayerModel, Phrase>> = {
   kaan: 'Fastest of all, and homing rockets need twice as long to lock on to it. Four of its own, but it is a large target',
 };
 
+/** Metres that fill the bar. */
+const LONGEST_REACH = Math.max(...PLAYER_MODELS.map((model) => AIRCRAFT_SPECS[model].rocket?.reach ?? 0));
+
 const SKIES: readonly (readonly [Settings['sky'], Phrase])[] = [
   ['mission', 'Set by mission'],
   ['dawn', 'Dawn'],
@@ -659,7 +662,7 @@ export class Menu {
       { className: 'aircraft' },
       h('legend', {}, t('Your aircraft')),
       ...PLAYER_MODELS.map((model) => {
-        const { name, flight, maxHealth, maxRockets } = AIRCRAFT_SPECS[model];
+        const { name, flight, maxHealth, maxRockets, gun, rocket } = AIRCRAFT_SPECS[model];
         return h(
           'label',
           {},
@@ -682,6 +685,7 @@ export class Menu {
             bar(t('Turning'), (flight.maxLoad / flight.cornerSpeed - 0.06) / 0.055),
             bar(t('Armour'), maxHealth / 165),
             bar(t('Rockets'), maxRockets / 16),
+            bar(t('Range'), Math.max(gun.range, rocket?.reach ?? 0) / LONGEST_REACH),
           ),
         );
       }),

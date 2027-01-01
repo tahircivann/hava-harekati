@@ -21,10 +21,8 @@ import type { Random } from '../shared/random';
 import type { WorldManager } from '../world/WorldManager';
 import type { ProjectileSystem } from './ProjectileSystem';
 
-const ASSIST_RANGE = 700;
-/** The seeker of the rockets needs its target this close (m) and this near the nose (radians), for this long (s). */
+/** The seeker of the rockets needs its target this near the nose (radians), for this long (s). */
 export const SEEKER_CONE = 0.2;
-const SEEKER_RANGE = 1300;
 const LOCK_SECONDS = 1.1;
 /** Times longer for an aircraft that radar hardly sees. */
 const STEALTH = 2;
@@ -54,7 +52,7 @@ export class WeaponSystem {
     aircraft.cool(dt);
     if (input.fire) this.fireGun(aircraft, aimAssist);
     const { rocket } = aircraft.spec;
-    if (rocket?.homing) this.seek(aircraft, dt);
+    if (rocket?.homing) this.seek(aircraft, rocket.reach, dt);
     if (input.bomb) {
       if (rocket) this.fireRocket(aircraft, rocket);
       else this.releaseBomb(aircraft);
@@ -63,7 +61,7 @@ export class WeaponSystem {
   }
 
   /** Finds and follows the target closest to the nose. */
-  private seek(aircraft: Aircraft, dt: number): void {
+  private seek(aircraft: Aircraft, reach: number, dt: number): void {
     if (aircraft.loadout.rockets < 1) {
       aircraft.lock = null;
       return;
@@ -73,7 +71,7 @@ export class WeaponSystem {
       const patience = aircraft.lock?.targetId === id ? SEEKER_PATIENCE : 1;
       const to = subtract(at, aircraft.position);
       const angle = Math.acos(Math.min(1, dot(normalize(to), nose)));
-      const inReach = angle < SEEKER_CONE * patience && length(to) < SEEKER_RANGE * patience;
+      const inReach = angle < SEEKER_CONE * patience && length(to) < reach * patience;
       return inReach && inSight() ? angle : null;
     };
     const seen = new Map<string, number>();
@@ -117,14 +115,15 @@ export class WeaponSystem {
     const muzzle = aircraft.takeRound();
     if (!muzzle) return;
     const { attitude, position, speed } = aircraft.flight;
-    const { muzzleSpeed, damage, spread } = aircraft.spec.gun;
+    const { gun } = aircraft.spec;
+    const { muzzleSpeed, damage, spread } = gun;
     const origin = add(position, rotateByAttitude(attitude, muzzle));
     const lead = aimAssist > 0 ? this.assistedAim(aircraft, origin, aimAssist) : null;
     // Wing guns converge on a point ahead of the nose.
     const aim = lead ?? normalize(subtract(addScaled(position, forwardOf(attitude), 420), origin));
     const scatter = vec3(this.scatter(spread), this.scatter(spread), this.scatter(spread));
     const velocity = scale(normalize(add(aim, scatter)), muzzleSpeed + speed);
-    this.projectiles.addBullet(aircraft.id, aircraft.faction, origin, velocity, damage);
+    this.projectiles.addBullet(aircraft.id, aircraft.faction, origin, velocity, damage, gun);
     this.emit({ type: 'gunFired', by: aircraft.id, origin, velocity });
   }
 
@@ -138,12 +137,13 @@ export class WeaponSystem {
   /** Direction of the best lead that the pilot is already almost pointing at. */
   private assistedAim(aircraft: Aircraft, origin: Vec3, cone: number): Vec3 | null {
     const nose = forwardOf(aircraft.flight.attitude);
-    const shotSpeed = aircraft.spec.gun.muzzleSpeed + aircraft.flight.speed;
+    const { muzzleSpeed, range } = aircraft.spec.gun;
+    const shotSpeed = muzzleSpeed + aircraft.flight.speed;
     let best: Vec3 | null = null;
     let bestCosine = Math.cos(cone);
     for (const target of this.world.aircraft) {
       if (!target.alive || target.hidden || target.faction === aircraft.faction) continue;
-      if (length(subtract(target.position, origin)) > ASSIST_RANGE) continue;
+      if (length(subtract(target.position, origin)) > range) continue;
       const lead = interceptPoint(origin, shotSpeed, target.position, target.velocity);
       if (!lead) continue;
       const direction = normalize(subtract(lead.point, origin));

@@ -297,7 +297,7 @@ export class GuestSession implements GameSession {
         if (event.by === this.pilotId) continue;
         const faction = this.world.factionOf(event.by) ?? event.by;
         if (event.type === 'gunFired') {
-          this.projectiles.addBullet(event.by, faction, event.origin, event.velocity, 0);
+          this.projectiles.addBullet(event.by, faction, event.origin, event.velocity, 0, this.world.findAircraft(event.by)?.spec.gun);
         } else {
           this.projectiles.addBomb(event.by, faction, event.origin, event.velocity);
         }

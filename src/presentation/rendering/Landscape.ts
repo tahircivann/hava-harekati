@@ -23,6 +23,7 @@ import type { Runway, WorldMap } from '../../domain/world/maps/WorldMap';
 import type { Terrain } from '../../domain/world/Terrain';
 import type { Atmosphere } from './atmosphere';
 import { Buildings } from './Buildings';
+import { receiveShade } from './Shade';
 import { simplify } from './simplify';
 import type { ModelLibrary } from './ModelLibrary';
 
@@ -211,6 +212,7 @@ const createOutskirts = (
 const createGroundMaterial = (detail: Texture, { treeLine = TREE_LINE, snowLine }: WorldMap): MeshLambertMaterial => {
   const material = new MeshLambertMaterial();
   material.onBeforeCompile = (shader) => {
+    receiveShade(shader, 'vGround');
     shader.uniforms.uDetail = { value: detail };
     shader.uniforms.uTreeLine = { value: treeLine };
     shader.uniforms.uSnowLine = { value: snowLine ?? 1e5 };
@@ -307,6 +309,7 @@ const createRunway = ({ x, z, yaw, height, halfWidth, halfLength }: Runway): Mes
   texture.anisotropy = 8;
 
   const material = new MeshStandardMaterial({ map: texture, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
+  material.onBeforeCompile = (shader) => receiveShade(shader);
   const runway = new Mesh(new PlaneGeometry(halfWidth * 2, halfLength * 2), material);
   runway.rotation.set(-Math.PI / 2, 0, yaw);
   runway.position.set(x, height + 0.4, z);
@@ -355,6 +358,7 @@ const createTrees = (terrain: Terrain, models: ModelLibrary): Wood[] => {
   const leaves = { pine: softened(models.geometry('pine')), broadleaf: softened(models.geometry('broadleaf')) };
   const fromAfar = { pine: fromFarAway(leaves.pine), broadleaf: fromFarAway(leaves.broadleaf) };
   const material = new MeshLambertMaterial({ vertexColors: true });
+  material.onBeforeCompile = (shader) => receiveShade(shader);
   const tint = new Color();
   return [...chunks].map(([key, matrices]) => {
     const kind = key.startsWith('pine') ? 'pine' : 'broadleaf';

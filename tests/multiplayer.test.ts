@@ -7,7 +7,7 @@ import { HostSession } from '../src/application/HostSession';
 import type { GuestNetwork, HostNetwork, VoiceLine } from '../src/application/network';
 import { decodeGuestMessage, decodeHostMessage, encode, packInput, PROTOCOL_VERSION, unpackInput, type News, type Snapshot } from '../src/application/protocol';
 import { NameBook } from '../src/application/shorthand';
-import { HOMING_ROCKET, type PlayerModel } from '../src/domain/aircraft/AircraftSpec';
+import { AIRCRAFT_SPECS, type PlayerModel } from '../src/domain/aircraft/AircraftSpec';
 import { NEUTRAL_INPUT, type ControlInput } from '../src/domain/flight/ControlInput';
 import { CAMPAIGN, campaignIndex, DOGFIGHT, findMission, STANDARD_RULES, TEAM_BATTLE, TOURNAMENT, withRules, type BattleRules } from '../src/domain/mission/missions';
 import type { GameEvent } from '../src/domain/shared/events';
@@ -518,7 +518,7 @@ describe('flying together over a slow connection', () => {
           if (t > 3 && !fired) {
             fired = true;
             const behind = forwardOf(target.flight.attitude);
-            simulation.projectiles.addRocket('host', 'gold', addScaled(target.position, behind, -500), scale(behind, 130), HOMING_ROCKET, 'guest');
+            simulation.projectiles.addRocket('host', 'gold', addScaled(target.position, behind, -500), scale(behind, 130), AIRCRAFT_SPECS.f16.rocket!, 'guest');
           }
           warned ||= guest.frame().own?.threat != null;
         },

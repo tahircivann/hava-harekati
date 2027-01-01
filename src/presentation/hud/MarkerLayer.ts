@@ -29,7 +29,6 @@ const YELLOW = '#ffc94a';
 const RED = '#ff6a4d';
 const PINK = '#ffb3e2';
 const INK = 'rgba(8, 24, 30, 0.6)';
-const GUN_RANGE = 700;
 const BRACKET_RANGE = 2600;
 
 /** Markers that belong to places in the world, drawn on one canvas over the 3D view. */
@@ -152,7 +151,7 @@ export class MarkerLayer {
     const nearest = frame.aircraft
       .filter((a) => a.alive && !a.hidden && !a.concealed && a.faction !== own.aircraft.faction)
       .map((a) => ({ a, range: distance(a.position, own.aircraft.position) }))
-      .filter(({ a, range }) => range < GUN_RANGE && view(a.position).inFront)
+      .filter(({ a, range }) => range < own.gunRange && view(a.position).inFront)
       .sort((x, y) => x.range - y.range)[0];
     if (!nearest) return;
     const lead = interceptPoint(own.aircraft.position, own.shotSpeed, nearest.a.position, nearest.a.velocity);

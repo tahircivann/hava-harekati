@@ -25,6 +25,7 @@ export const TURKISH = {
   Speed: 'Hız',
   Turning: 'Dönüş',
   Armour: 'Zırh',
+  Range: 'Menzil',
   Rockets: 'Füzeler',
   'Good at everything': 'Her işte iyi',
   'Fast and nimble, but fragile': 'Hızlı ve çevik ama kırılgan',

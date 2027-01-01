@@ -15,24 +15,35 @@ export interface GunSpec {
   readonly roundsPerSecond: number;
   /** Relative to the aircraft, m/s. */
   readonly muzzleSpeed: number;
+  /** Metres at which it can still be aimed well. Rounds fly a little farther. */
+  readonly range: number;
   /** Radians of random scatter. */
   readonly spread: number;
   readonly muzzles: readonly Vec3[];
 }
 
+/** Metres per second. */
+export const ROCKET_SPEED = 290;
+
 export interface RocketSpec {
   /** Follows a locked target. Otherwise it flies to where the nose points. */
   readonly homing: boolean;
+  /** Metres at which it locks on to a target. 0 without a seeker. */
+  readonly reach: number;
+  /** How long it flies. */
+  readonly seconds: number;
   /** Seconds between two rockets. */
   readonly interval: number;
   readonly damage: number;
   readonly structureDamage: number;
 }
 
+/** It catches who flies on at this speed when it locks on at its full reach. With boost one can outrun it from there. */
+const CAUGHT_SPEED = 130;
 /** One is enough for any aircraft, however tough. */
-export const HOMING_ROCKET: RocketSpec = { homing: true, interval: 1, damage: 200, structureDamage: 130 };
+const homingRocket = (reach: number): RocketSpec => ({ homing: true, reach, seconds: reach / (ROCKET_SPEED - CAUGHT_SPEED), interval: 1, damage: 200, structureDamage: 130 });
 /** Fired in quick succession. Hard to hit an aircraft with, so one is enough for the light ones and two for the others. */
-export const PLAIN_ROCKET: RocketSpec = { homing: false, interval: 0.28, damage: 90, structureDamage: 200 };
+export const PLAIN_ROCKET: RocketSpec = { homing: false, reach: 0, seconds: 6, interval: 0.28, damage: 90, structureDamage: 200 };
 
 export interface AircraftSpec {
   readonly model: AircraftModel;
@@ -71,6 +82,7 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
       damage: 7,
       roundsPerSecond: 14,
       muzzleSpeed: 460,
+      range: 700,
       spread: 0.0035,
       muzzles: [vec3(-2.2, -0.2, -2.6), vec3(2.2, -0.2, -2.6)],
     },
@@ -99,6 +111,7 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
       damage: 6,
       roundsPerSecond: 17,
       muzzleSpeed: 480,
+      range: 600,
       spread: 0.0035,
       muzzles: [vec3(-0.45, 0.35, -3.6), vec3(0.45, 0.35, -3.6)],
     },
@@ -127,6 +140,7 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
       damage: 8,
       roundsPerSecond: 13,
       muzzleSpeed: 440,
+      range: 700,
       spread: 0.0045,
       muzzles: [vec3(-0.5, -0.3, -5), vec3(0.5, -0.3, -5)],
     },
@@ -149,12 +163,13 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
     maxAmmo: 400,
     maxBombs: 0,
     maxRockets: 4,
-    rocket: HOMING_ROCKET,
+    rocket: homingRocket(1600),
     maxSmoke: 2,
     gun: {
       damage: 5,
       roundsPerSecond: 18,
       muzzleSpeed: 500,
+      range: 700,
       spread: 0.0045,
       muzzles: [vec3(-0.75, 0.35, -2.8)],
     },
@@ -185,6 +200,7 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
       damage: 12,
       roundsPerSecond: 10,
       muzzleSpeed: 470,
+      range: 850,
       spread: 0.0035,
       muzzles: [vec3(-2.55, -0.4, -2.5), vec3(2.55, -0.4, -2.5)],
     },
@@ -215,6 +231,7 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
       damage: 11,
       roundsPerSecond: 10,
       muzzleSpeed: 480,
+      range: 850,
       spread: 0.002,
       muzzles: [vec3(0, 0, -4.2)],
     },
@@ -238,13 +255,15 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
     maxAmmo: 340,
     maxBombs: 0,
     maxRockets: 4,
-    rocket: HOMING_ROCKET,
+    // Less than the F-16: others already need longer to lock on to it.
+    rocket: homingRocket(1450),
     stealth: true,
     maxSmoke: 2,
     gun: {
       damage: 5,
       roundsPerSecond: 18,
       muzzleSpeed: 500,
+      range: 700,
       spread: 0.0045,
       muzzles: [vec3(1.35, 0.56, -3.2)],
     },
@@ -274,6 +293,7 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
       damage: 3,
       roundsPerSecond: 8,
       muzzleSpeed: 420,
+      range: 620,
       spread: 0.009,
       muzzles: [vec3(-1.6, -0.2, -2.8), vec3(1.6, -0.2, -2.8)],
     },
@@ -298,7 +318,7 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
     maxRockets: 0,
     rocket: null,
     maxSmoke: 0,
-    gun: { damage: 0, roundsPerSecond: 1, muzzleSpeed: 400, spread: 0, muzzles: [vec3(0, 0, -6)] },
+    gun: { damage: 0, roundsPerSecond: 1, muzzleSpeed: 400, range: 0, spread: 0, muzzles: [vec3(0, 0, -6)] },
     flight: {
       maxSpeed: 62,
       boostSpeed: 68,

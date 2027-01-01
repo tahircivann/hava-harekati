@@ -1,14 +1,15 @@
 import { BOMB_GRAVITY, interceptPoint } from '../shared/ballistics';
 import { addScaled, distance, dot, length, lerpVec, normalize, scale, subtract, vec3, type Vec3 } from '../shared/math';
-import type { RocketSpec } from '../aircraft/AircraftSpec';
+import { ROCKET_SPEED, type GunSpec, type RocketSpec } from '../aircraft/AircraftSpec';
 import type { Faction } from '../shared/Faction';
 import type { WorldManager } from '../world/WorldManager';
 import type { CollisionWorld, Hit } from './CollisionWorld';
 
-const BULLET_LIFETIME = 1.7;
+/** Of the guns on the ground. */
+const FLAK_SECONDS = 1.7;
+/** Times the range of a gun that its rounds fly before they are gone. */
+const SPENT = 1.12;
 const BOMB_LIFETIME = 25;
-const ROCKET_LIFETIME = 6;
-const ROCKET_SPEED = 290;
 const ROCKET_ACCELERATION = 170;
 /** Radians per second. A hard turn at the right moment is still too much for it. */
 const ROCKET_TURN = 1.15;
@@ -66,8 +67,9 @@ export class ProjectileSystem {
     return this.projectiles;
   }
 
-  addBullet(ownerId: string, faction: Faction, position: Vec3, velocity: Vec3, damage: number): void {
-    this.add({ kind: 'bullet', ownerId, faction, position, velocity, damage, timeLeft: BULLET_LIFETIME });
+  addBullet(ownerId: string, faction: Faction, position: Vec3, velocity: Vec3, damage: number, gun?: GunSpec): void {
+    const timeLeft = gun ? (gun.range * SPENT) / gun.muzzleSpeed : FLAK_SECONDS;
+    this.add({ kind: 'bullet', ownerId, faction, position, velocity, damage, timeLeft });
   }
 
   addBomb(ownerId: string, faction: Faction, position: Vec3, velocity: Vec3): void {
@@ -75,8 +77,8 @@ export class ProjectileSystem {
   }
 
   addRocket(ownerId: string, faction: Faction, position: Vec3, velocity: Vec3, spec: RocketSpec, targetId: string | null = null): void {
-    const { homing, damage, structureDamage } = spec;
-    this.add({ kind: 'rocket', ownerId, faction, position, velocity, homing, damage, structureDamage, timeLeft: ROCKET_LIFETIME, targetId });
+    const { homing, damage, structureDamage, seconds } = spec;
+    this.add({ kind: 'rocket', ownerId, faction, position, velocity, homing, damage, structureDamage, timeLeft: seconds, targetId });
   }
 
   get rockets(): RocketState[] {
@@ -89,7 +91,7 @@ export class ProjectileSystem {
   showRockets(rockets: readonly RocketState[]): void {
     this.rocketsFromHost = true;
     this.projectiles = this.projectiles.filter(({ kind }) => kind !== 'rocket');
-    for (const rocket of rockets) this.projectiles.push({ ...rocket, kind: 'rocket', damage: 0, timeLeft: ROCKET_LIFETIME });
+    for (const rocket of rockets) this.projectiles.push({ ...rocket, kind: 'rocket', damage: 0, timeLeft: Infinity });
   }
 
   step(dt: number): Impact[] {

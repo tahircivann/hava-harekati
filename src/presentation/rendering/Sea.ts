@@ -14,6 +14,7 @@ import {
 import type { Terrain } from '../../domain/world/Terrain';
 import { HAZE } from './haze';
 import type { Light } from './Light';
+import { shadeUniforms, SUNLIT } from './Shade';
 
 const MAX_DEPTH = 32;
 
@@ -41,6 +42,7 @@ export class Sea {
     const material = new ShaderMaterial({
       transparent: true,
       uniforms: {
+        ...shadeUniforms,
         uDepthMap: { value: depthMap },
         uDetail: { value: detail },
         uMapSize: { value: terrain.size },
@@ -78,6 +80,7 @@ export class Sea {
         uniform vec3 uSunDirection;
         uniform vec2 uFogRange;
         ${HAZE}
+        ${SUNLIT}
         varying vec3 vWorld;
         varying float vDepth;
 
@@ -106,6 +109,8 @@ export class Sea {
           vec3 view = normalize(cameraPosition - vWorld);
           vec3 water = mix(uShallow, uDeep, smoothstep(0.5, 24.0, depth + (h - 0.9) * 3.0));
           water *= 0.86 + 0.28 * mix(0.5, h * 0.55, calm);
+          float sunlit = sunlitAt(vec3(p.x, 0.0, p.y));
+          water *= 0.62 + 0.38 * sunlit;
 
           vec3 bounce = reflect(-view, normal);
           vec3 sky = mix(uHorizon, uZenith, 1.0 - pow(1.0 - max(bounce.y, 0.0), 3.0));
@@ -114,7 +119,7 @@ export class Sea {
 
           // Single sparkles up close blend into one broad shine further out.
           float shine = max(dot(bounce, uSunDirection), 0.0);
-          colour += uSun * mix(pow(shine, 34.0) * 0.3, pow(shine, 190.0) * 1.5, calm);
+          colour += uSun * sunlit * mix(pow(shine, 34.0) * 0.3, pow(shine, 190.0) * 1.5, calm);
 
           // Lines of foam that roll in towards the beach.
           vec4 broken = texture2D(uDetail, p * 0.034 + uTime * vec2(0.006, 0.004));
@@ -123,7 +128,7 @@ export class Sea {
           // From far away single flecks would flicker, so they blend into one even line.
           foam = mix(smoothstep(3.4, 0.2, depth) * 0.55, foam, exp(-vDepth / 700.0));
           foam += smoothstep(0.62, 0.74, wave.z) * 0.12 * calm;
-          colour = mix(colour, vec3(1.0, 0.98, 0.93) * (0.55 + 0.45 * uSun) * uBrightness, clamp(foam, 0.0, 1.0) * 0.8);
+          colour = mix(colour, vec3(1.0, 0.98, 0.93) * (0.55 + 0.45 * uSun * sunlit) * uBrightness, clamp(foam, 0.0, 1.0) * 0.8);
 
           // Clear in the shallows and gone at the water line, so land and sea never compete there.
           float body = mix(0.42, 1.0, smoothstep(0.0, 11.0, depth));

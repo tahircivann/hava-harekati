@@ -12,6 +12,7 @@ import {
 import { createRandom } from '../../domain/shared/random';
 import type { Building, BuildingStyle } from '../../domain/world/city';
 import type { Atmosphere } from './atmosphere';
+import { receiveShade } from './Shade';
 
 /** Buildings are drawn in pieces of this size, so that quarters out of view cost nothing. */
 const CHUNK = 2000;
@@ -197,6 +198,7 @@ const SHAPES: Readonly<Record<BuildingStyle, () => BufferGeometry>> = {
 const createMaterial = (look: Look, glow: { value: number }): MeshLambertMaterial => {
   const material = new MeshLambertMaterial({ flatShading: true });
   material.onBeforeCompile = (shader) => {
+    receiveShade(shader);
     shader.uniforms.uPitch = { value: new Vector2(...look.pitch) };
     shader.uniforms.uOpening = { value: new Vector2(...look.opening) };
     shader.uniforms.uRoof = { value: new Color(look.roofs[0]) };

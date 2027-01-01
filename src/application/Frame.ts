@@ -102,6 +102,8 @@ export interface OwnFrame {
   /** Distance of the nearest rocket that follows this aircraft. */
   readonly threat: number | null;
   readonly shotSpeed: number;
+  /** Metres at which the gun can still be aimed well. */
+  readonly gunRange: number;
   /** Its rockets follow a target. */
   readonly homing: boolean;
   /** Where a plain rocket fired now would hit, in missions with targets on the ground. */
@@ -193,6 +195,7 @@ const describeOwn = (world: WorldManager, projectiles: ProjectileSystem, aircraf
     lock: aircraft.lock,
     threat: threats.length > 0 ? Math.min(...threats) : null,
     shotSpeed: spec.gun.muzzleSpeed + flight.speed,
+    gunRange: spec.gun.range,
     homing: spec.rocket?.homing ?? false,
     rocketImpact: describeImpact(world, aircraft, frame),
     stalling: liftLimit(spec.flight, flight) < STALL_WARNING,
