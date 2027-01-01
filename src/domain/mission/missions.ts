@@ -485,7 +485,7 @@ const DEMO_CENTRE: Readonly<Record<MapId, Vec3>> = {
   kackar: vec3(60, 420, 20),
 };
 
-/** AI pilots fighting each other behind the main menu. Never ends by itself. */
+/** AI pilots in a fight behind the menu, for a first look at the place before the flight. Never ends by itself. */
 export const createDemo = (model: PlayerModel, map: MapId): MissionDefinition => {
   const { x, y, z } = DEMO_CENTRE[map];
   const route = circuit(x, z, 480, y);

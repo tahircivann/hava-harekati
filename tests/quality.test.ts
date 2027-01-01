@@ -30,6 +30,25 @@ describe('automatic graphics quality', () => {
     expect(governor.level.pixelRatio).toBe(pixelRatio);
   });
 
+  it('knows when a level suits the device, so that the menu can stop drawing', () => {
+    const fast = new QualityGovernor(false);
+    expect(fast.proven).toBe(false);
+    run(fast, 1.6, () => 1 / 60);
+    expect(fast.proven).toBe(true);
+
+    const weak = new QualityGovernor(false);
+    run(weak, 1.6, (ratio) => ratio * 0.019);
+    expect(weak.proven).toBe(false);
+    run(weak, 60, (ratio) => ratio * 0.019);
+    expect(weak.proven).toBe(true);
+
+    const hopeless = new QualityGovernor(false);
+    run(hopeless, 60, (ratio) => 0.3 + ratio);
+    expect(hopeless.proven).toBe(true);
+    hopeless.choose('medium');
+    expect(hopeless.proven).toBe(true);
+  });
+
   it('ignores a short hiccup and leaves a fixed setting alone', () => {
     const governor = new QualityGovernor(false);
     const { pixelRatio } = governor.level;

@@ -1,9 +1,9 @@
-import '@fontsource/saira-stencil-one/latin-400.css';
-import '@fontsource/saira-stencil-one/latin-ext-400.css';
-import '@fontsource/saira-semi-condensed/latin-400.css';
-import '@fontsource/saira-semi-condensed/latin-ext-400.css';
-import '@fontsource/saira-semi-condensed/latin-600.css';
-import '@fontsource/saira-semi-condensed/latin-ext-600.css';
+import '@fontsource/sofia-sans-extra-condensed/latin-900.css';
+import '@fontsource/sofia-sans-extra-condensed/latin-ext-900.css';
+import '@fontsource/sofia-sans/latin-500.css';
+import '@fontsource/sofia-sans/latin-ext-500.css';
+import '@fontsource/sofia-sans/latin-800.css';
+import '@fontsource/sofia-sans/latin-ext-800.css';
 import './style.css';
 import { peerMatchmaking } from './infrastructure/network/peerNetwork';
 import { loadRapier, RapierCollisionWorld } from './infrastructure/physics/RapierCollisionWorld';
@@ -11,6 +11,7 @@ import { App } from './presentation/App';
 import { h } from './presentation/dom';
 import { startGameLoop } from './presentation/GameLoop';
 import { currentLanguage, inEveryLanguage, setLanguage, t } from './presentation/language/language';
+import { POSTERS } from './presentation/menu/posters';
 import { ModelLibrary } from './presentation/rendering/ModelLibrary';
 import { loadSettings } from './presentation/settings';
 
@@ -22,11 +23,14 @@ inEveryLanguage(() => (document.documentElement.lang = currentLanguage()));
 
 const start = async (): Promise<void> => {
   const bar = h('i');
-  stage.replaceChildren(h('div', { className: 'loading' }, h('p', {}, 'Hava Harekatı'), h('div', { className: 'bar' }, bar)));
+  const { field, ink } = POSTERS[settings.aircraft];
+  stage.replaceChildren(h('div', { className: 'loading', style: `--field:${field};--ink:${ink}` }, h('p', {}, 'HAVA HAREKATI'), h('div', { className: 'bar' }, bar)));
   const [models] = await Promise.all([
     ModelLibrary.load((fraction) => (bar.style.width = `${fraction * 100}%`)),
     loadRapier(),
-    document.fonts.load('600 13px "Saira Semi Condensed"'),
+    // The letters are measured, and the flight display paints with them. Both parts of each font: ş is in the second one.
+    document.fonts.load('900 100px "Sofia Sans Extra Condensed"', 'Aş'),
+    document.fonts.load('800 13px "Sofia Sans"', 'Aş'),
   ]);
   const app = new App(stage, models, (terrain) => new RapierCollisionWorld(terrain), peerMatchmaking, settings);
   app.open(new URLSearchParams(location.search).get('join'));

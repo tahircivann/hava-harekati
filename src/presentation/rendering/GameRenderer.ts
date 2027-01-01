@@ -197,6 +197,11 @@ export class GameRenderer {
     return this.strikes.splice(0);
   }
 
+  /** True once the level of detail is known to suit the device. */
+  get proven(): boolean {
+    return this.quality.proven;
+  }
+
   chooseQuality(quality: Quality): void {
     this.quality.choose(quality);
     this.applyQuality();

@@ -23,38 +23,20 @@ import { GStrain } from './strain';
 const MESSAGE_SECONDS = 4;
 const SHORT_LIST = 4;
 const SVG = 'http://www.w3.org/2000/svg';
-const DIAL_RADIUS = 52;
-/** The dials are open at the bottom. */
-const DIAL_SWEEP = 0.72;
 
-/** Round instrument: an arc that fills up around a large number. */
-class Dial {
+/** Instrument: a large number, and a bar that shows how much of the most it is. */
+class Reading {
   readonly root: HTMLElement;
   private readonly value = h('b');
-  private readonly arc: SVGCircleElement;
+  private readonly fill = h('i');
 
   constructor(className: string, unit: Phrase) {
-    const svg = document.createElementNS(SVG, 'svg');
-    svg.setAttribute('viewBox', '0 0 120 120');
-    const circle = (name: string): SVGCircleElement => {
-      const element = document.createElementNS(SVG, 'circle');
-      element.setAttribute('class', name);
-      element.setAttribute('cx', '60');
-      element.setAttribute('cy', '60');
-      element.setAttribute('r', String(DIAL_RADIUS));
-      element.setAttribute('pathLength', '1');
-      element.setAttribute('transform', `rotate(${90 + (1 - DIAL_SWEEP) * 180} 60 60)`);
-      svg.append(element);
-      return element;
-    };
-    circle('track').style.strokeDasharray = `${DIAL_SWEEP} 1`;
-    this.arc = circle('fill');
-    this.root = h('div', { className: `dial ${className}` }, svg, h('p', {}, this.value, h('span', {}, label(unit))));
+    this.root = h('div', { className: `reading ${className}` }, h('p', {}, this.value, h('span', {}, label(unit))), h('div', { className: 'bar' }, this.fill));
   }
 
   set(text: string, fraction: number, alarm = false): void {
     setText(this.value, text);
-    this.arc.style.strokeDasharray = `${(clamp(fraction, 0, 1) * DIAL_SWEEP).toFixed(3)} 1`;
+    this.fill.style.width = `${Math.round(clamp(fraction, 0, 1) * 100)}%`;
     this.root.classList.toggle('alarm', alarm);
   }
 }
@@ -97,8 +79,8 @@ export class GameHUD {
   private readonly markers = new MarkerLayer();
   private readonly radar = new Radar();
   private base: Runway | null = null;
-  private readonly speed = new Dial('speed', 'km/h');
-  private readonly ammo = new Dial('ammo', 'rounds');
+  private readonly speed = new Reading('speed', 'km/h');
+  private readonly ammo = new Reading('ammo', 'rounds');
   private readonly throttle = h('i');
   private readonly boost = h('i');
   private readonly altitude = h('b');
@@ -326,7 +308,7 @@ export class GameHUD {
       setText(this.objective, objective);
       const banner = this.objective.parentElement;
       banner?.getAnimations().forEach((animation) => animation.cancel());
-      banner?.animate([{ scale: 1.35, color: '#ffc94a' }, { scale: 1 }], { duration: 1400, easing: 'ease-out' });
+      banner?.animate([{ scale: 1.35, color: '#ffc53d' }, { scale: 1 }], { duration: 1400, easing: 'ease-out' });
     }
     const counted = mission.total > 1 && !versus && mission.kind !== 'returnToBase';
     setText(this.progress, counted ? `${mission.done}/${mission.total}` : '');

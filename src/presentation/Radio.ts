@@ -153,8 +153,8 @@ export class Radio {
   private draw(): void {
     const { state, problem } = this;
     this.cockpit.showButton(this.room && state === 'on' ? this.talking : null);
-    const button = (id: string, text: Phrase, action: () => void): HTMLButtonElement => h('button', { type: 'button', id, onclick: action }, t(text));
-    const hold = h('button', { type: 'button', id: 'voice-hold' }, t('Hold to talk'));
+    const button = (id: string, text: Phrase, action: () => void): HTMLButtonElement => h('button', { type: 'button', id, className: 'plain', onclick: action }, t(text));
+    const hold = h('button', { type: 'button', id: 'voice-hold', className: 'plain' }, t('Hold to talk'));
     hold.addEventListener('pointerdown', () => {
       this.talk(true);
       this.holding = true;
@@ -172,7 +172,7 @@ export class Radio {
           : [
               ...(problem ? [h('p', { className: 'problem', role: 'alert' }, tell(problem))] : []),
               button('voice-on', 'Turn on voice chat', () => this.turnOn()),
-              h('p', {}, t(this.cockpit.usesTouch() ? 'You hear your friends without it. They hear you only while you hold the button.' : 'Or press Space. You hear your friends without it. They hear you only while you hold the key.')),
+              h('p', {}, t(this.cockpit.usesTouch() ? 'You always hear your friends. They hear you only while you hold the button.' : 'Or press Space. You always hear your friends. They hear you only while you hold the key.')),
             ]),
     );
   }

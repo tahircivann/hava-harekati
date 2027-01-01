@@ -24,8 +24,8 @@ export interface Steering {
   readonly stick: { readonly x: number; readonly y: number };
 }
 
-const IVORY = '#f6eeda';
-const YELLOW = '#ffc94a';
+const IVORY = '#fbf7ee';
+const YELLOW = '#ffc53d';
 const RED = '#ff6a4d';
 const PINK = '#ffb3e2';
 const INK = 'rgba(8, 24, 30, 0.6)';
@@ -57,7 +57,7 @@ export class MarkerLayer {
     const { own } = frame;
     if (!own?.aircraft.alive) return;
     g.lineWidth = 1.6;
-    g.font = '600 13px "Saira Semi Condensed", sans-serif';
+    g.font = '800 13px "Sofia Sans", sans-serif';
     g.textAlign = 'center';
     g.shadowColor = 'rgba(8, 24, 30, 0.75)';
     g.shadowBlur = 3;

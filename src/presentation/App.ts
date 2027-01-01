@@ -22,7 +22,8 @@ import { CameraController } from './camera/CameraController';
 import { GameHUD } from './hud/GameHUD';
 import type { ScreenPoint } from './hud/MarkerLayer';
 import { InputController } from './input/InputController';
-import { Menu, type FlightContext, type Invitation, type MenuActions } from './menu/Menu';
+import type { Invitation } from './menu/Lobby';
+import { Menu, type FlightContext, type MenuActions } from './menu/Menu';
 import { Diagnostics } from './Diagnostics';
 import { FullScreen } from './FullScreen';
 import { Radio } from './Radio';
@@ -30,7 +31,7 @@ import { setLanguage } from './language/language';
 import { RivalBook, type Tally } from './RivalBook';
 import { GameRenderer } from './rendering/GameRenderer';
 import type { ModelLibrary } from './rendering/ModelLibrary';
-import { saveSettings, type Settings } from './settings';
+import { DEFAULTS, saveSettings, type Settings } from './settings';
 
 type Company =
   | { readonly role: 'solo' }
@@ -50,7 +51,10 @@ const DEBRIEF_DELAY = 2800;
 /** How long friends wait for a room, and the pause between two tries, in milliseconds. */
 const JOIN_PATIENCE = 180_000;
 const JOIN_AGAIN = 4000;
-const DEMO_SECONDS = 100;
+/** Milliseconds from a choice to the rehearsal of it, so that the menu answers first. */
+const REHEARSAL_DELAY = 350;
+/** Frames that are drawn behind the menu, after which everything is ready for the next flight. */
+const REHEARSAL_FRAMES = 2;
 
 /** Connects menu, sessions and everything that presents them. */
 export class App implements MenuActions {
@@ -74,7 +78,9 @@ export class App implements MenuActions {
   private muted = false;
   /** Shows the result again when a friend gets ready meanwhile. Null while it is not on the screen. */
   private redrawDebrief: (() => void) | null = null;
-  private demoAge = 0;
+  /** How many frames of the rehearsal are still to be drawn. */
+  private rehearsing = 0;
+  private rehearsal: ReturnType<typeof setTimeout> | undefined;
   private readonly rivals = new RivalBook();
   /** Everybody in the room, this player included. */
   private roommates: readonly Pilot[] = [];
@@ -110,8 +116,8 @@ export class App implements MenuActions {
       showButton: (talking) => this.input.touch.showTalk(talking),
     });
     this.input.touch.onTalk = () => this.radio.toggle();
-    this.menu = new Menu(settings, this, this.radio.panel, this.rivals);
-    stage.replaceChildren(canvas, this.hud.root, this.input.touch.root, this.menu.root, this.fullScreen.button, this.radio.talkers, this.diagnostics.root);
+    this.menu = new Menu(settings, this, this.radio.panel, this.rivals, this.fullScreen.button);
+    stage.replaceChildren(canvas, this.hud.root, this.input.touch.root, this.menu.root, this.radio.talkers, this.diagnostics.root);
 
     this.input.onPause = () => this.pause();
     this.input.onSpeed = () => {
@@ -119,10 +125,7 @@ export class App implements MenuActions {
       this.settingsChanged();
     };
     this.input.onView = () => this.camera.nextView();
-    this.input.onToggleSound = () => {
-      this.muted = !this.muted;
-      this.sound.setVolume(this.muted ? 0 : this.settings.volume);
-    };
+    this.input.onToggleSound = () => this.toggleSound();
     for (const gesture of ['pointerdown', 'click', 'touchend'] as const) {
       window.addEventListener(gesture, () => this.sound.unlock());
     }
@@ -137,11 +140,12 @@ export class App implements MenuActions {
   /** `inviteCode` comes from a link a friend sent. */
   open(inviteCode: string | null): void {
     if (inviteCode) this.menu.showFriends(normalizeCode(inviteCode));
-    else this.menu.showTitle();
+    else this.menu.showHome();
   }
 
   advance(seconds: number): void {
-    const own = this.flying ? this.session.frame().own : null;
+    if (!this.flying) return;
+    const { own } = this.session.frame();
     const flight = own?.aircraft.alive ? { attitude: own.aircraft.attitude, swing: own.swing } : null;
     this.input.follow(flight, this.camera.hidesOwnAircraft, seconds);
     const input = this.input.sample();
@@ -153,7 +157,10 @@ export class App implements MenuActions {
   }
 
   draw(seconds: number): void {
-    if (!this.flying) this.keepDemoAlive(seconds);
+    // The menu covers everything, so there is nothing to draw once the next flight is prepared
+    // and the level of detail suits the device. Otherwise the first battle would stutter.
+    if (!this.flying && this.rehearsing === 0 && this.renderer.proven) return;
+    this.rehearsing = Math.max(0, this.rehearsing - 1);
     const { session } = this;
     const frame = session.frame();
     const events = session.drainEvents();
@@ -161,7 +168,7 @@ export class App implements MenuActions {
     const still = this.paused && this.company.role === 'solo';
     this.camera.feel(events, session.pilotId);
     this.camera.update(frame, this.input.aim, this.input.takeGlance(), this.input.lookBack, this.renderer.wreckOf(session.pilotId), still ? 0 : seconds);
-    this.renderer.render(frame, events, this.camera.camera, this.camera.hidesOwnAircraft, seconds, still);
+    if (!this.flying || !this.menu.covers) this.renderer.render(frame, events, this.camera.camera, this.camera.hidesOwnAircraft, seconds, still);
     const strikes = this.renderer.takeStrikes();
     if (this.flying) {
       this.hud.notice(events, frame, session.pilotId);
@@ -301,13 +308,11 @@ export class App implements MenuActions {
     if (this.flying) this.land();
     if (company.role === 'host') company.room.close();
     else if (company.role === 'guest') company.room.leave();
-    this.menu.showTitle();
+    this.menu.showHome();
   }
 
   aircraftChanged(): void {
     saveSettings(this.settings);
-    // The new aircraft flies past behind the menu.
-    if (!this.flying) this.replaceSession(this.createDemo());
     if (this.company.role !== 'solo') this.company.room.chooseAircraft(this.settings.aircraft);
     else if (this.flying && this.session instanceof HostSession) this.session.changeAircraft(this.session.pilotId, this.settings.aircraft);
   }
@@ -328,18 +333,28 @@ export class App implements MenuActions {
 
   skyChanged(): void {
     saveSettings(this.settings);
-    // Shown behind the lobby right away.
-    this.replaceSession(this.createDemo());
+    this.rehearse();
   }
 
   mapChanged(): void {
     saveSettings(this.settings);
-    this.replaceSession(this.createDemo());
+    this.rehearse();
   }
 
   languageChanged(): void {
     setLanguage(this.settings.language);
     saveSettings(this.settings);
+  }
+
+  get soundOn(): boolean {
+    return !this.muted && this.settings.volume > 0;
+  }
+
+  toggleSound(): void {
+    this.muted = this.soundOn;
+    // Somebody who has turned the volume right down and now wants to hear something.
+    if (!this.muted && this.settings.volume === 0) this.settings.volume = DEFAULTS.volume;
+    this.sound.setVolume(this.muted ? 0 : this.settings.volume);
   }
 
   rulesChanged(): void {
@@ -403,7 +418,7 @@ export class App implements MenuActions {
     this.menu.showPause(this.context());
   }
 
-  /** Back to the demo behind the menu. */
+  /** Back to the menu. */
   private land(): void {
     this.redrawDebrief = null;
     this.flying = false;
@@ -412,6 +427,12 @@ export class App implements MenuActions {
     this.hud.root.hidden = true;
     this.showSpeed();
     this.replaceSession(this.createDemo());
+  }
+
+  /** Builds the chosen place and draws it behind the menu, so that nobody has to wait for it at take-off. */
+  private rehearse(): void {
+    clearTimeout(this.rehearsal);
+    this.rehearsal = setTimeout(() => !this.flying && this.replaceSession(this.createDemo()), REHEARSAL_DELAY);
   }
 
   private replaceSession(session: GameSession): void {
@@ -423,7 +444,7 @@ export class App implements MenuActions {
   }
 
   private present(session: GameSession): void {
-    this.demoAge = 0;
+    this.rehearsing = REHEARSAL_FRAMES;
     const terrain = this.terrainOf(session.definition.map);
     this.renderer.begin(session.definition, terrain);
     this.camera.reset(terrain);
@@ -513,13 +534,6 @@ export class App implements MenuActions {
     const demo = createDemo(aircraft, map);
     const timeOfDay = this.company.role === 'host' && sky !== 'mission' ? sky : demo.timeOfDay;
     return new HostSession({ ...demo, timeOfDay }, ...this.placeOf(demo), seed(), null);
-  }
-
-  private keepDemoAlive(seconds: number): void {
-    this.demoAge += seconds;
-    const sides = new Set(this.session.frame().aircraft.map((a) => a.faction));
-    const over = this.demoAge > 5 && sides.size < 2;
-    if (over || this.demoAge > DEMO_SECONDS) this.replaceSession(this.createDemo());
   }
 
   private showLobby(): void {

@@ -45,6 +45,7 @@ export class QualityGovernor {
   /** Frame time before the last step down. */
   private before = Infinity;
   private settled = false;
+  private smooth = false;
 
   constructor(private readonly weakDevice: boolean) {
     this.index = weakDevice ? 3 : 1;
@@ -54,9 +55,15 @@ export class QualityGovernor {
     return LEVELS[this.index]!;
   }
 
+  /** False while it is not known yet whether this device can draw the level. */
+  get proven(): boolean {
+    return this.setting !== 'auto' || this.settled || this.smooth;
+  }
+
   choose(setting: Quality): void {
     if (setting === this.setting) return;
     this.setting = setting;
+    this.smooth = false;
     this.best = 0;
     this.calm = 0;
     this.slowWindows = 0;
@@ -85,13 +92,17 @@ export class QualityGovernor {
         this.index -= 1;
         return true;
       }
-      if (this.index === LEVELS.length - 1) return false;
+      if (this.index === LEVELS.length - 1) {
+        this.smooth = true;
+        return false;
+      }
       this.before = average;
       this.index += 1;
       this.best = this.index;
       return true;
     }
     this.slowWindows = 0;
+    this.smooth = true;
     this.calm = average < FAST ? this.calm + 1 : 0;
     if (this.calm < PATIENCE || this.index <= this.best) return false;
     this.calm = 0;

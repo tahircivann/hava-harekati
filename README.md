@@ -29,11 +29,11 @@ Built with TypeScript, Three.js, Rapier and Vite. All models, sounds, missions a
 | M | Sound on / off |
 | I | Frames per second on / off |
 
-The **Full screen** button is next to the menu. Pressing Esc in flight opens the menu and also ends full screen, and **Back to the cockpit** brings it back. Safari on the iPhone does not offer full screen to web pages: use **Share**, then **Add to Home Screen**, and start the game from there.
+The **Full screen** button is at the top right of the menu. Pressing Esc in flight opens the menu and also ends full screen, and **Back to the cockpit** brings it back. Safari on the iPhone does not offer full screen to web pages: use **Share**, then **Add to Home Screen**, and start the game from there.
 
 On phones and tablets, steer with the left thumb and use the buttons on the right. The aircraft flies at full power unless you hold **Brake**. The arrows are the rudder, and **Flaps** at the top left stays lit while the flaps are down.
 
-- **Steering with the mouse:** move the yellow ring to where you want to go. The aircraft rolls, pulls and follows. The white crosshair shows where the guns point. You can change **Mouse sensitivity** under **Controls and settings**.
+- **Steering with the mouse:** move the yellow ring to where you want to go. The aircraft rolls, pulls and follows. The white crosshair shows where the guns point. You can change **Mouse sensitivity** under **Settings**.
 - **Steering with keys or thumb:** sideways banks and turns, and up pulls. Do both together for a tight turn, or hold up for a loop.
 - **Speed is everything:** hard turns and climbs cost speed, and a dive brings it back. Each aircraft turns best at medium speed (Kestrel: about 270 km/h). Below about 100 km/h the wings stop carrying and the nose drops: lower the nose and add power.
 - **Rudder (Q / E):** swings the nose sideways with the wings nearly level, and the yellow ring goes along. Good for small aiming corrections. It costs some speed.
@@ -49,7 +49,7 @@ On phones and tablets, steer with the left thumb and use the buttons on the righ
 
 Pause and choose **Not turning, or stuttering?**. The page shows a short report about the last minute of flight: frames per second, delay to the host, how you steered and how far the aircraft turned. Copy it and send it to whoever looks after the game. Nothing is sent by itself.
 
-Press **I** to see the frames per second while you fly. If you want A and D to turn the aircraft like the arrow keys instead of rolling it, switch that on under **Controls and settings**.
+Press **I** to see the frames per second while you fly. If you want A and D to turn the aircraft like the arrow keys instead of rolling it, switch that on under **Settings**.
 
 You can choose between seven aircraft:
 
@@ -63,9 +63,9 @@ You can choose between seven aircraft:
 | Bf 109 | Gains speed quickly. One precise cannon in the nose that reaches 850 m, 4 plain rockets. Light armour, and it turns wider than a Spitfire |
 | KAAN | Stealth jet with two engines, the fastest of all. Homing rockets need twice as long to lock on to it. It carries four of its own inside, but it is a large target |
 
-The game speaks English and Turkish. It starts in the language of your browser; the main menu and **Controls and settings** change it. Friends in one room can use different languages.
+The game speaks English and Turkish. It starts in the language of your browser; the button at the top of the menu and **Settings** change it. Friends in one room can use different languages.
 
-The graphics adapt to the speed of your device. You can set a fixed level under **Controls and settings**.
+The graphics adapt to the speed of your device. You can set a fixed level under **Settings**.
 
 There are four missions on the island bay, played in order, and two on each city map. Every map also has a **Dogfight**: the first pilot with 10 points wins, or the best after 8 minutes. With friends, the host chooses the length (3 to 20 minutes) and the points. Alone you fight three computer pilots; friends who join take their places. In a **Team battle**, Gold flies against Blue and the first team with 10 points wins, or the better one after 8 minutes; computer pilots fill the teams. In both of these battles, a kill scores 1 point and crashing on your own costs 1. Being shot down costs no points, and the next aircraft is as good as new.
 
@@ -91,7 +91,7 @@ The room code and the invite link are also in the menu during the battle (Esc), 
 
 **Another aircraft during the battle:** Menu, then **Change aircraft**. You get it at once low over the runway, otherwise after your next loss.
 
-**Rivalry** (the host can switch it off and on, before a battle or from the flight menu): whoever shoots you down three times in a row becomes your nemesis, and revenge scores an extra point. So does ending a run of three or more kills. At the end there are titles, and the game remembers the score against every friend from one evening to the next. That score is kept in each player's browser only. **Controls and settings**, then **Your rivals** shows it, with a code to move it to another device.
+**Rivalry** (the host can switch it off and on, before a battle or from the flight menu): whoever shoots you down three times in a row becomes your nemesis, and revenge scores an extra point. So does ending a run of three or more kills. At the end there are titles, and the game remembers the score against every friend from one evening to the next. That score is kept in each player's browser only. **Settings**, then **Your rivals** shows it, with a code to move it to another device.
 
 **Another game afterwards:** the host chooses **Back to the lobby**, and everybody stays in the room. If the host has left, they only open a room again: their browser keeps its room code, so the old link still works, and friends who are waiting come back by themselves within three minutes.
 
@@ -141,6 +141,8 @@ How the code is organised is described in [docs/architecture.md](docs/architectu
 The game is then at `https://<your-name>.github.io/<repository>/`. On a free GitHub plan the repository must be public.
 
 ## Replace the placeholder models
+
+The pictures of aircraft and maps in the menu (`src/presentation/menu/art/`) are taken from the game itself. After a change to a model or a map, take them again with [these two scripts](tools/portraits/render.mjs).
 
 The files in `public/models/` are simple models built by [a Blender script](tools/blender/build_models.py). To use your own, export a GLB with the same file name. In Blender:
 

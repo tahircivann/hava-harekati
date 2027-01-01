@@ -37,11 +37,11 @@ export class Radar {
       return reach > limit ? { x: (x / reach) * limit, y: (y / reach) * limit, outside: true } : { x, y, outside: false };
     };
 
-    g.fillStyle = 'rgba(9, 38, 47, 0.72)';
+    g.fillStyle = 'rgba(20, 18, 15, 0.74)';
     g.beginPath();
     g.arc(0, 0, radius, 0, Math.PI * 2);
     g.fill();
-    g.strokeStyle = 'rgba(246, 238, 218, 0.22)';
+    g.strokeStyle = 'rgba(251, 247, 238, 0.22)';
     g.lineWidth = 1;
     for (const r of [0.33, 0.66]) {
       g.beginPath();
@@ -53,7 +53,7 @@ export class Radar {
     g.save();
     g.translate(runway.x, runway.y);
     g.rotate(yaw - base.yaw);
-    g.fillStyle = '#f6eeda';
+    g.fillStyle = '#fbf7ee';
     g.fillRect(-2, -7, 4, 14);
     g.restore();
 
@@ -61,12 +61,12 @@ export class Radar {
       if (structure.health <= 0) continue;
       const p = place(structure.position);
       if (p.outside) continue;
-      g.fillStyle = structure.faction === own.faction ? '#f6eeda' : '#ff6a4d';
+      g.fillStyle = structure.faction === own.faction ? '#fbf7ee' : '#ff6a4d';
       g.fillRect(p.x - 2, p.y - 2, 4, 4);
     }
     for (const marker of frame.mission.markers) {
       const p = place(marker);
-      g.strokeStyle = '#ffc94a';
+      g.strokeStyle = '#ffc53d';
       g.lineWidth = 1.6;
       g.beginPath();
       g.arc(p.x, p.y, 5.5, 0, Math.PI * 2);
@@ -91,7 +91,7 @@ export class Radar {
     g.fillStyle = liveryOf(own.id, frame.mission.pilots);
     this.arrow(0, 0, 0, 6);
 
-    g.strokeStyle = 'rgba(246, 238, 218, 0.75)';
+    g.strokeStyle = 'rgba(251, 247, 238, 0.75)';
     g.lineWidth = 2;
     g.beginPath();
     g.arc(0, 0, radius, 0, Math.PI * 2);
