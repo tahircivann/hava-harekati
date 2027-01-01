@@ -13,6 +13,7 @@ import { MAP_IDS } from '../../domain/world/maps/WorldMap';
 import { h, setText } from '../dom';
 import { computerPilots, type BotPlan } from '../../domain/mission/teams';
 import { TEAMS, type Team } from '../../domain/shared/Faction';
+import { ICING_SECONDS } from '../../domain/world/weather';
 import { liveryOf, TEAM_COLOURS, teamName } from '../liveries';
 import { LANGUAGES, t, tell, type Language, type Phrase } from '../language/language';
 import { shortRung } from '../ladder';
@@ -128,6 +129,7 @@ const SKIES: readonly (readonly [Settings['sky'], Phrase])[] = [
   ['noon', 'Day'],
   ['dusk', 'Sunset'],
   ['night', 'Night'],
+  ['storm', 'Storm'],
 ];
 
 const QUALITIES: readonly (readonly [Quality, Phrase])[] = [
@@ -591,7 +593,7 @@ export class Menu {
       slider('volume', t('Volume'), 0, 1, settings.volume, (v) => (settings.volume = v)),
       check(touch ? t('Pulling the stick down raises the nose') : t('Mouse down raises the nose'), settings.invertY, (on) => (settings.invertY = on)),
       touch ? null : check(t('A and D turn the aircraft instead of rolling it'), settings.keysTurn, (on) => (settings.keysTurn = on)),
-      check(t('Bright flash when something explodes'), settings.flashes, (on) => (settings.flashes = on)),
+      check(t('Bright flash of explosions and lightning'), settings.flashes, (on) => (settings.flashes = on)),
       check(t('Show frames per second (FPS) while flying'), settings.showSpeed, (on) => (settings.showSpeed = on)),
       button(t('Your rivals'), () => this.showRivals(() => this.showSettings(back))),
       button(t('Report a problem'), () => this.showReport(() => this.showSettings(back))),
@@ -688,10 +690,15 @@ export class Menu {
 
   private skyPicker(): HTMLElement {
     const { settings } = this;
-    return chips('sky', t('Time of day'), SKIES.map(([sky, name]) => [sky, t(name)] as const), settings.sky, (sky) => {
+    const note = h('p', {}, t('Rain below the clouds, sun above them. Inside, radar and rockets lose you, but after {0} seconds ice gives you away.', ICING_SECONDS));
+    const show = (): void => void (note.hidden = settings.sky !== 'storm');
+    show();
+    const picker = chips('sky', t('Time of day'), SKIES.map(([sky, name]) => [sky, t(name)] as const), settings.sky, (sky) => {
       settings.sky = sky;
+      show();
       this.actions.skyChanged();
     });
+    return h('div', { className: 'rivalry' }, picker, note);
   }
 
   /** How long a battle in the host's room lasts. A tournament has another choice than the other battles. */

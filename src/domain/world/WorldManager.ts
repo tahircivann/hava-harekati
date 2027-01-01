@@ -4,6 +4,7 @@ import type { Faction } from '../shared/Faction';
 import { addScaled, distance, forwardOf, horizontalDistance, lerpVec, vec3, ZERO, type Vec3 } from '../shared/math';
 import { Structure, type StructurePlacement } from './Structure';
 import type { Terrain } from './Terrain';
+import { cloudBetween, isInCloud, SIGHT_IN_CLOUD } from './weather';
 
 const SAFE_PLACES = 8;
 const SIGHT_STEP = 25;
@@ -28,7 +29,11 @@ export class WorldManager {
   private readonly structuresById = new Map<string, Structure>();
   private readonly starts = new Map<number, FlightState>();
 
-  constructor(readonly terrain: Terrain) {
+  constructor(
+    readonly terrain: Terrain,
+    /** A closed layer of cloud, as in a storm. */
+    readonly overcast = false,
+  ) {
     const { x, z, height } = terrain.map.runway;
     this.runway = vec3(x, height, z);
   }
@@ -67,7 +72,13 @@ export class WorldManager {
     return [...this.structures].filter((s) => s.placement.group === group);
   }
 
-  /** `inSight` leaves out aircraft that hide in smoke. */
+  /** Who flies through the clouds, and how much ice that brings. */
+  stepWeather(dt: number): void {
+    if (!this.overcast) return;
+    for (const aircraft of this.aircraft) aircraft.weather(isInCloud(aircraft.position), dt);
+  }
+
+  /** `inSight` leaves out aircraft that hide in smoke or clouds. */
   nearestHostile(from: Vec3, faction: Faction, range: number, inSight = false): Aircraft | null {
     let nearest: Aircraft | null = null;
     let nearestDistance = range;
@@ -92,6 +103,12 @@ export class WorldManager {
       if (target || grounded) return { point, target: target ?? null };
     }
     return null;
+  }
+
+  /** No hill and no cloud in between. Aircraft full of ice cannot hide in the cloud. */
+  canSee(from: Vec3, target: Aircraft): boolean {
+    if (this.overcast && !target.betrayed && cloudBetween(from, target.position) > SIGHT_IN_CLOUD) return false;
+    return this.hasClearView(from, target.position);
   }
 
   /** No hill between two places. The last metres do not count, because buildings stand on the ground. */

@@ -8,6 +8,7 @@ import {
   OneMinusSrcAlphaFactor,
   PlaneGeometry,
   ShaderMaterial,
+  Vector2,
   type Color,
   type Texture,
   type Vector3,
@@ -124,7 +125,7 @@ export class Sprites {
       uniforms: {
         ...(cloud && { uDetail: { value: cloud.detail }, uSunDirection: { value: cloud.sunDirection } }),
         uFogColour: { value: null },
-        uFogRange: { value: [0, 1] },
+        uFogRange: { value: new Vector2(0, 1) },
         uNearFade: { value: nearFade },
         uBrightness: { value: 1 },
       },
@@ -140,7 +141,7 @@ export class Sprites {
 
   setFog(colour: Color, near: number, far: number): void {
     this.material.uniforms.uFogColour!.value = colour;
-    this.material.uniforms.uFogRange!.value = [near, far];
+    this.material.uniforms.uFogRange!.value.set(near, far);
   }
 
   /** Dims everything that does not glow by itself. */

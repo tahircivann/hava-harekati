@@ -11,6 +11,7 @@ import type { PilotRecord } from '../../domain/mission/PilotRoster';
 import { rungAt, type Ladder } from '../../domain/mission/ladder';
 import { TOURNAMENT_NAME } from '../../domain/mission/missions';
 import { inEveryLanguage, label, t, tell, type Phrase } from '../language/language';
+import { createFrost } from './frost';
 import { shortRung } from '../ladder';
 import { describeReward } from '../reward';
 import { bonusOf, isNemesis } from '../rivalry';
@@ -118,6 +119,7 @@ export class GameHUD {
   private readonly hurt = h('div', { className: 'hurt' });
   private hurtLevel = 0;
   private readonly dim = h('div', { className: 'strain', hidden: true });
+  private readonly frost = createFrost();
   private readonly strain = new GStrain();
   private scoreText = '';
   /** Null until the battle has told. */
@@ -129,6 +131,7 @@ export class GameHUD {
     this.root = h(
       'div',
       { className: 'hud', hidden: true },
+      this.frost,
       this.dim,
       this.hurt,
       this.markers.canvas,
@@ -260,6 +263,9 @@ export class GameHUD {
     this.hurtLevel = Math.max(0, this.hurtLevel - dt * 1.6);
     this.hurt.style.opacity = this.hurtLevel.toFixed(2);
     this.strain.step(frame.own?.aircraft.alive ? frame.own.aircraft.load : 0, dt);
+    const ice = frame.own?.aircraft.alive ? frame.own.ice : 0;
+    this.frost.hidden = ice < 0.02;
+    this.frost.style.opacity = (ice * 0.9).toFixed(2);
     // Hidden, it costs nothing.
     this.dim.hidden = this.strain.dimming < 0.01;
     this.dim.style.opacity = this.strain.dimming.toFixed(2);
@@ -269,7 +275,7 @@ export class GameHUD {
     if (this.base) this.radar.draw(frame, this.base, dt);
     this.updateMission(frame.mission, frame.own?.aircraft.id);
     if (frame.own) this.updateInstruments(frame.own);
-    this.alert.classList.toggle('danger', frame.own?.threat != null && !frame.own.aircraft.smoking);
+    this.alert.classList.toggle('danger', (frame.own?.threat != null && !frame.own.aircraft.hidden) || frame.own?.cover === 'betrayed');
     setText(this.alert, this.alertFor(frame, steering) || (steering.flaps && frame.own?.flapsHeldUp ? t('Too fast for flaps') : ''));
   }
 
@@ -359,6 +365,8 @@ export class GameHUD {
       return t('New aircraft in {0}', Math.ceil(record?.relaunchIn ?? 0));
     }
     if (own.aircraft.smoking) return t('Hidden in smoke');
+    if (own.cover === 'betrayed') return t('Iced up: radar sees you. Leave the clouds');
+    if (own.cover === 'cloud') return t('Hidden in the clouds');
     if (own.threat !== null) {
       return t(own.smoke === 0 ? 'Rocket! Turn hard' : steering.usesTouch ? 'Rocket! Lay smoke' : 'Rocket! Lay smoke with R');
     }

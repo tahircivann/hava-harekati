@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { nextShot } from '../src/presentation/audio/cadence';
-import { engineLoop, explosion, gunShot, hitMark, jetLoop, metalHit, RATE, rocketLaunch, servo, smokeRelease, turbineLoop, windLoop, type Sound } from '../src/presentation/audio/synth';
+import { engineLoop, explosion, gunShot, hitMark, jetLoop, metalHit, rainLoop, RATE, rocketLaunch, servo, smokeRelease, thunder, turbineLoop, windLoop, type Sound } from '../src/presentation/audio/synth';
 
-const LOOPS: Record<string, Sound> = { radial: engineLoop('radial'), inline: engineLoop('inline'), twin: engineLoop('twin'), jet: jetLoop(false), afterburner: jetLoop(true), turbine: turbineLoop(), wind: windLoop() };
+const LOOPS: Record<string, Sound> = { radial: engineLoop('radial'), inline: engineLoop('inline'), twin: engineLoop('twin'), jet: jetLoop(false), afterburner: jetLoop(true), turbine: turbineLoop(), wind: windLoop(), rain: rainLoop() };
 const SHOTS: Record<string, Sound> = {
   machineGun: gunShot('machineGun', 0),
   cannon: gunShot('cannon', 0),
@@ -14,6 +14,7 @@ const SHOTS: Record<string, Sound> = {
   mark: hitMark(),
   smoke: smokeRelease(),
   servo: servo(),
+  thunder: thunder(0),
 };
 
 const peak = (data: Float32Array): number => data.reduce((most, x) => Math.max(most, Math.abs(x)), 0);

@@ -196,9 +196,10 @@ export class EnemyAI {
 
   private selectTarget(self: Aircraft, mind: PilotMind): Aircraft | null {
     const current = mind.targetId === null ? undefined : this.world.findAircraft(mind.targetId);
-    if (current?.alive && distance(current.position, self.position) < LOSE_RANGE) return current;
+    // In a cloud they lose each other, and look for somebody else.
+    if (current?.alive && !current.clouded && distance(current.position, self.position) < LOSE_RANGE) return current;
     const sight = SKILLS[mind.orders.skill].sight;
-    const found = this.world.nearestHostile(self.position, self.faction, sight);
+    const found = this.world.nearestHostile(self.position, self.faction, sight, this.world.overcast);
     mind.targetId = found?.id ?? null;
     return found;
   }

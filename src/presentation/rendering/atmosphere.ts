@@ -20,6 +20,8 @@ export interface Atmosphere {
   readonly brightness: number;
   /** 0..1 */
   readonly stars: number;
+  /** 0..1, how much one sees of the sun itself. */
+  readonly glare: number;
   /** 0..1, how brightly windows and street lamps shine. */
   readonly lamps: number;
 }
@@ -41,6 +43,7 @@ export const ATMOSPHERES: Readonly<Record<TimeOfDay, Atmosphere>> = {
     cloudBase: '#c9a08f',
     brightness: 1,
     stars: 0,
+    glare: 1,
     lamps: 0.1,
   },
   noon: {
@@ -59,6 +62,7 @@ export const ATMOSPHERES: Readonly<Record<TimeOfDay, Atmosphere>> = {
     cloudBase: '#a9bfcc',
     brightness: 1,
     stars: 0,
+    glare: 1,
     lamps: 0,
   },
   dusk: {
@@ -77,6 +81,7 @@ export const ATMOSPHERES: Readonly<Record<TimeOfDay, Atmosphere>> = {
     cloudBase: '#7d6384',
     brightness: 1,
     stars: 0,
+    glare: 1,
     lamps: 0.45,
   },
   // A bright moon instead of the sun. Real darkness would hide the enemies.
@@ -96,6 +101,43 @@ export const ATMOSPHERES: Readonly<Record<TimeOfDay, Atmosphere>> = {
     cloudBase: '#26344e',
     brightness: 0.3,
     stars: 1,
+    glare: 1,
     lamps: 1,
   },
+  // As it is below the clouds. Dark, but not so dark that one loses the enemies.
+  storm: {
+    zenith: '#56616b',
+    horizon: '#7d8a93',
+    sun: '#a9b6c0',
+    sunElevation: 36,
+    sunAzimuth: -48,
+    sunIntensity: 0.55,
+    skyLight: '#a3b3bf',
+    groundLight: '#59605c',
+    ambientIntensity: 1.9,
+    deepWater: '#1b343f',
+    shallowWater: '#44706f',
+    cloudTop: '#76838d',
+    cloudBase: '#3f4951',
+    brightness: 0.62,
+    stars: 0,
+    glare: 0,
+    lamps: 0.75,
+  },
+};
+
+/** The same day above the clouds. Sun and lamps stay where they are. */
+export const ABOVE_THE_STORM: Atmosphere = {
+  ...ATMOSPHERES.storm,
+  zenith: '#1b5fa8',
+  horizon: '#bcd6ea',
+  sun: '#fff1d6',
+  sunIntensity: 3.1,
+  skyLight: '#c9e0f0',
+  groundLight: '#c3ccd4',
+  ambientIntensity: 2,
+  cloudTop: '#f4f6f8',
+  cloudBase: '#7d98b3',
+  brightness: 1,
+  glare: 1,
 };

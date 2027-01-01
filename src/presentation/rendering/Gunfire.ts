@@ -80,8 +80,11 @@ export class Gunfire {
     return this.streaks.mesh;
   }
 
-  begin(brightness: number, fogNear: number, fogFar: number): void {
-    this.streaks.setFog(fogNear, fogFar);
+  setFog(near: number, far: number): void {
+    this.streaks.setFog(near, far);
+  }
+
+  begin(brightness: number): void {
     this.metal.copy(METAL).multiplyScalar(brightness);
     this.earth.copy(EARTH).multiplyScalar(brightness);
     this.spray.copy(SPRAY).multiplyScalar(brightness);

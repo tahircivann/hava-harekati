@@ -27,11 +27,14 @@ import type { GameEvent } from '../../domain/shared/events';
 import { GUARD } from '../../domain/shared/Faction';
 import { add, addScaled, clamp, distance, rotateByAttitude, scale, vec3, type Attitude, type Vec3 } from '../../domain/shared/math';
 import type { Terrain } from '../../domain/world/Terrain';
+import { CLOUD_TOP } from '../../domain/world/weather';
 import { SERVICE_HEIGHT, SERVICE_RADIUS } from '../../domain/world/WorldManager';
 import { liveryOf } from '../liveries';
 import type { Quality } from '../settings';
 import { markHits, skinDetail, type AircraftSkin } from './AircraftSkin';
 import { ATMOSPHERES } from './atmosphere';
+import { Light } from './Light';
+import { Storm } from './Storm';
 import { BodyMotion, roughAir, seedOf } from './BodyMotion';
 import { SurfaceRig } from './ControlSurfaces';
 import { ExhaustFlames } from './ExhaustFlames';
@@ -98,6 +101,7 @@ export class GameRenderer {
   private readonly webgl: WebGLRenderer;
   private readonly scene = new Scene();
   private readonly sky: Sky;
+  private readonly storm: Storm;
   private readonly effects: Effects;
   private readonly gunfire: Gunfire;
   private readonly battle = new Group();
@@ -114,6 +118,7 @@ export class GameRenderer {
   private readonly aircraft = new Map<string, AircraftView>();
   private readonly structures = new Map<string, StructureView>();
   private readonly wrecks: Wrecks;
+  private strikes: Vec3[] = [];
   private lastFrame: Frame | null = null;
   private time = 0;
   private readonly look = new Vector3();
@@ -137,6 +142,7 @@ export class GameRenderer {
     modelDetail.value = this.detail;
     skinDetail.fine = !weakDevice;
     this.sky = new Sky(this.scene, this.webgl, weakDevice, this.detail);
+    this.storm = new Storm(this.detail, this.sky.sunDirection, (x, z) => this.terrain.surfaceAt(x, z));
     this.effects = new Effects(this.detail, this.sky.sunDirection);
     this.gunfire = new Gunfire(this.effects);
     this.terrain = terrain;
@@ -149,6 +155,7 @@ export class GameRenderer {
     this.landingZone = createLandingZone();
     this.scene.add(
       this.sky.group,
+      this.storm.group,
       this.place,
       this.battle,
       this.gunfire.object,
@@ -174,6 +181,17 @@ export class GameRenderer {
   /** Whether explosions light up the whole picture. */
   set flashes(on: boolean) {
     this.effects.dazzle.enabled = on;
+    this.storm.flashes = on;
+  }
+
+  /** 0..1, how much rain falls on the camera. */
+  get rainfall(): number {
+    return this.storm.rainfall;
+  }
+
+  /** Where lightning has struck since the last call. */
+  takeStrikes(): Vec3[] {
+    return this.strikes.splice(0);
   }
 
   chooseQuality(quality: Quality): void {
@@ -192,13 +210,16 @@ export class GameRenderer {
     this.landingZone.position.set(x, height + SERVICE_HEIGHT / 2, z);
 
     const atmosphere = ATMOSPHERES[definition.timeOfDay];
-    this.sky.apply(atmosphere);
-    sea.apply(atmosphere);
+    const overcast = definition.timeOfDay === 'storm';
+    const light = overcast ? this.storm.below : Light.of(atmosphere, FOG_NEAR, FOG_FAR);
+    this.sky.begin(atmosphere, overcast ? [light, this.storm.above] : [light], overcast);
+    this.storm.group.visible = false;
+    if (overcast) this.storm.begin();
+    this.strikes = [];
     landscape.apply(atmosphere);
     modelGlow.value = atmosphere.lamps;
-    this.effects.setFog(this.sky.horizon, FOG_NEAR, FOG_FAR);
-    this.effects.setBrightness(atmosphere.brightness);
-    this.gunfire.begin(atmosphere.brightness, FOG_NEAR, FOG_FAR);
+    this.gunfire.begin(atmosphere.brightness);
+    this.paint(light);
     this.effects.clear();
     this.battle.clear();
     this.aircraft.clear();
@@ -207,6 +228,24 @@ export class GameRenderer {
     this.wrecks.terrain = terrain;
     this.lastFrame = null;
     this.applyQuality();
+  }
+
+  private paint(light: Light): void {
+    this.sky.paint(light);
+    // Shows through the edge of a cloud close to the eye.
+    this.webgl.setClearColor(this.sky.horizon);
+    this.scenery.sea.paint(light);
+    this.effects.setFog(this.sky.horizon, light.fogNear, light.fogFar);
+    this.effects.setBrightness(light.brightness);
+    this.gunfire.setFog(light.fogNear, light.fogFar);
+  }
+
+  private stormAround({ position }: PerspectiveCamera, dt: number): void {
+    const { storm } = this;
+    const strike = storm.step(position, dt);
+    if (strike) this.strikes.push(strike.to);
+    this.paint(storm.light);
+    this.sky.reflect(position.y > CLOUD_TOP ? storm.above : storm.below);
   }
 
   private sceneryOf(terrain: Terrain): Scenery {
@@ -243,6 +282,7 @@ export class GameRenderer {
     this.landingZone.material.uniforms.uTime!.value = this.time;
     this.effects.update(dt);
     this.webgl.toneMappingExposure = EXPOSURE * (1 + DAZZLED * this.effects.dazzle.level);
+    if (this.storm.group.visible) this.stormAround(camera, still ? 0 : dt);
     this.scenery.sea.update(camera.position, dt);
     this.scenery.landscape.update(camera.position);
     const focus = frame.own?.aircraft.position ?? camera.position;
@@ -255,6 +295,7 @@ export class GameRenderer {
     const { shadows, trees, near, blast } = this.quality.level;
     this.sky.shadows = shadows;
     this.effects.detail = blast;
+    this.storm.drops = blast;
     this.scenery.landscape.showTrees(trees, near);
     this.resize();
   }

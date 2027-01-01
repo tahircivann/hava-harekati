@@ -40,7 +40,7 @@ On phones and tablets, steer with the left thumb and use the buttons on the righ
 - **Flaps (G):** lower them for slow, tight turns and raise them to go fast. You can see them move on the wings and in the **Flaps** gauge. Above about 300 km/h the air pushes them back up.
 - **Aiming:** shoot at the yellow circle ahead of a raider, not at the raider.
 - **Plain rockets (Kestrel, Swift, Heron, Spitfire, Bf 109):** they fly straight to where the nose points. Dive at a target on the ground, and fire when the ring around the crosshair turns yellow. Hold the button for a salvo. They are hard to hit an aircraft with, but one brings down a light one and two any other.
-- **Homing rockets (F-16 and KAAN):** keep an enemy near the crosshair until the diamond turns red and says **Locked**, then fire. The rocket follows its target. One hit brings down any aircraft. Without a lock it flies straight ahead. It cannot lock through hills or smoke. In missions it also locks on buildings and ships.
+- **Homing rockets (F-16 and KAAN):** keep an enemy near the crosshair until the diamond turns red and says **Locked**, then fire. The rocket follows its target. One hit brings down any aircraft. Without a lock it flies straight ahead. It cannot lock through hills, smoke or storm clouds. In missions it also locks on buildings and ships.
 - **Smoke (R):** for four seconds nobody can aim at you, you vanish from enemy radar, and rockets lose you. Use it when you see **Rocket!**, not before.
 - **Hiding (Kaçkar mountains):** in battles you cannot see or lock enemies behind a mountain, and neither can they. The radar shows where you last saw them. If you have seen nobody for a while, it shows everybody again.
 - **Repair and rearm:** fly low over your own runway. You do not need to land.
@@ -78,7 +78,9 @@ In all battles, a kill also repairs and rearms you in the air: a quarter of the 
 1. Choose **Fly with friends**, enter your name, then **Open a room**.
 2. Send your friends the invite link or the five-character code.
 3. Everyone chooses an aircraft in the lobby.
-4. Pick a map (Island bay, Istanbul, Warsaw or the Kaçkar mountains, which only have battles), then a mission (you fly together), **Dogfight** (first to 10 points), **Team battle** (first team to 10 points) or **Kartal Turnuvası** (5 kills with every aircraft, or only with those you pick). For a team battle the host decides who flies for Gold or Blue and how many computer pilots each team gets. You can also choose the time of day: dawn, day, sunset or night.
+4. Pick a map (Island bay, Istanbul, Warsaw or the Kaçkar mountains, which only have battles), then a mission (you fly together), **Dogfight** (first to 10 points), **Team battle** (first team to 10 points) or **Kartal Turnuvası** (5 kills with every aircraft, or only with those you pick). For a team battle the host decides who flies for Gold or Blue and how many computer pilots each team gets. You can also choose the time of day: dawn, day, sunset, night or a **storm**.
+
+In a storm a closed layer of cloud lies between 700 and 850 m. Below it is dark and rainy, above it the sun shines. Inside you are hidden: no radar, no marker, no rocket lock. But one sees nothing there either, and after 7 seconds the aircraft is so full of ice that radar finds it again. The ice melts within 4 seconds outside. Lightning hits nobody, and its bright flash can be switched off in the settings.
 5. Your friends press **Ready**. When everyone is ready, choose **Take off together**. You can also start without waiting.
 
 The room code and the invite link are also in the menu during the battle (Esc), for everybody in the room.

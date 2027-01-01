@@ -12,9 +12,8 @@ import {
   type Vector3,
 } from 'three';
 import type { Terrain } from '../../domain/world/Terrain';
-import type { Atmosphere } from './atmosphere';
 import { HAZE } from './haze';
-import { FOG_FAR, FOG_NEAR } from './Sky';
+import type { Light } from './Light';
 
 const MAX_DEPTH = 32;
 
@@ -24,6 +23,7 @@ export class Sea {
 
   /** What rivers carry along. Null for the clear water of the sea. */
   private readonly silt: Color | null;
+  private readonly carried = new Color();
 
   constructor(terrain: Terrain, sunDirection: Vector3, horizon: Color, detail: Texture) {
     this.silt = terrain.map.id === 'warsaw' ? new Color('#3f4a38') : null;
@@ -52,7 +52,7 @@ export class Sea {
         uSun: { value: new Color() },
         uBrightness: { value: 1 },
         uSunDirection: { value: sunDirection },
-        uFogRange: { value: new Vector2(FOG_NEAR, FOG_FAR) },
+        uFogRange: { value: new Vector2(0, 1) },
       },
       vertexShader: /* glsl */ `
         varying vec3 vWorld;
@@ -141,18 +141,20 @@ export class Sea {
     this.mesh.renderOrder = -5;
   }
 
-  apply(atmosphere: Atmosphere): void {
+  paint(light: Light): void {
     const { uniforms } = this.mesh.material;
-    uniforms.uDeep!.value.set(atmosphere.deepWater);
-    uniforms.uShallow!.value.set(atmosphere.shallowWater);
+    uniforms.uDeep!.value.copy(light.deepWater);
+    uniforms.uShallow!.value.copy(light.shallowWater);
     if (this.silt) {
-      const silt = this.silt.clone().multiplyScalar(atmosphere.brightness);
+      const silt = this.carried.copy(this.silt).multiplyScalar(light.brightness);
       uniforms.uDeep!.value.lerp(silt, 0.6);
       uniforms.uShallow!.value.lerp(silt, 0.8);
     }
-    uniforms.uZenith!.value.set(atmosphere.zenith);
-    uniforms.uSun!.value.set(atmosphere.sun);
-    uniforms.uBrightness!.value = atmosphere.brightness;
+    uniforms.uZenith!.value.copy(light.zenith);
+    // No path of light on the water without a sun.
+    uniforms.uSun!.value.copy(light.sun).multiplyScalar(light.glare);
+    uniforms.uBrightness!.value = light.brightness;
+    uniforms.uFogRange!.value.set(light.fogNear, light.fogFar);
   }
 
   update(camera: Vector3, dt: number): void {

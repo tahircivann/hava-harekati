@@ -3,6 +3,7 @@ import { FlightController, type FlightState } from '../flight/FlightController';
 import type { Faction } from '../shared/Faction';
 import { clamp, forwardOf, scale, type Vec3 } from '../shared/math';
 import { AIRCRAFT_SPECS, type AircraftModel, type AircraftSpec } from './AircraftSpec';
+import { ICING_SECONDS, THAW_SECONDS } from '../world/weather';
 
 const BOMB_INTERVAL = 0.45;
 export const SMOKE_SECONDS = 4;
@@ -48,6 +49,9 @@ export class Aircraft {
   private rocketsLeft: number;
   private smokeLeft: number;
   private smokeTime = 0;
+  private inCloud = false;
+  private iceShare = 0;
+  private iced = false;
   private rocketCooldown = 0;
   lock: Lock | null = null;
   private gunCooldown = 0;
@@ -80,9 +84,21 @@ export class Aircraft {
   get alive(): boolean {
     return this.healthLeft > 0;
   }
-  /** Inside its own smoke screen, where nobody can aim at it. */
+  /** Inside its own smoke screen or a cloud, where nobody can aim at it. */
   get hidden(): boolean {
-    return this.smokeTime > 0;
+    return this.smokeTime > 0 || this.clouded;
+  }
+  /** Inside a cloud, and not there for too long. */
+  get clouded(): boolean {
+    return this.inCloud && !this.iced;
+  }
+  /** Inside a cloud with so much ice that radar finds it. */
+  get betrayed(): boolean {
+    return this.inCloud && this.iced;
+  }
+  /** 0..1 */
+  get ice(): number {
+    return this.iceShare;
   }
   get loadout(): Loadout {
     return {
@@ -115,6 +131,15 @@ export class Aircraft {
     this.smokeTime = Math.max(0, this.smokeTime - dt);
   }
 
+  /** Ice grows inside clouds and melts outside. Once there is too much, all of it has to go. */
+  weather(inCloud: boolean, dt: number): void {
+    this.inCloud = this.alive && inCloud;
+    // The next aircraft starts without any.
+    this.iceShare = this.alive ? clamp(this.iceShare + (inCloud ? dt / ICING_SECONDS : -dt / THAW_SECONDS), 0, 1) : 0;
+    if (this.iceShare === 1) this.iced = true;
+    else if (this.iceShare === 0) this.iced = false;
+  }
+
   /** Uses one round and returns the muzzle it leaves from, or null when the gun cannot fire. */
   takeRound(): Vec3 | null {
     if (!this.alive || this.gunCooldown > 0 || this.ammoLeft <= 0) return null;
@@ -145,7 +170,7 @@ export class Aircraft {
 
   /** Starts a smoke screen. Returns false when none is left or one is still running. */
   laySmoke(): boolean {
-    if (!this.alive || this.hidden || this.smokeLeft < 1) return false;
+    if (!this.alive || this.smokeTime > 0 || this.smokeLeft < 1) return false;
     this.smokeLeft -= 1;
     this.smokeTime = SMOKE_SECONDS;
     return true;

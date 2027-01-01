@@ -18,6 +18,9 @@ const SPEED_OF_BANG = 1500;
 /** Metres at which a sound has half its volume, and at which it is gone. */
 const GUN = { half: 90, reach: 1100 };
 const BANG = { half: 280, reach: 3200 };
+/** Far away it still rolls. */
+const THUNDER = { half: 1500, reach: 6000 };
+const THUNDER_DELAY = 0.3;
 const ENGINE = { half: 70, reach: 650 };
 /** Other aircraft whose engines are heard at the same time. */
 const NEIGHBOURS = 2;
@@ -38,6 +41,11 @@ const FLAK_RATE = 4;
 
 const GUNS: Readonly<Partial<Record<AircraftFrame['model'], ShotName>>> = { spitfire: 'cannon', bf109: 'cannon', heron: 'cannon', f16: 'gatling', kaan: 'gatling' };
 
+interface Loop {
+  readonly tone: BiquadFilterNode;
+  readonly gain: GainNode;
+}
+
 /** Turns what happens into sound. All sounds are computed when the game starts (see synth.ts), so there are no audio files to load or license. */
 export class SoundSystem {
   private context: AudioContext | null = null;
@@ -46,7 +54,8 @@ export class SoundSystem {
   private bank: SoundBank | null = null;
   /** When the last shot of everybody who fires was played. */
   private readonly bursts = new Map<string, number>();
-  private wind: { source: AudioBufferSourceNode; tone: BiquadFilterNode; gain: GainNode } | null = null;
+  private wind: Loop | null = null;
+  private rain: Loop | null = null;
   private own: EngineVoice | null = null;
   private readonly neighbours = new Map<string, EngineVoice>();
   private models = new Map<string, AircraftFrame['model']>();
@@ -184,8 +193,8 @@ export class SoundSystem {
     }
   }
 
-  /** Everything that runs on: engines, wind and warnings. `strain` 0..1 is the blood missing in the pilot's head. */
-  hum(frame: Frame, muted: boolean, listener: Listener, strain: number): void {
+  /** Everything that runs on: engines, wind, rain and warnings. `strain` 0..1 is the blood missing in the pilot's head. */
+  hum(frame: Frame, muted: boolean, listener: Listener, strain: number, rainfall: number): void {
     const { context, bank, master } = this;
     if (!context || !bank || !master) return;
     const now = context.currentTime;
@@ -203,6 +212,7 @@ export class SoundSystem {
     }
     this.hearNeighbours(frame, muted, listener);
     this.blow(own?.aircraft ?? null, now);
+    this.patter(muted ? 0 : rainfall, now);
     this.warn(own, now);
   }
 
@@ -242,23 +252,39 @@ export class SoundSystem {
     }
   }
 
+  /** Silent at first. Null until the sound has been computed. */
+  private startLoop(name: 'wind' | 'rain'): Loop | null {
+    const { context, master } = this;
+    const buffer = this.bank?.get(name);
+    if (!context || !master || !buffer) return null;
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    const tone = context.createBiquadFilter();
+    tone.type = 'lowpass';
+    const gain = context.createGain();
+    gain.gain.value = 0;
+    source.connect(tone).connect(gain).connect(master);
+    source.start();
+    return { tone, gain };
+  }
+
+  /** Lightning at these places, heard later the farther away it is. */
+  thunder(places: readonly Vec3[], listener: Listener): void {
+    for (const place of places) this.shotFrom('thunder', 1.3, place, listener, THUNDER, 1, THUNDER_DELAY);
+  }
+
+  /** Rain on the canopy. */
+  private patter(share: number, now: number): void {
+    if (share > 0) this.rain ??= this.startLoop('rain');
+    if (!this.rain) return;
+    this.rain.gain.gain.setTargetAtTime(share * 0.2, now, 0.3);
+    this.rain.tone.frequency.setTargetAtTime(5200, now, 0.3);
+  }
+
   private blow(own: AircraftFrame | null, now: number): void {
-    const { context, bank, master } = this;
-    if (!context || !bank || !master) return;
-    if (!this.wind) {
-      const buffer = bank.get('wind');
-      if (!buffer) return;
-      const source = context.createBufferSource();
-      source.buffer = buffer;
-      source.loop = true;
-      const tone = context.createBiquadFilter();
-      tone.type = 'lowpass';
-      const gain = context.createGain();
-      gain.gain.value = 0;
-      source.connect(tone).connect(gain).connect(master);
-      source.start();
-      this.wind = { source, tone, gain };
-    }
+    this.wind ??= this.startLoop('wind');
+    if (!this.wind) return;
     // Speed makes it louder and sharper, and so does pulling: the air tears off the wings.
     const rush = own ? (own.speed / 140) ** 2 : 0;
     const tearing = own ? clamp((Math.abs(own.load) - 3) / 5, 0, 1) : 0;
@@ -288,7 +314,7 @@ export class SoundSystem {
   private shotFrom(name: ShotName, volume: number, at: Vec3, { position, right }: Listener, range: typeof GUN, rate = 1, delay = 0): void {
     const gap = distance(at, position);
     const pan = gap > 1 ? (dot(subtract(at, position), right) / gap) * 0.8 : 0;
-    this.shot(name, volume * loudness(gap, range), rate, pan, clarity(gap), delay + gap / (range === BANG ? SPEED_OF_BANG : SPEED_OF_SOUND));
+    this.shot(name, volume * loudness(gap, range), rate, pan, clarity(gap), delay + gap / (range === GUN ? SPEED_OF_SOUND : SPEED_OF_BANG));
   }
 
   private shot(name: ShotName, volume: number, rate = 1, pan = 0, highest = 16000, delay = 0): void {

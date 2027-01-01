@@ -90,7 +90,7 @@ export class GameSimulation {
         if (event.by !== null && event.by !== event.id) this.winners.push(event.by);
       } else if (event.type === 'rocketFired' && event.at !== null) this.ai.noticeRocket(event.at);
     };
-    this.world = new WorldManager(terrain);
+    this.world = new WorldManager(terrain, definition.timeOfDay === 'storm');
     this.projectiles = new ProjectileSystem(collision, this.world);
     this.weapons = new WeaponSystem(this.world, this.projectiles, random, emit);
     this.damage = new DamageResolver(this.world, emit);
@@ -241,6 +241,7 @@ export class GameSimulation {
       this.collision.placeAircraft(aircraft.id, aircraft.spec.hull, aircraft.position, aircraft.flight.attitude);
     }
     this.collision.refresh();
+    this.world.stepWeather(TICK);
 
     for (const aircraft of this.world.aircraft) {
       if (!aircraft.alive) continue;

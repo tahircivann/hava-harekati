@@ -162,6 +162,7 @@ export class App implements MenuActions {
     this.camera.feel(events, session.pilotId);
     this.camera.update(frame, this.input.aim, this.input.takeGlance(), this.input.lookBack, this.renderer.wreckOf(session.pilotId), still ? 0 : seconds);
     this.renderer.render(frame, events, this.camera.camera, this.camera.hidesOwnAircraft, seconds, still);
+    const strikes = this.renderer.takeStrikes();
     if (this.flying) {
       this.hud.notice(events, frame, session.pilotId);
       this.hud.update(frame, this.project, this.input, still ? 0 : seconds);
@@ -170,9 +171,10 @@ export class App implements MenuActions {
         this.diagnostics.observe({ seconds, own: frame.own, input: this.hands, steering, link: session.link ?? null });
       }
       this.sound.play(events, session.pilotId, this.camera.ears);
+      this.sound.thunder(strikes, this.camera.ears);
       this.follow(events);
     }
-    this.sound.hum(frame, !this.flying || this.paused, this.camera.ears, this.hud.dimming);
+    this.sound.hum(frame, !this.flying || this.paused, this.camera.ears, this.hud.dimming, this.renderer.rainfall);
   }
 
   // Menu actions

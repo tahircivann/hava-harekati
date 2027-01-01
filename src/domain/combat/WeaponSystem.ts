@@ -69,24 +69,24 @@ export class WeaponSystem {
       return;
     }
     const nose = forwardOf(aircraft.flight.attitude);
-    const offNose = (id: string, at: Vec3): number | null => {
+    const offNose = (id: string, at: Vec3, inSight: () => boolean): number | null => {
       const patience = aircraft.lock?.targetId === id ? SEEKER_PATIENCE : 1;
       const to = subtract(at, aircraft.position);
       const angle = Math.acos(Math.min(1, dot(normalize(to), nose)));
       const inReach = angle < SEEKER_CONE * patience && length(to) < SEEKER_RANGE * patience;
-      return inReach && this.world.hasClearView(aircraft.position, at) ? angle : null;
+      return inReach && inSight() ? angle : null;
     };
     const seen = new Map<string, number>();
     for (const target of this.world.aircraft) {
       if (!target.alive || target.hidden || target.faction === aircraft.faction) continue;
-      const angle = offNose(target.id, target.position);
+      const angle = offNose(target.id, target.position, () => this.world.canSee(aircraft.position, target));
       if (angle !== null) seen.set(target.id, angle);
     }
     // Aircraft come first. In battles the only buildings belong to the base that everybody shares.
     if (seen.size === 0 && aircraft.faction === GUARD) {
       for (const target of this.world.structures) {
         if (!target.standing || target.faction === GUARD) continue;
-        const angle = offNose(target.id, target.middle);
+        const angle = offNose(target.id, target.middle, () => this.world.hasClearView(aircraft.position, target.middle));
         if (angle !== null) seen.set(target.id, angle);
       }
     }

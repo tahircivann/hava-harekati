@@ -102,7 +102,15 @@ Missions have a limited number of spare aircraft. Dogfights and team battles do 
 
 `WeaponSystem.seek` keeps the `lock` of every aircraft with homing rockets: the hostile nearest to the nose, in reach and with a clear view. `ProjectileSystem.guide` turns the rocket as fast as `ROCKET_TURN` allows, so a hard turn at the right moment escapes it. Buildings can only be locked in missions, because in battles the base belongs to everybody.
 
-An aircraft in smoke is `hidden`: no lock, no aim assist, no marker or radar for enemies, and AI pilots and flak hold their fire. A rocket that loses its target strays off course and never finds it again.
+An aircraft in smoke or in a storm cloud is `hidden`: no lock, no aim assist, no marker or radar for enemies, and AI pilots and flak hold their fire. A rocket that loses its target strays off course and never finds it again.
+
+## Storm
+
+`timeOfDay: 'storm'` brings a closed layer of cloud over the whole map. `domain/world/weather.ts` holds its rules: height, how far one sees inside, and how fast ice grows and melts. `WorldManager.stepWeather` applies them in every step. Who is hidden follows from the height alone, so the host and the guests work it out for themselves and nothing is sent. Never let the picture decide it: weak machines draw less. Computer pilots lose whoever hides and look for somebody else.
+
+`rendering/Storm.ts` draws it: one sheet of cloud that follows the camera and shows its dark or its bright side, rain in a box around the camera that only the graphics card moves, and a bolt. `Light.ts` mixes the two atmospheres by the height of the camera, and everything that is painted with a `Light` can change in flight without compiling a shader. `begin` draws every part once for the same reason. `Lightning.ts` keeps strikes at least 5 seconds apart, because rapid flashing is dangerous for some people.
+
+The sky dome is drawn after land and clouds, so its pixels are only computed where one sees it.
 
 ## Multiplayer
 

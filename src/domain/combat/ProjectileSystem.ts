@@ -146,7 +146,7 @@ export class ProjectileSystem {
     if (!targetId) return null;
     const aircraft = this.world.findAircraft(targetId);
     if (aircraft) {
-      // Smoke blinds the seeker, and it does not find the target again.
+      // Smoke and clouds blind the seeker, and it does not find the target again.
       if (!aircraft.alive || aircraft.hidden) return null;
       const lead = interceptPoint(position, speed, aircraft.position, aircraft.velocity);
       return normalize(subtract(lead?.point ?? aircraft.position, position));

@@ -53,9 +53,11 @@ export interface AircraftFrame extends Pose {
   readonly alive: boolean;
   /** 0..1 */
   readonly health: number;
-  /** Hidden in its own smoke. */
+  /** Lays a smoke screen. */
   readonly smoking: boolean;
-  /** In a battle: an enemy with a mountain in between, so the local pilot cannot see it. */
+  /** In smoke or in a cloud, where nobody can aim at it. */
+  readonly hidden: boolean;
+  /** In a battle or a storm: an enemy behind a mountain or a cloud, so the local pilot cannot see it. */
   readonly concealed: boolean;
   readonly rockets: number;
 }
@@ -106,6 +108,9 @@ export interface OwnFrame {
   readonly rocketImpact: { readonly point: Vec3; readonly onTarget: boolean } | null;
   /** So slow that the wings hardly carry any more. */
   readonly stalling: boolean;
+  /** 0..1, grows inside clouds. */
+  readonly ice: number;
+  readonly cover: 'none' | 'cloud' | 'betrayed';
   readonly outsideAirspace: boolean;
   readonly overBase: boolean;
 }
@@ -119,9 +124,9 @@ export const buildFrame = (
   poseOf: (aircraft: Aircraft) => Pose,
 ): Frame => {
   const ownAircraft = world.findAircraft(pilotId);
-  const watcher = mission.kind === 'duel' && ownAircraft?.alive ? ownAircraft : null;
+  const watcher = (mission.kind === 'duel' || world.overcast) && ownAircraft?.alive ? ownAircraft : null;
   const aircraft = [...world.aircraft].map((a) => {
-    const concealed = watcher !== null && a.faction !== watcher.faction && !world.hasClearView(watcher.position, a.position);
+    const concealed = watcher !== null && a.faction !== watcher.faction && !world.canSee(watcher.position, a);
     return describe(a, poseOf(a), concealed);
   });
   const ownFrame = aircraft.find((a) => a.id === pilotId);
@@ -155,7 +160,8 @@ const describe = (aircraft: Aircraft, pose: Pose, concealed: boolean): AircraftF
   boosting: aircraft.flight.boosting,
   alive: aircraft.alive,
   health: aircraft.loadout.health / aircraft.spec.maxHealth,
-  smoking: aircraft.hidden,
+  smoking: aircraft.loadout.smokeTime > 0,
+  hidden: aircraft.hidden,
   concealed,
   rockets: Math.floor(aircraft.loadout.rockets),
 });
@@ -190,6 +196,8 @@ const describeOwn = (world: WorldManager, projectiles: ProjectileSystem, aircraf
     homing: spec.rocket?.homing ?? false,
     rocketImpact: describeImpact(world, aircraft, frame),
     stalling: liftLimit(spec.flight, flight) < STALL_WARNING,
+    ice: aircraft.ice,
+    cover: aircraft.clouded ? 'cloud' : aircraft.betrayed ? 'betrayed' : 'none',
     outsideAirspace: isOutsideAirspace(flight),
     overBase: world.isOverBase(frame.position),
   };

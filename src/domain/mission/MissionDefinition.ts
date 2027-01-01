@@ -6,7 +6,8 @@ import type { Ladder } from './ladder';
 import type { BotPlan } from './teams';
 import type { MapId } from '../world/maps/WorldMap';
 
-export const TIMES_OF_DAY = ['dawn', 'noon', 'dusk', 'night'] as const;
+/** A storm is a day of its own: dark below the clouds and bright above them. */
+export const TIMES_OF_DAY = ['dawn', 'noon', 'dusk', 'night', 'storm'] as const;
 export type TimeOfDay = (typeof TIMES_OF_DAY)[number];
 /** Which raider installations exist in a mission. */
 export type RaiderGroup = 'fuel' | 'radar' | 'flak' | 'ships';

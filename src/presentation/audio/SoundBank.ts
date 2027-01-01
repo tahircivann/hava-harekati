@@ -1,7 +1,7 @@
-import { engineLoop, explosion, gunShot, hitMark, jetLoop, metalHit, RATE, rocketLaunch, servo, smokeRelease, turbineLoop, windLoop, type EngineKind, type GunKind, type Sound } from './synth';
+import { engineLoop, explosion, gunShot, hitMark, jetLoop, metalHit, rainLoop, RATE, rocketLaunch, servo, smokeRelease, thunder, turbineLoop, windLoop, type EngineKind, type GunKind, type Sound } from './synth';
 
-export type LoopName = EngineKind | 'jet' | 'afterburner' | 'turbine' | 'wind';
-export type ShotName = GunKind | 'explosion' | 'missile' | 'rocket' | 'metal' | 'mark' | 'smoke' | 'servo';
+export type LoopName = EngineKind | 'jet' | 'afterburner' | 'turbine' | 'wind' | 'rain';
+export type ShotName = GunKind | 'explosion' | 'missile' | 'rocket' | 'metal' | 'mark' | 'smoke' | 'servo' | 'thunder';
 
 const variants = (count: number, make: (variant: number) => Sound): (() => Sound)[] => Array.from({ length: count }, (_, i) => () => make(i));
 
@@ -24,6 +24,8 @@ const RECIPES: Readonly<Record<LoopName | ShotName, (() => Sound)[]>> = {
   explosion: variants(3, explosion),
   smoke: [smokeRelease],
   servo: [servo],
+  rain: [rainLoop],
+  thunder: variants(2, thunder),
 };
 
 /** Computes all sounds once after the first click, a piece at a time so that the game does not stop for it. */

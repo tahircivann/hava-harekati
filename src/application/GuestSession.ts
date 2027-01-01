@@ -72,7 +72,7 @@ export class GuestSession implements GameSession {
     readonly pilotId: string,
     private readonly sendInputs: (sequence: number, inputs: readonly PackedInput[]) => void,
   ) {
-    this.world = new WorldManager(terrain);
+    this.world = new WorldManager(terrain, definition.timeOfDay === 'storm');
     this.projectiles = new ProjectileSystem(collision, this.world);
     this.weapons = new WeaponSystem(this.world, this.projectiles, createRandom(1), (event) => {
       this.events.push(event);
@@ -173,6 +173,8 @@ export class GuestSession implements GameSession {
     if (this.ticks % TICKS_PER_SEND === 0) this.sendInputs(this.sequence, this.outgoing);
 
     this.showOthers();
+    // Follows from where they are, so the host need not tell.
+    this.world.stepWeather(TICK);
 
     const own = this.world.findAircraft(this.pilotId);
     this.triggerReleasedFor = input.fire ? 0 : this.triggerReleasedFor + TICK;

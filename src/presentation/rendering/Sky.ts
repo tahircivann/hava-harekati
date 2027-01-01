@@ -6,6 +6,7 @@ import {
   Group,
   HemisphereLight,
   Mesh,
+  NoBlending,
   ShaderMaterial,
   SphereGeometry,
   Vector3,
@@ -16,12 +17,16 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { createRandom } from '../../domain/shared/random';
+import { CLOUD_TOP } from '../../domain/world/weather';
 import type { Atmosphere } from './atmosphere';
+import type { Light } from './Light';
 import { Sprites } from './Sprites';
 
 export const FOG_NEAR = 1400;
 export const FOG_FAR = 6800;
 const SHADOW_REACH = 170;
+/** Heads of cloud in a storm. */
+const WISPS = 400;
 
 /** Sky dome, sun, fog and clouds. */
 export class Sky {
@@ -33,7 +38,9 @@ export class Sky {
   private readonly ambient = new HemisphereLight();
   private readonly clouds: Sprites;
 
-  private reflection: WebGLRenderTarget | null = null;
+  private readonly fog = new Fog(0);
+  /** What polished metal reflects, for every light of the day. */
+  private reflections: { readonly light: Light; readonly target: WebGLRenderTarget }[] = [];
   private readonly reflector: PMREMGenerator;
 
   constructor(
@@ -50,10 +57,14 @@ export class Sky {
       new ShaderMaterial({
         side: BackSide,
         depthWrite: false,
+        // It covers everything, but has to come after land and clouds.
+        transparent: true,
+        blending: NoBlending,
         uniforms: {
           uZenith: { value: new Color() },
           uHorizon: { value: this.horizon },
           uSun: { value: new Color() },
+          uGlare: { value: 1 },
           uSunDirection: { value: this.sunDirection },
           uStars: { value: 0 },
           uCirrus: { value: new Color() },
@@ -69,6 +80,7 @@ export class Sky {
           uniform vec3 uZenith;
           uniform vec3 uHorizon;
           uniform vec3 uSun;
+          uniform float uGlare;
           uniform vec3 uSunDirection;
           uniform float uStars;
           uniform vec3 uCirrus;
@@ -90,15 +102,16 @@ export class Sky {
           void main() {
             vec3 d = normalize(vDirection);
             float height = max(d.y, 0.0);
-            vec3 colour = mix(uHorizon, uZenith, 1.0 - pow(1.0 - height, 3.2));
+            // Under a closed layer of cloud only a strip is left, as grey as the haze in front of it.
+            vec3 colour = mix(uHorizon, uZenith, (1.0 - pow(1.0 - height, 3.2)) * uGlare);
             float toSun = max(dot(d, uSunDirection), 0.0);
-            colour += uSun * (pow(toSun, 7.0) * 0.22 + pow(toSun, 90.0) * 0.45);
+            colour += uSun * (pow(toSun, 7.0) * 0.22 + pow(toSun, 90.0) * 0.45) * uGlare;
             // Thin ice clouds very high up, drawn out by the wind.
             vec2 high = d.xz / (height + 0.16);
             float veil = texture2D(uDetail, high * vec2(0.035, 0.11)).r * 0.6 + texture2D(uDetail, high * vec2(0.13, 0.34) + 0.3).g * 0.4;
-            veil = smoothstep(0.47, 0.78, veil) * smoothstep(0.05, 0.3, d.y) * 0.42;
+            veil = smoothstep(0.47, 0.78, veil) * smoothstep(0.05, 0.3, d.y) * 0.42 * uGlare;
             colour = mix(colour, uCirrus * (0.9 + 0.5 * pow(toSun, 6.0)), veil);
-            colour = mix(colour, uSun * 1.25 + 0.2, smoothstep(0.9988, 0.9993, toSun));
+            colour = mix(colour, uSun * 1.25 + 0.2, smoothstep(0.9988, 0.9993, toSun) * uGlare);
             if (uStars > 0.0) colour += vec3(0.85, 0.92, 1.0) * stars(d) * uStars * smoothstep(0.04, 0.3, d.y);
             gl_FragColor = vec4(colour, 1.0);
             #include <tonemapping_fragment>
@@ -106,7 +119,8 @@ export class Sky {
           }`,
       }),
     );
-    this.dome.renderOrder = -10;
+    // Only where neither land nor clouds are in front of it. The sea shines through at its edges, so it comes later.
+    this.dome.renderOrder = -5.5;
 
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
@@ -124,7 +138,8 @@ export class Sky {
     this.clouds.mesh.renderOrder = 5;
   }
 
-  apply(atmosphere: Atmosphere): void {
+  /** `lights` are all that the day may bring, as in a storm. The first one is there at the beginning. */
+  begin(atmosphere: Atmosphere, lights: readonly [Light, ...Light[]], overcast: boolean): void {
     const elevation = (atmosphere.sunElevation * Math.PI) / 180;
     const azimuth = (atmosphere.sunAzimuth * Math.PI) / 180;
     this.sunDirection.set(
@@ -132,21 +147,39 @@ export class Sky {
       Math.sin(elevation),
       -Math.cos(azimuth) * Math.cos(elevation),
     );
-    this.horizon.set(atmosphere.horizon);
+    this.scene.fog = this.fog;
+    for (const { target } of this.reflections) target.dispose();
+    this.reflections = lights.map((light) => ({ light, target: this.reflectionOf(light) }));
+    this.paint(lights[0]);
+    this.reflect(lights[0]);
+    if (overcast) this.placeWisps(lights.at(-1)!);
+    else this.placeClouds(lights[0].cloudTop, lights[0].cloudBase);
+  }
+
+  /** Cheap enough for every frame. */
+  paint(light: Light): void {
+    this.horizon.copy(light.horizon);
     const { uniforms } = this.dome.material;
-    uniforms.uZenith!.value.set(atmosphere.zenith);
-    uniforms.uSun!.value.set(atmosphere.sun);
-    uniforms.uCirrus!.value.set(atmosphere.cloudTop);
-    uniforms.uStars!.value = atmosphere.stars;
-    this.sun.color.set(atmosphere.sun);
-    this.sun.intensity = atmosphere.sunIntensity;
-    this.ambient.color.set(atmosphere.skyLight);
-    this.ambient.groundColor.set(atmosphere.groundLight);
-    this.ambient.intensity = atmosphere.ambientIntensity;
-    this.scene.fog = new Fog(this.horizon, FOG_NEAR, FOG_FAR);
-    this.clouds.setFog(this.horizon, FOG_NEAR * 1.6, FOG_FAR * 1.25);
-    this.reflect();
-    this.placeClouds(new Color(atmosphere.cloudTop), new Color(atmosphere.cloudBase));
+    uniforms.uZenith!.value.copy(light.zenith);
+    uniforms.uSun!.value.copy(light.sun);
+    uniforms.uGlare!.value = light.glare;
+    uniforms.uCirrus!.value.copy(light.cloudTop);
+    uniforms.uStars!.value = light.stars;
+    this.sun.color.copy(light.sun);
+    this.sun.intensity = light.sunIntensity;
+    this.ambient.color.copy(light.skyLight);
+    this.ambient.groundColor.copy(light.groundLight);
+    this.ambient.intensity = light.ambientIntensity;
+    this.fog.color.copy(light.horizon);
+    this.fog.near = light.fogNear;
+    this.fog.far = light.fogFar;
+    this.clouds.setFog(this.horizon, light.fogNear * 1.6, light.fogFar * 1.25);
+  }
+
+  /** Chooses what polished metal reflects. */
+  reflect(light: Light): void {
+    const { texture } = this.reflections.find((reflection) => reflection.light === light)!.target;
+    if (this.scene.environment !== texture) this.scene.environment = texture;
   }
 
   /**
@@ -160,16 +193,15 @@ export class Sky {
     if (!on) shadow.matrix.set(0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 1);
   }
 
-  /** Paints the sky into the reflections of polished metal and glass. */
-  private reflect(): void {
+  private reflectionOf(light: Light): WebGLRenderTarget {
+    this.paint(light);
     const surroundings = new Scene();
     this.dome.position.set(0, 0, 0);
     surroundings.add(this.dome);
-    this.reflection?.dispose();
-    this.reflection = this.reflector.fromScene(surroundings, 0, 1, 20000);
+    const target = this.reflector.fromScene(surroundings, 0, 1, 20000);
     this.group.add(this.dome);
-    this.scene.environment = this.reflection.texture;
     this.scene.environmentIntensity = 0.55;
+    return target;
   }
 
   /** Keeps the dome around the camera and the sharp shadows around what the player looks at. */
@@ -208,5 +240,19 @@ export class Sky {
       this.clouds.set(i, p.x, p.y, p.z, p.size * 1.25, colour, 0.72, 0, random() * 6);
     });
     this.clouds.commit(Math.min(900, puffs.length));
+  }
+
+  /** Heads of cloud that stick out of the closed layer, in the sun. */
+  private placeWisps({ cloudTop, cloudBase }: Light): void {
+    const random = createRandom(21);
+    const colour = new Color();
+    for (let i = 0; i < WISPS; i++) {
+      const angle = random() * Math.PI * 2;
+      const reach = Math.sqrt(random()) * 4600;
+      const size = 110 + random() * 230;
+      colour.copy(cloudBase).lerp(cloudTop, 0.55 + random() * 0.45);
+      this.clouds.set(i, Math.cos(angle) * reach, CLOUD_TOP + size * 0.06, Math.sin(angle) * reach, size, colour, 0.85, 0, random() * 6);
+    }
+    this.clouds.commit(WISPS);
   }
 }

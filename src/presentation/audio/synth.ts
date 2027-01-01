@@ -236,6 +236,46 @@ export const windLoop = (): Sound => {
   );
 };
 
+/** Heavy drops on metal and glass over a steady rush. */
+export const rainLoop = (): Sound => {
+  const seconds = 4;
+  const random = createRandom(91);
+  return level(
+    [0, 1].map(() => {
+      const white = noise(seconds, random);
+      const rush = filter(white, 'bandpass', 2600, 0.4, true);
+      const dull = filter(white, 'bandpass', 620, 0.6, true);
+      const out = rush.map((x, i) => x * 0.55 + dull[i]! * 0.5);
+      for (let n = 0; n < 420; n++) {
+        const drop = fading(filter(noise(0.016, random), 'bandpass', 900 + random() * 2600, 1.6), 0.003 + random() * 0.003);
+        // A drop at the very end would be cut off where the loop starts again.
+        mix(out, drop, 0.5 + random() * 1.1, random() * (seconds - 0.02));
+      }
+      return out;
+    }),
+    0.7,
+  );
+};
+
+/** The crack of the nearest part of the bolt, then the rest of it, rolling. */
+export const thunder = (variant: number): Sound => {
+  const seconds = 6.5;
+  const random = createRandom(500 + variant);
+  const out = samples(seconds);
+  for (let n = 0; n < 4; n++) {
+    const at = n * (0.04 + random() * 0.07);
+    mix(out, fading(closing(noise(0.9, random), 3600, 260, 0.07), 0.13, 0.003), 2.2 - n * 0.35, at);
+  }
+  for (let n = 0; n < 7; n++) {
+    const at = 0.25 + n * 0.5 + random() * 0.35;
+    const roll = filter(filter(noise(2.2, random), 'lowpass', 90 + random() * 60), 'lowpass', 150);
+    mix(out, fading(roll, 0.55, 0.16), 6.5 * Math.exp(-n * 0.24) * (0.6 + random() * 0.6), at);
+  }
+  const loud = filter(drive(out, 1.5, 0.08), 'highpass', 26);
+  const end = loud.length;
+  return level([loud.map((x, i) => x * Math.min(1, (end - i) / (RATE * 1.6)))], 0.95);
+};
+
 export type GunKind = 'machineGun' | 'cannon' | 'gatling';
 
 interface Gun {

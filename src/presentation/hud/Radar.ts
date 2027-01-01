@@ -80,7 +80,7 @@ export class Radar {
         this.arrow(p.x, p.y, yaw - other.attitude.yaw, 4.5);
         continue;
       }
-      const sighting = other.smoking ? null : this.sightings.of(other);
+      const sighting = other.hidden ? null : this.sightings.of(other);
       const p = sighting && place(sighting.position);
       if (!sighting || !p || p.outside) continue;
       g.fillStyle = '#ff6a4d';
