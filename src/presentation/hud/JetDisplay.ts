@@ -19,15 +19,9 @@ export const drawFlightScales = (pen: Pen, own: OwnFrame, nose: ScreenPoint, siz
   drawScale(pen, x + 246 * size, y, 1, Math.max(0, own.altitude), 20, 1.15, 'm', size);
 };
 
-/** The cross of the nose, and what the eye of the rockets sees. */
+/** What the eye of the rockets sees. */
 export const drawSeeker = (pen: Pen, g: CanvasRenderingContext2D, frame: Frame, own: OwnFrame, view: ViewProjection, nose: ScreenPoint, size: number, height: number): void => {
   const { aircraft } = own;
-  pen.line(GREEN, 2.4 * size, (at) => {
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-      at.moveTo(nose.x + dx * 4 * size, nose.y + dy * 4 * size);
-      at.lineTo(nose.x + dx * 14 * size, nose.y + dy * 14 * size);
-    }
-  });
   if (!own.homing || own.rockets < 1) return;
 
   // Whoever is inside the circle is found by the seeker.

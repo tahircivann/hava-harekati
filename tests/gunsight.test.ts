@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AircraftFrame, OwnFrame } from '../src/application/Frame';
 import { interceptPoint } from '../src/domain/shared/ballistics';
-import { addScaled, distance, forwardOf, normalize, subtract, vec3, ZERO, type Vec3 } from '../src/domain/shared/math';
+import { distance, normalize, vec3, ZERO, type Vec3 } from '../src/domain/shared/math';
 import { solveGunsight } from '../src/presentation/hud/gunsight';
 
 const SHOT_SPEED = 600;
@@ -14,27 +14,32 @@ const pilot = (direction: Vec3): OwnFrame => {
 };
 
 describe('gunsight', () => {
-  it('lies on the target exactly when the rounds will meet it', () => {
+  it('has closed when the nose points where the rounds will meet the target', () => {
     const target = enemy('a', vec3(60, 40, -400), vec3(90, -15, 20));
     const lead = interceptPoint(ZERO, SHOT_SPEED, target.position, target.velocity)!;
     const solution = solveGunsight(pilot(lead.point), [target], null)!;
-    expect(distance(solution.mark, target.position)).toBeLessThan(0.01);
     expect(distance(solution.lead, lead.point)).toBeLessThan(0.01);
+    expect(solution.open).toBe(0);
     expect(solution.onTarget).toBe(true);
   });
 
-  it('lags behind the nose when the nose is on a crossing target', () => {
+  it('is open when the nose is on a crossing target itself', () => {
     const target = enemy('a', vec3(0, 0, -400), vec3(90, 0, 0));
     const solution = solveGunsight(pilot(target.position), [target], null)!;
-    expect(solution.mark.x).toBeLessThan(-40);
+    expect(solution.lead.x).toBeGreaterThan(40);
+    expect(solution.open).toBeGreaterThan(0.5);
     expect(solution.onTarget).toBe(false);
   });
 
-  it('stays on the nose for a target that stands still', () => {
-    const target = enemy('a', vec3(30, 0, -400));
-    const own = pilot(vec3(0, 0, -1));
-    const { mark } = solveGunsight(own, [target], null)!;
-    expect(distance(mark, addScaled(ZERO, forwardOf(own.aircraft.attitude), distance(target.position, ZERO)))).toBeLessThan(0.01);
+  it('closes steadily as the nose comes nearer, and is shut exactly when the guns hit', () => {
+    const target = enemy('a', vec3(0, 0, -400));
+    const solutions = Array.from({ length: 41 }, (_, i) => solveGunsight(pilot(vec3(Math.tan(0.4 - i * 0.01), 0, -1)), [target], null)!);
+    expect(solutions[0]!.open).toBe(1);
+    for (const [i, { open, onTarget }] of solutions.entries()) {
+      if (i > 0) expect(open).toBeLessThanOrEqual(solutions[i - 1]!.open);
+      expect(onTarget).toBe(open === 0);
+    }
+    expect(solutions.at(-1)!.onTarget).toBe(true);
   });
 
   it('takes the enemy next to the nose, and not the nearest one', () => {
@@ -55,15 +60,5 @@ describe('gunsight', () => {
     for (const position of [vec3(0, 0, -RANGE - 10), vec3(400, 0, -300), vec3(0, 0, 200)]) {
       expect(solveGunsight(own, [enemy('a', position)], null)).toBeNull();
     }
-  });
-
-  it('measures what the rounds would miss by', () => {
-    const target = enemy('a', vec3(0, 0, -500), vec3(0, 60, -40));
-    const own = pilot(vec3(0.05, 0.02, -1));
-    const { mark } = solveGunsight(own, [target], null)!;
-    const { time } = interceptPoint(ZERO, SHOT_SPEED, target.position, target.velocity)!;
-    const round = addScaled(ZERO, forwardOf(own.aircraft.attitude), SHOT_SPEED * time);
-    const miss = subtract(round, addScaled(target.position, target.velocity, time));
-    expect(distance(subtract(mark, target.position), miss)).toBeLessThan(0.01);
   });
 });

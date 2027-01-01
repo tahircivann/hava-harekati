@@ -208,8 +208,8 @@ export const TURKISH = {
   Arrows: 'Ok tuşları',
   'Stick: turn, climb, dive, loop': 'Kumanda kolu: dön, tırman, dal, takla at',
   'Left button or F': 'Sol tuş veya F',
-  'Machine gun: put the white crosshair on the yellow circle ahead of the enemy. In a jet, put the yellow circle on the enemy':
-    'Makineli tüfek: beyaz nişangâhı düşmanın önündeki sarı yuvarlağa getir. Jetlerde sarı yuvarlağı düşmanın üstüne getir',
+  'Machine gun: put the crosshair on the yellow dot ahead of the enemy. The ring around it closes as you get nearer. Once it is shut, fire':
+    'Makineli tüfek: nişangâhı düşmanın önündeki sarı noktaya getir. Yaklaştıkça çevresindeki halka daralır. Halka kapanınca ateş et',
   'Right button or B': 'Sağ tuş veya B',
   'Rocket: flies to where the nose points, or to a locked target from the F-16 and the KAAN': 'Füze: burnun gösterdiği yere gider, F-16 ve KAAN’da kilitlenen hedefe gider',
   R: 'R',

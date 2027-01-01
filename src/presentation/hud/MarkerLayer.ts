@@ -93,9 +93,11 @@ export class MarkerLayer {
       const bracketed = others.some(({ other, range }) => range < BRACKET_RANGE && distance(other.position, marker) < 25);
       this.drawObjective(marker, own, view, i === 0, bracketed);
     });
+    // Under the names, which the open ring would strike through.
+    if (nose.inFront) this.reticle.draw(this.pen, own, nose, solution, view, size, dt);
     this.names.length = 0;
     for (const { other } of others) if (other.faction === faction) this.drawFriend(other, frame, view);
-    for (const { other, range } of enemies) this.drawHostile(other, range, frame, own, view, solution?.target.id === other.id && isJet(own.aircraft.model));
+    for (const { other, range } of enemies) this.drawHostile(other, range, frame, own, view);
     this.drawArrows(enemies.filter(({ other }) => !markers.some((marker) => distance(marker, other.position) < 25)), view, steering.usesTouch);
     this.drawRocketSight(own, view);
     this.drawRockets(frame, own, view);
@@ -104,8 +106,7 @@ export class MarkerLayer {
       if (!steering.usesTouch) drawFlightScales(this.pen, own, nose, size, this.width, this.height);
       if (nose.inFront) drawSeeker(this.pen, g, frame, own, view, nose, size, this.height);
     }
-    if (nose.inFront) this.reticle.draw(this.pen, own, nose, solution, view, size, dt);
-    if (steering.aim) this.drawAim(steering.aim, own, view, nose);
+    if (steering.aim) this.drawAim(steering.aim, own, view);
     else this.drawStick(steering.stick);
     this.drawStings(own, dt);
   }
@@ -123,8 +124,7 @@ export class MarkerLayer {
     this.g.setTransform(ratio, 0, 0, ratio, 0, 0);
   }
 
-  /** `framed`: the sight of a jet is on it, so it needs no corners of its own. */
-  private drawHostile(target: AircraftFrame, range: number, { mission }: Frame, own: OwnFrame, view: ViewProjection, framed: boolean): void {
+  private drawHostile(target: AircraftFrame, range: number, { mission }: Frame, own: OwnFrame, view: ViewProjection): void {
     const { pen, size } = this;
     const p = view(target.position);
     if (!p.inFront || range > BRACKET_RANGE) return;
@@ -132,10 +132,10 @@ export class MarkerLayer {
     const s = clamp(5200 / range, 10, 46) * size;
     // The diamond of the seeker goes around it.
     const sought = own.lock?.targetId === target.id;
-    pen.faded(range < 1200 || framed ? 1 : 0.8, () => {
-      if (!framed && !sought) pen.line(colour, 2.2 * size, corners(p.x, p.y, s, s * 0.45));
-      let y = p.y - Math.max(framed ? 26 * size : 0, s, sought ? 48 * size : 0) - 12 * size;
-      if (target.health < 1 || framed) {
+    pen.faded(range < 1200 ? 1 : 0.8, () => {
+      if (!sought) pen.line(colour, 2.2 * size, corners(p.x, p.y, s, s * 0.45));
+      let y = p.y - Math.max(s, sought ? 48 * size : 0) - 12 * size;
+      if (target.health < 1) {
         const half = 21 * size;
         pen.line(colour, 3.4 * size, (g) => {
           g.moveTo(p.x - half, y);
@@ -232,17 +232,10 @@ export class MarkerLayer {
     }
   }
 
-  /** Where the mouse points and the aircraft is heading. The crosshair follows it. */
-  private drawAim(aim: AimPoint, own: OwnFrame, view: ViewProjection, nose: ScreenPoint): void {
+  /** Where the mouse points and the aircraft is heading: two corners. The crosshair follows them. */
+  private drawAim(aim: AimPoint, own: OwnFrame, view: ViewProjection): void {
     const p = view(addScaled(own.aircraft.position, forwardOf({ ...aim, bank: 0 }), 420));
     if (!p.inFront) return;
-    if (!isJet(own.aircraft.model)) {
-      // Once the nose has arrived there is nothing more to show.
-      const apart = Math.hypot(p.x - nose.x, p.y - nose.y);
-      this.pen.faded(clamp(apart / (30 * this.size), 0.3, 0.85), () => this.pen.line(YELLOW, 1.6 * this.size, circle(p.x, p.y, 25 * this.size)));
-      return;
-    }
-    // The display of a jet has enough circles.
     const s = 13 * this.size;
     this.pen.line(IVORY, 2.2 * this.size, (g) => {
       for (const side of [-1, 1]) {
