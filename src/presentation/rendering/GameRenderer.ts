@@ -57,7 +57,7 @@ const SMOKE_PUFFS = 42;
 const SHROUD_PUFFS = 26;
 /** Metres between two puffs behind a rocket. */
 const ROCKET_PUFF_GAP = 3;
-const WING_TIP: Readonly<Record<AircraftFrame['model'], number>> = { kestrel: 5.4, swift: 5, heron: 7.7, f16: 4.7, spitfire: 5.5, bf109: 4.9, kaan: 6.7, shrike: 5, pelican: 10.4 };
+const WING_TIP: Readonly<Record<AircraftFrame['model'], number>> = { kestrel: 5.4, swift: 5.3, heron: 7.7, f16: 4.7, spitfire: 5.5, bf109: 4.9, kaan: 6.7, shrike: 5, pelican: 10.4 };
 
 interface AircraftView {
   readonly model: AircraftFrame['model'];

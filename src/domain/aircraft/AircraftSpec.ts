@@ -113,7 +113,7 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
       muzzleSpeed: 480,
       range: 600,
       spread: 0.0035,
-      muzzles: [vec3(-0.45, 0.35, -3.6), vec3(0.45, 0.35, -3.6)],
+      muzzles: [vec3(-2.11, -0.32, -2.2), vec3(2.11, -0.32, -2.2)],
     },
     flight: {
       maxSpeed: 110,
