@@ -227,13 +227,13 @@ export class CameraController {
       const way = toVector(velocity);
       const ahead = camera.position.clone().addScaledVector(way, 0.4);
       // Not into the side of a mountain.
-      const free = terrain.skylineAt(ahead.x, ahead.z) < camera.position.y;
+      const free = terrain.skylineAt(ahead.x, ahead.z, camera.position.y) < camera.position.y;
       if (free) camera.position.addScaledVector(way, 0.85 * Math.exp(-0.5 * this.lost) * dt);
       // A steep dive would soon be a dot, so the camera goes after it.
       const target = toVector(wreck);
       const beyond = Math.max(0, 1 - WATCH_DISTANCE / camera.position.distanceTo(target));
       camera.position.lerp(target, beyond * (1 - Math.exp(-1.4 * dt)));
-      const room = terrain.skylineAt(camera.position.x, camera.position.z) + 8;
+      const room = terrain.skylineAt(camera.position.x, camera.position.z, camera.position.y) + 8;
       if (camera.position.y < room) camera.position.y = damp(camera.position.y, room, 3, dt);
     }
     camera.position.y = Math.max(camera.position.y, terrain.surfaceAt(camera.position.x, camera.position.z) + 3);

@@ -1,6 +1,6 @@
 import { clamp, lerp, smoothstep } from '../shared/math';
 import { buildCity, landmarkBlocks, placeLandmarks, type Block, type Building, type PlacedLandmark } from './city';
-import { balloonBlocks, flyBalloons, type Balloon } from './balloons';
+import { BALLOON_HEIGHT, BALLOON_RADIUS, balloonBlocks, flyBalloons, type Balloon } from './balloons';
 import { BAY } from './maps/bay';
 import { MAP_SIZE, SEA_FLOOR, type WorldMap } from './maps/WorldMap';
 import { createNoise } from './noise';
@@ -12,6 +12,8 @@ const SHORE_STEP = 2;
 
 /** Pilots stay this far away from walls. */
 const ROOF_MARGIN = 45;
+/** And this far below the basket of a balloon. */
+const BASKET_MARGIN = 25;
 
 const SITE_RADIUS = 34;
 const SITE_BLEND = 60;
@@ -40,6 +42,8 @@ export class Terrain {
   readonly blocks: readonly Block[];
   /** Like `heights`, but with the roofs of whatever stands near each point. */
   private readonly roofs: Float32Array;
+  /** The balloons above each point that has some. One can fly below them. */
+  private readonly aloft = new Map<number, Balloon[]>();
 
   constructor(
     readonly map: WorldMap = BAY,
@@ -62,8 +66,14 @@ export class Terrain {
     const standing = [...this.landmarks.flatMap(landmarkBlocks), ...this.spires.flatMap(spireBlocks)];
     this.buildings = buildCity(map, standing, heightAt);
     this.balloons = flyBalloons(map, this.spires, heightAt);
-    this.blocks = [...this.buildings, ...standing, ...this.balloons.flatMap(balloonBlocks)];
-    this.roofs = this.traceRoofs();
+    const grounded = [...this.buildings, ...standing];
+    this.blocks = [...grounded, ...this.balloons.flatMap(balloonBlocks)];
+    this.roofs = this.heights.slice();
+    for (const block of grounded) this.eachPointNear(block, (i) => (this.roofs[i] = Math.max(this.roofs[i]!, block.y + block.height)));
+    for (const balloon of this.balloons) {
+      const width = BALLOON_RADIUS * balloon.size * 2;
+      this.eachPointNear({ ...balloon, width, depth: width }, (i) => this.aloft.set(i, [...(this.aloft.get(i) ?? []), balloon]));
+    }
   }
 
   /** Height of the triangulated surface, matching the mesh exactly. */
@@ -92,36 +102,37 @@ export class Terrain {
     return Math.max(0, this.heightAt(x, z));
   }
 
-  /** Height that is safe from buildings as well, with some room around them. */
-  skylineAt(x: number, z: number): number {
+  /**
+   * Height that is safe from buildings and balloons as well, with some room around them. For whoever is at the
+   * height `from`, balloons that hang above that do not count.
+   */
+  skylineAt(x: number, z: number, from = Infinity): number {
     const cell = this.size / this.segments;
     const column = clamp(Math.round((x + this.size / 2) / cell), 0, this.segments);
     const row = clamp(Math.round((z + this.size / 2) / cell), 0, this.segments);
-    return Math.max(this.surfaceAt(x, z), this.roofs[row * (this.segments + 1) + column]!);
+    const i = row * (this.segments + 1) + column;
+    let highest = Math.max(this.surfaceAt(x, z), this.roofs[i]!);
+    for (const { y, size } of this.aloft.get(i) ?? []) if (from > y - BASKET_MARGIN) highest = Math.max(highest, y + BALLOON_HEIGHT * size);
+    return highest;
   }
 
-  private traceRoofs(): Float32Array {
-    const side = this.segments + 1;
-    const roofs = this.heights.slice();
+  /** Visits the points of the grid on a block and close to it. */
+  private eachPointNear({ x, z, yaw, width, depth }: Pick<Block, 'x' | 'z' | 'yaw' | 'width' | 'depth'>, visit: (index: number) => void): void {
     const cell = this.size / this.segments;
-    for (const { x, z, yaw, width, depth, y, height } of this.blocks) {
-      const [c, s] = [Math.abs(Math.cos(yaw)), Math.abs(Math.sin(yaw))];
-      const reachX = (c * width + s * depth) / 2 + ROOF_MARGIN;
-      const reachZ = (s * width + c * depth) / 2 + ROOF_MARGIN;
-      const index = (metres: number): number => clamp(Math.round((metres + this.size / 2) / cell), 0, this.segments);
-      for (let row = index(z - reachZ); row <= index(z + reachZ); row++) {
-        for (let column = index(x - reachX); column <= index(x + reachX); column++) {
-          const dx = column * cell - this.size / 2 - x;
-          const dz = row * cell - this.size / 2 - z;
-          const u = Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw));
-          const v = Math.abs(dx * Math.sin(yaw) + dz * Math.cos(yaw));
-          if (u > width / 2 + ROOF_MARGIN || v > depth / 2 + ROOF_MARGIN) continue;
-          const i = row * side + column;
-          roofs[i] = Math.max(roofs[i]!, y + height);
-        }
+    const [c, s] = [Math.abs(Math.cos(yaw)), Math.abs(Math.sin(yaw))];
+    const reachX = (c * width + s * depth) / 2 + ROOF_MARGIN;
+    const reachZ = (s * width + c * depth) / 2 + ROOF_MARGIN;
+    const index = (metres: number): number => clamp(Math.round((metres + this.size / 2) / cell), 0, this.segments);
+    for (let row = index(z - reachZ); row <= index(z + reachZ); row++) {
+      for (let column = index(x - reachX); column <= index(x + reachX); column++) {
+        const dx = column * cell - this.size / 2 - x;
+        const dz = row * cell - this.size / 2 - z;
+        const u = Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw));
+        const v = Math.abs(dx * Math.sin(yaw) + dz * Math.cos(yaw));
+        if (u > width / 2 + ROOF_MARGIN || v > depth / 2 + ROOF_MARGIN) continue;
+        visit(row * (this.segments + 1) + column);
       }
     }
-    return roofs;
   }
 
   private sample(row: number, column: number): number {

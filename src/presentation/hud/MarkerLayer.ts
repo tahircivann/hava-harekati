@@ -7,7 +7,7 @@ import { t } from '../language/language';
 import { isNemesis, tagOf } from '../rivalry';
 import { isJet } from './gunsight';
 import { drawFlightScales, drawSeeker } from './JetDisplay';
-import { arrowHead, circle, corners, diamond, IVORY, Pen, PINK, RED, YELLOW } from './Pen';
+import { arrowHead, circle, diamond, IVORY, Pen, PINK, pointer, RED, YELLOW } from './Pen';
 import { Reticle, sightScale } from './Reticle';
 
 export interface ScreenPoint {
@@ -28,7 +28,7 @@ export interface Steering {
 }
 
 /** Metres. Enemies farther away are left to the radar. */
-const BRACKET_RANGE = 2600;
+const MARK_RANGE = 2600;
 const ARROW_RANGE = 1500;
 const MOST_ARROWS = 2;
 /** How strongly things are drawn that are not aimed at, so that the target and the sight stand out. */
@@ -92,8 +92,8 @@ export class MarkerLayer {
 
     // Only the nearest one gets a distance or an arrow, the rest would pile up on top of each other.
     markers.forEach((marker, i) => {
-      const bracketed = others.some(({ other, range }) => range < BRACKET_RANGE && distance(other.position, marker) < 25);
-      this.drawObjective(marker, own, view, i === 0, bracketed);
+      const marked = others.some(({ other, range }) => range < MARK_RANGE && distance(other.position, marker) < 25);
+      this.drawObjective(marker, own, view, i === 0, marked);
     });
     if (nose.inFront) this.reticle.draw(this.pen, own, nose, solution, view, size, dt);
     this.names.length = 0;
@@ -128,14 +128,15 @@ export class MarkerLayer {
   private drawHostile(target: AircraftFrame, range: number, { mission }: Frame, own: OwnFrame, view: ViewProjection, aimedAt: boolean): void {
     const { pen, size } = this;
     const p = view(target.position);
-    if (!p.inFront || range > BRACKET_RANGE) return;
+    if (!p.inFront || range > MARK_RANGE) return;
     const colour = isNemesis(mission.rivalry, target.id, own.aircraft.id) ? PINK : RED;
-    const s = clamp(5200 / range, 10, 46) * size;
-    // The diamond of the seeker goes around it.
+    // Above the wings, and above the diamond of the seeker if there is one.
     const sought = own.lock?.targetId === target.id;
+    const above = sought ? 48 : clamp(3900 / range, 9, 40);
+    const tip = p.y - (above + 3) * size;
+    pen.shape(colour, pointer(p.x, tip, 14 * size));
     pen.faded(aimedAt ? 1 : BACKGROUND, () => {
-      if (!sought) pen.line(colour, 2.2 * size, corners(p.x, p.y, s, s * 0.45));
-      let y = p.y - Math.max(s, sought ? 48 * size : 0) - 12 * size;
+      let y = tip - 22 * size;
       if (target.health < 1) {
         const half = 21 * size;
         pen.line(colour, 3.4 * size, (g) => {
@@ -208,18 +209,13 @@ export class MarkerLayer {
     if (onTarget) pen.call(t('Fire rockets'), p.x, p.y + r + 30 * size, 30 * size, YELLOW);
   }
 
-  private drawObjective(point: Vec3, own: OwnFrame, view: ViewProjection, nearest: boolean, bracketed: boolean): void {
+  private drawObjective(point: Vec3, own: OwnFrame, view: ViewProjection, nearest: boolean, marked: boolean): void {
     const { pen, size } = this;
     const range = distance(point, own.aircraft.position);
     const p = view({ ...point, y: point.y + 16 });
     if (this.sees(p, 70)) {
-      if (range < 120 || bracketed) return;
-      pen.shape(YELLOW, (g) => {
-        g.moveTo(p.x, p.y - 18 * size);
-        g.lineTo(p.x + 8 * size, p.y - 30 * size);
-        g.lineTo(p.x - 8 * size, p.y - 30 * size);
-        g.closePath();
-      });
+      if (range < 120 || marked) return;
+      pen.shape(YELLOW, pointer(p.x, p.y - 18 * size, 12 * size));
       if (nearest) pen.text(formatRange(range), p.x, p.y - 37 * size, 14.5 * size, YELLOW);
     } else if (nearest) {
       this.drawArrow(Math.atan2(p.y - this.height / 2, p.x - this.width / 2), YELLOW, [formatRange(range)], { ...AROUND, wide: 0.3 });

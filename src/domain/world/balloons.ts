@@ -26,11 +26,13 @@ export const BALLOON_HEIGHT = 38;
 export const BALLOON_RADIUS = 13;
 /** Outline of the envelope of a balloon of size 1: height above the basket's floor and radius, m. */
 export const ENVELOPE = [[9.5, 2.4], [14, 6.6], [19, 10.6], [25, 13], [30, 12], [34, 8.6], [36.8, 4.2], [38, 0]] as const;
-/** Highest top. New aircraft appear above it. */
-const HIGHEST = 345;
-/** Least height above the ground or a rock tower, and room to the next balloon. */
-const CLEAR = 30;
-const ROOM = 78;
+/** Where the baskets hang, m: at the height at which battles are fought, and below the clouds of a storm. */
+const LOWEST = 300;
+const HIGHEST = 610;
+/** Least height above the ground or a rock tower. */
+const CLEAR = 60;
+/** From one balloon to the next, so that there is a wide way between them. */
+const ROOM = 150;
 /** Around the middle of a balloon. Cliffs are steep. */
 const AROUND = [-28, 0, 28] as const;
 
@@ -59,9 +61,8 @@ export const flyBalloons = (map: WorldMap, spires: readonly Spire[], heightAt: (
       const below = spires.filter((spire) => Math.hypot(spire.x - x, spire.z - z) < spire.radius + BALLOON_RADIUS * size + 12);
       const ground = AROUND.flatMap((dx) => AROUND.map((dz) => heightAt(x + dx, z + dz)));
       const lowest = Math.max(...ground, ...below.map((spire) => spire.y + spire.height)) + CLEAR;
-      const highest = HIGHEST - BALLOON_HEIGHT * size;
-      if (lowest > highest) continue;
-      const y = between(() => lift, lowest, highest);
+      if (lowest > HIGHEST) continue;
+      const y = between(() => lift, Math.max(LOWEST, lowest), HIGHEST);
       if (balloons.some((other) => Math.hypot(other.x - x, other.y - y, other.z - z) < ROOM)) continue;
       balloons.push({ x, y, z, yaw: turn * Math.PI * 2, size });
       flying += 1;

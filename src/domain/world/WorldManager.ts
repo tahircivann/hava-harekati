@@ -184,7 +184,7 @@ export class WorldManager {
       for (const side of [-START_ROOM, 0, START_ROOM]) {
         const px = x - Math.sin(yaw) * ahead + Math.cos(yaw) * side;
         const pz = z - Math.cos(yaw) * ahead - Math.sin(yaw) * side;
-        highest = Math.max(highest, this.terrain.skylineAt(px, pz));
+        highest = Math.max(highest, this.terrain.skylineAt(px, pz, START_HEIGHT + START_ROOM));
       }
     }
     return highest + START_ROOM;

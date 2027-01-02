@@ -42,7 +42,7 @@ interface Outlook {
 export const levelTurn = (self: Aircraft, wanted: Course, terrain: Terrain): Course => {
   const { x, y, z } = self.position;
   const { yaw, pitch } = headingOf(self.velocity);
-  const height = y - terrain.skylineAt(x, z);
+  const height = y - terrain.skylineAt(x, z, y);
   if (height > ROOM_TO_DIVE) return wanted;
   if (pitch < STEEP_DIVE) return { yaw, pitch: 0.3 };
   const aside = wrapAngle(wanted.yaw - yaw);
@@ -67,7 +67,7 @@ const lookAlong = (self: Aircraft, course: Course, terrain: Terrain): Outlook =>
     x += way.x * speed * STEP;
     y += way.y * speed * STEP;
     z += way.z * speed * STEP;
-    const ground = terrain.skylineAt(x, z);
+    const ground = terrain.skylineAt(x, z, y);
     const room = y - ground;
     if (room < MARGIN) {
       safeFor = Math.min(safeFor, t);

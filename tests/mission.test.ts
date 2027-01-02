@@ -443,7 +443,7 @@ describe('team battle', () => {
       for (const a of all) {
         for (let t = 0; t <= 5; t++) {
           const { x, y, z } = addScaled(a.position, a.velocity, t);
-          expect(y - terrain.skylineAt(x, z)).toBeGreaterThan(60);
+          expect(y - terrain.skylineAt(x, z, y)).toBeGreaterThan(60);
         }
         for (const b of all) {
           if (a !== b) expect(distance(a.position, b.position)).toBeGreaterThan(a.faction === b.faction ? 150 : 1500);
@@ -463,7 +463,7 @@ describe('team battle', () => {
       for (const a of players) {
         for (let t = 0; t <= 5; t++) {
           const { x, y, z } = addScaled(a.position, a.velocity, t);
-          expect(y - terrain.skylineAt(x, z)).toBeGreaterThan(definition.mode === 'coop' ? 15 : 60);
+          expect(y - terrain.skylineAt(x, z, y)).toBeGreaterThan(definition.mode === 'coop' ? 15 : 60);
         }
         for (const b of players) if (a !== b) expect(distance(a.position, b.position)).toBeGreaterThan(definition.mode === 'coop' ? 27 : 150);
       }
@@ -480,7 +480,7 @@ describe('team battle', () => {
         expect(distance(start.position, enemy.position)).toBeGreaterThan(2400);
         for (let t = 0; t <= 5; t++) {
           const { x, y, z } = addScaled(start.position, vec3(-Math.sin(start.attitude.yaw), 0, -Math.cos(start.attitude.yaw)), t * start.speed);
-          expect(y - world.terrain.skylineAt(x, z)).toBeGreaterThan(60);
+          expect(y - world.terrain.skylineAt(x, z, y)).toBeGreaterThan(60);
         }
       }
     }

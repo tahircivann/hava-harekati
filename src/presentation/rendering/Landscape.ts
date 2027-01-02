@@ -374,7 +374,7 @@ const createTrees = (terrain: Terrain, models: ModelLibrary): Wood[] => {
     const slope = Math.abs(terrain.heightAt(x + 8, z) - y) + Math.abs(terrain.heightAt(x, z + 8) - y);
     if (slope > steepest || distanceToRunway(terrain.map.runway, x, z) < 210) continue;
     if (sites.some((s) => Math.hypot(s.x - x, s.z - z) < 42)) continue;
-    if (terrain.skylineAt(x, z) > y + 5) continue;
+    if (terrain.skylineAt(x, z, y) > y + 5) continue;
     // Clumps: dense woods with open meadows between them.
     const clump = Math.sin(x / 95) * Math.cos(z / 80) + Math.sin((x + z) / 170);
     if (clump < random() * 1.4 - 0.5) continue;

@@ -96,13 +96,12 @@ export const circle = (x: number, y: number, r: number): Trace => (g) => {
   g.arc(x, y, r, 0, Math.PI * 2);
 };
 
-/** Four corners of a square, `s` from the middle and `c` long. */
-export const corners = (x: number, y: number, s: number, c: number): Trace => (g) => {
-  for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
-    g.moveTo(x + sx * s, y + sy * (s - c));
-    g.lineTo(x + sx * s, y + sy * s);
-    g.lineTo(x + sx * (s - c), y + sy * s);
-  }
+/** A triangle that points down at something. Its tip is at `y`. */
+export const pointer = (x: number, y: number, size: number): Trace => (g) => {
+  g.moveTo(x, y);
+  g.lineTo(x + size * 0.68, y - size);
+  g.lineTo(x - size * 0.68, y - size);
+  g.closePath();
 };
 
 /** A diamond turned by `angle`. */

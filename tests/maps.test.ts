@@ -37,7 +37,7 @@ describe.each(MAP_IDS)('map %s', (id) => {
       for (let d = 0; d < 700; d += 20) {
         const x = position.x - Math.sin(attitude.yaw) * d;
         const z = position.z - Math.cos(attitude.yaw) * d;
-        expect(position.y - terrain.skylineAt(x, z), `slot ${slot} after ${d} m`).toBeGreaterThan(25);
+        expect(position.y - terrain.skylineAt(x, z, position.y), `slot ${slot} after ${d} m`).toBeGreaterThan(25);
       }
     }
   });
@@ -126,12 +126,21 @@ describe('Cappadocia', () => {
     }
   });
 
-  it('flies its balloons clear of everything and below where battles start', () => {
+  it('flies its balloons where battles are fought, with a wide way between them', () => {
     for (const { x, y, z, size } of balloons) {
-      expect(y - terrain.heightAt(x, z)).toBeGreaterThan(25);
-      expect(y + BALLOON_HEIGHT * size).toBeLessThan(350);
+      expect(y - terrain.heightAt(x, z)).toBeGreaterThan(50);
+      expect(y).toBeGreaterThanOrEqual(300);
+      expect(y + BALLOON_HEIGHT * size).toBeLessThan(700);
       for (const spire of spires) if (Math.hypot(spire.x - x, spire.z - z) < spire.radius + BALLOON_RADIUS) expect(spire.y + spire.height).toBeLessThan(y);
     }
+    for (const [i, a] of balloons.entries()) for (const b of balloons.slice(i + 1)) expect(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)).toBeGreaterThan(150 - 1e-6);
+  });
+
+  it('lets pilots know that they can fly below a balloon, but not into it', () => {
+    const { x, y, z, size } = balloons[0]!;
+    expect(terrain.skylineAt(x, z, y - 60)).toBeLessThan(y - 50);
+    expect(terrain.skylineAt(x, z, y + 10)).toBeCloseTo(y + BALLOON_HEIGHT * size);
+    expect(terrain.skylineAt(x, z)).toBeCloseTo(y + BALLOON_HEIGHT * size);
   });
 
   it('has towers and balloons that stop shots and aircraft, but nothing invisible beside them', () => {
