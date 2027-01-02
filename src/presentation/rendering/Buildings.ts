@@ -56,6 +56,14 @@ const LOOKS: Readonly<Record<BuildingStyle, Look>> = {
     opening: [0.84, 0.76],
     lit: 0.16,
   },
+  stone: {
+    walls: ['#d9c7a8', '#cdb593', '#e2d4bb', '#c7ab8c', '#d3bd9f'],
+    roofs: ['#b99c78', '#a98a6a'],
+    glass: '#3a2c22',
+    pitch: [4.2, 3.9],
+    opening: [0.26, 0.42],
+    lit: 0.4,
+  },
 };
 
 /** All ordinary buildings of a city: three shapes, instanced, with windows drawn by the shader. */
@@ -186,6 +194,14 @@ const SHAPES: Readonly<Record<BuildingStyle, () => BufferGeometry>> = {
       .flat({ x: -0.37, z: 0, w: 0.13, d: 0.24, from: 0, to: 0.9, shade: 0.94 })
       .flat({ x: 0.2, z: 0.37, w: 0.05, d: 0.06, from: 0.94, to: 1, shade: 0.8 })
       .flat({ x: -0.28, z: 0.37, w: 0.05, d: 0.06, from: 0.94, to: 1, shade: 0.8 })
+      .build(),
+  // Cubes on top of each other, as if cut out of the slope.
+  stone: () =>
+    new Shape()
+      .flat({ x: -0.12, z: -0.14, w: 0.34, d: 0.32, from: 0, to: 0.62, shade: 1 })
+      .flat({ x: 0.28, z: 0.2, w: 0.22, d: 0.28, from: 0, to: 0.42, shade: 1.08 })
+      .flat({ x: -0.22, z: 0.3, w: 0.24, d: 0.18, from: 0, to: 0.32, shade: 0.92 })
+      .flat({ x: -0.2, z: -0.22, w: 0.2, d: 0.2, from: 0.62, to: 1, shade: 1.05 })
       .build(),
   tower: () =>
     new Shape()

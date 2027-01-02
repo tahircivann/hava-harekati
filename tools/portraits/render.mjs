@@ -99,8 +99,8 @@ const maps = await page.evaluate(async () => {
   const { WORLD_MAPS } = await import('/src/domain/world/maps/index.ts');
   return Object.fromEntries(
     Object.entries(WORLD_MAPS).map(([id, map]) => {
-      const { heights, segments, buildings } = new Terrain(map);
-      return [id, { points: segments + 1, heights: Array.from(heights, (h) => Math.round(h * 10) / 10), buildings: buildings.map(({ x, z, width, depth }) => [x, z, Math.max(width, depth)]), runway: [map.runway.x, map.runway.z, map.runway.yaw] }];
+      const { heights, segments, buildings, spires, balloons } = new Terrain(map);
+      return [id, { points: segments + 1, heights: Array.from(heights, (h) => Math.round(h * 10) / 10), buildings: buildings.map(({ x, z, width, depth }) => [x, z, Math.max(width, depth)]), spires: spires.map(({ x, z, radius }) => [x, z, radius]), balloons: balloons.map(({ x, z }) => [x, z]), runway: [map.runway.x, map.runway.z, map.runway.yaw] }];
     }),
   );
 });

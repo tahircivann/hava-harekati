@@ -3,7 +3,7 @@ import { GUARD } from '../shared/Faction';
 import { vec3, type Vec3 } from '../shared/math';
 import type { MapId } from '../world/maps/WorldMap';
 import { inOrder, lineUp, topOf, type Ladder } from './ladder';
-import type { MissionDefinition, Objective, SquadronOrder } from './MissionDefinition';
+import type { MissionDefinition, Objective, SquadronOrder, TimeOfDay } from './MissionDefinition';
 
 const circuit = (x: number, z: number, radius: number, height: number): Vec3[] =>
   [0, 1, 2, 3].map((i) => {
@@ -375,7 +375,7 @@ const createDogfight = (map: MapId, id: string, place: string, rules = STANDARD_
   title: 'Dogfight',
   briefing: `Everyone for themselves over ${place}. ${endOf('pilot', 'the best', rules)} ${SCORING}${rewardOf(rules)} Alone you fight three computer pilots.`,
   map,
-  timeOfDay: 'dusk',
+  timeOfDay: skyOver(map, 'dusk'),
   mode: 'versus',
   spares: null,
   raiderSites: [],
@@ -389,11 +389,15 @@ const createDogfight = (map: MapId, id: string, place: string, rules = STANDARD_
   ],
 });
 
+/** Hot-air balloons fly at sunrise. */
+const skyOver = (map: MapId, usual: TimeOfDay): TimeOfDay => (map === 'kapadokya' ? 'dawn' : usual);
+
 const PLACES: readonly (readonly [map: MapId, suffix: string, place: string])[] = [
   ['bay', '', 'the bay'],
   ['istanbul', '-istanbul', 'the Bosphorus'],
   ['warsaw', '-warsaw', 'the Vistula'],
   ['kackar', '-kackar', 'the Kaçkar mountains, where valleys and gorges give cover from homing rockets'],
+  ['kapadokya', '-kapadokya', 'Cappadocia, where fairy chimneys and hot-air balloons stand in everybody’s way'],
 ];
 
 export const TOURNAMENT_NAME = 'Kartal Turnuvası';
@@ -425,7 +429,7 @@ const createTeamBattle = (map: MapId, id: string, place: string, rules = STANDAR
   title: 'Team battle',
   briefing: `Gold against Blue over ${place}. ${endOf('team', 'the better one', rules)} You cannot hurt your own team. ${SCORING}${rewardOf(rules)} Computer pilots fill the teams.`,
   map,
-  timeOfDay: 'noon',
+  timeOfDay: skyOver(map, 'noon'),
   mode: 'teams',
   spares: null,
   raiderSites: [],
@@ -483,6 +487,7 @@ const DEMO_CENTRE: Readonly<Record<MapId, Vec3>> = {
   istanbul: vec3(250, 330, -50),
   warsaw: vec3(800, 330, -300),
   kackar: vec3(60, 420, 20),
+  kapadokya: vec3(0, 400, -60),
 };
 
 /** AI pilots in a fight behind the menu, for a first look at the place before the flight. Never ends by itself. */

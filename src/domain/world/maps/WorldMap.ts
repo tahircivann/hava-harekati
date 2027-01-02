@@ -1,8 +1,10 @@
 import type { Noise } from '../noise';
 import type { District } from '../city';
 import type { Landmark } from '../landmarks';
+import type { BalloonFlock } from '../balloons';
+import type { SpireField } from '../spires';
 
-export const MAP_IDS = ['bay', 'istanbul', 'warsaw', 'kackar'] as const;
+export const MAP_IDS = ['bay', 'istanbul', 'warsaw', 'kackar', 'kapadokya'] as const;
 export type MapId = (typeof MAP_IDS)[number];
 
 /** All maps are squares of this size, in metres, around the origin. North is -z, east is +x. */
@@ -52,6 +54,11 @@ export interface WorldMap {
   readonly treeLine?: number;
   /** Snow lies from about this height on. Maps without it have none. */
   readonly snowLine?: number;
+  /** Pale volcanic rock in coloured layers with little green, instead of grass and grey rock. */
+  readonly tuff?: boolean;
+  /** Rock towers, each of them solid. */
+  readonly spires?: readonly SpireField[];
+  readonly balloons?: readonly BalloonFlock[];
   readonly districts: readonly District[];
   readonly landmarks: readonly Landmark[];
 }

@@ -8,7 +8,7 @@ import type { Pilot } from './GameSimulation';
 import type { Name, PackedScene } from './shorthand';
 
 /** Raise whenever messages or game rules change, so old and new builds do not meet in one room. */
-export const PROTOCOL_VERSION = 33;
+export const PROTOCOL_VERSION = 34;
 
 /** Where everything is. Goes out many times a second and may get lost, so nothing depends on a single one. */
 export interface Snapshot extends PackedScene {

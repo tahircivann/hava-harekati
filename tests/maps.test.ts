@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { AIRCRAFT_SPECS } from '../src/domain/aircraft/AircraftSpec';
 import { addScaled, forwardOf, vec3 } from '../src/domain/shared/math';
 import { createRandom } from '../src/domain/shared/random';
+import { BALLOON_HEIGHT, BALLOON_RADIUS } from '../src/domain/world/balloons';
 import { MAP_IDS } from '../src/domain/world/maps/WorldMap';
 import { Terrain } from '../src/domain/world/Terrain';
 import { WorldManager } from '../src/domain/world/WorldManager';
@@ -104,6 +105,51 @@ describe('the mountains', () => {
     };
     expect(share(100)).toBeLessThan(0.4);
     expect(share(1200)).toBe(1);
+  });
+});
+
+describe('Cappadocia', () => {
+  const terrain = terrainOf('kapadokya');
+  const { spires, balloons } = terrain;
+
+  it('is full of rock towers and balloons', () => {
+    expect(spires.length).toBeGreaterThan(400);
+    expect(balloons.length).toBeGreaterThan(60);
+  });
+
+  it('roots its towers in the ground and leaves room between them', () => {
+    for (const [i, { x, y, z, height, radius }] of spires.entries()) {
+      const ground = terrain.heightAt(x, z);
+      expect(y).toBeLessThan(ground);
+      expect(y + height).toBeGreaterThan(ground + 12);
+      for (const other of spires.slice(i + 1)) expect(Math.hypot(other.x - x, other.z - z) - radius - other.radius).toBeGreaterThan(30);
+    }
+  });
+
+  it('flies its balloons clear of everything and below where battles start', () => {
+    for (const { x, y, z, size } of balloons) {
+      expect(y - terrain.heightAt(x, z)).toBeGreaterThan(25);
+      expect(y + BALLOON_HEIGHT * size).toBeLessThan(350);
+      for (const spire of spires) if (Math.hypot(spire.x - x, spire.z - z) < spire.radius + BALLOON_RADIUS) expect(spire.y + spire.height).toBeLessThan(y);
+    }
+  });
+
+  it('has towers and balloons that stop shots and aircraft, but nothing invisible beside them', () => {
+    const collision = new RapierCollisionWorld(terrain);
+    const across = (x: number, y: number, z: number, aside: number) => collision.castSegment(vec3(x - 20, y, z + aside), vec3(x + 20, y, z + aside));
+    for (const { x, y, z, size } of balloons) {
+      expect(across(x, y + 25 * size, z, 0)?.surface).toBe('ground');
+      expect(across(x, y + 25 * size, z, BALLOON_RADIUS * size * 1.1 + 2)).toBeNull();
+    }
+    // One of those that stand alone on level ground.
+    const lonely = spires.filter((s) => s.kind === 'cap' && Math.abs(terrain.heightAt(s.x - 60, s.z) - terrain.heightAt(s.x + 60, s.z)) < 4 && !spires.some((o) => o !== s && Math.hypot(o.x - s.x, o.z - s.z) < 90));
+    expect(lonely.length).toBeGreaterThan(5);
+    for (const { x, y, z, height } of lonely) expect(across(x, y + height * 0.9, z, 0)?.surface).toBe('ground');
+    const { x, y, z } = balloons[0]!;
+    collision.placeAircraft('a', AIRCRAFT_SPECS.kestrel.hull, vec3(x, y + 25, z), { yaw: 0, pitch: 0, bank: 0 });
+    collision.refresh();
+    expect(collision.contactsOf('a').some(({ surface }) => surface === 'ground')).toBe(true);
+    collision.dispose();
   });
 });
 

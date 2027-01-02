@@ -22,14 +22,20 @@ import { AIRSPACE_RADIUS } from '../../domain/world/airspace';
 import type { Runway, WorldMap } from '../../domain/world/maps/WorldMap';
 import type { Terrain } from '../../domain/world/Terrain';
 import type { Atmosphere } from './atmosphere';
+import { Balloons } from './Balloons';
 import { Buildings } from './Buildings';
 import { receiveShade } from './Shade';
 import { simplify } from './simplify';
+import { Spires } from './Spires';
+import { TUFF } from './tuff';
 import type { ModelLibrary } from './ModelLibrary';
 
 /** Sea floor below this is never visible and not worth drawing. */
 const VISIBLE_DEPTH = -16;
 const TREE_COUNT = 5200;
+/** In dry country. */
+const FEW_TREES = 2400;
+const OLIVE = new Color(1.25, 0.8, 0.85);
 const TREE_CHUNK = 1000;
 /** Unless the map says otherwise. */
 const TREE_LINE = 200;
@@ -53,16 +59,22 @@ export class Landscape {
   readonly group = new Group();
   private readonly buildings: Buildings;
   private readonly trees: readonly Wood[];
+  private readonly spires: Spires;
+  private readonly balloons: Balloons;
   private near = 0;
 
   constructor(terrain: Terrain, models: ModelLibrary, detail: Texture) {
     this.trees = createTrees(terrain, models);
     this.buildings = new Buildings(terrain.buildings);
+    this.spires = new Spires(terrain.spires, detail);
+    this.balloons = new Balloons(terrain.balloons);
     this.group.add(
       ...createGround(terrain, detail),
       createRunway(terrain.map.runway),
       ...this.trees.map(({ mesh }) => mesh),
       ...this.buildings.meshes,
+      ...this.spires.meshes,
+      ...this.balloons.meshes,
       ...terrain.landmarks.map(({ kind, x, y, z, yaw }) => {
         const landmark = models.create(kind);
         landmark.position.set(x, y, z);
@@ -74,6 +86,7 @@ export class Landscape {
 
   apply(atmosphere: Atmosphere): void {
     this.buildings.apply(atmosphere);
+    this.balloons.apply(atmosphere);
   }
 
   /** Thins out the woods. `share` is 0..1. Beyond `near` metres simple trees are enough. */
@@ -82,7 +95,9 @@ export class Landscape {
     for (const { mesh, planted } of this.trees) mesh.count = Math.ceil(planted * share);
   }
 
-  update({ x, y, z }: Vector3): void {
+  update(camera: Vector3): void {
+    const { x, y, z } = camera;
+    this.spires.update(camera, this.near);
     for (const { mesh, left, top, full, simple } of this.trees) {
       const aside = Math.max(left - x, x - left - TREE_CHUNK, 0);
       const ahead = Math.max(top - z, z - top - TREE_CHUNK, 0);
@@ -208,9 +223,25 @@ const createOutskirts = (
   });
 };
 
+/** Runs down the cliffs like water. */
+const FOLDS = 'vec2((vGround.x - vGround.z) * 0.013, vGround.y * 0.003)';
+
+/** Folded cliffs of bare ash, and dry meadows that are green only near the water. */
+const DRY_COUNTRY = /* glsl */ `
+  rock = tuffAt(vGround.y, broad.r * 0.55 + cliff.g * 0.45) * (0.72 + strata.r * 0.34 + fine.r * 0.22);
+  vec3 steppe = mix(vec3(0.33, 0.24, 0.135), vec3(0.45, 0.325, 0.205), smoothstep(0.35, 0.65, mid.g)) * (0.74 + fine.r * 0.5);
+  vec3 vineyard = mix(vec3(0.17, 0.185, 0.065), vec3(0.30, 0.265, 0.12), smoothstep(0.3, 0.7, mid.g)) * (0.68 + fine.r * 0.68);
+  vineyard = mix(vineyard, steppe, smoothstep(0.38, 0.56, mid.r * 0.5 + broad.g * 0.5));
+  grass = mix(vineyard, steppe, smoothstep(52.0, 92.0, y));
+  woods = mix(grass, rock, 0.55 * smoothstep(95.0, 150.0, y) * smoothstep(0.35, 0.7, broad.r * 0.5 + mid.r * 0.5));
+  lawn = mix(lawn, steppe, 0.45);
+  sand = vec3(0.47, 0.37, 0.235) * (0.84 + fine.g * 0.32);
+`;
+
 /** Sand, grass, woods and rock, mixed per pixel by height and steepness. */
-const createGroundMaterial = (detail: Texture, { treeLine = TREE_LINE, snowLine }: WorldMap): MeshLambertMaterial => {
+const createGroundMaterial = (detail: Texture, { treeLine = TREE_LINE, snowLine, tuff = false }: WorldMap): MeshLambertMaterial => {
   const material = new MeshLambertMaterial();
+  material.customProgramCacheKey = () => `ground/${tuff}`;
   material.onBeforeCompile = (shader) => {
     receiveShade(shader, 'vGround');
     shader.uniforms.uDetail = { value: detail };
@@ -235,7 +266,8 @@ const createGroundMaterial = (detail: Texture, { treeLine = TREE_LINE, snowLine 
         uniform float uHighWalls;
         varying vec3 vGround;
         varying vec3 vUp;
-        varying vec3 vLook;`)
+        varying vec3 vLook;
+        ${tuff ? TUFF : ''}`)
       .replace('#include <color_fragment>', `
         vec4 broad = texture2D(uDetail, vGround.xz * 0.0011);
         // Two layers, turned against each other, or flat country would show the repeating pattern.
@@ -245,7 +277,7 @@ const createGroundMaterial = (detail: Texture, { treeLine = TREE_LINE, snowLine 
         // Cliffs are textured from the side, or the pattern would smear down the slope.
         vec4 cliff = texture2D(uDetail, vec2((vGround.x + vGround.z) * 0.007, vGround.y * 0.022));
         // High walls would show the pattern again and again, so a second one, tilted and much larger, breaks it up.
-        vec4 strata = texture2D(uDetail, vec2((vGround.x - vGround.z) * 0.0023 + vGround.y * 0.0011, vGround.y * 0.0047 + (vGround.x + vGround.z) * 0.0006 + broad.g * 0.4));
+        vec4 strata = texture2D(uDetail, ${tuff ? FOLDS : 'vec2((vGround.x - vGround.z) * 0.0023 + vGround.y * 0.0011, vGround.y * 0.0047 + (vGround.x + vGround.z) * 0.0006 + broad.g * 0.4)'});
         cliff = mix(cliff, (cliff + strata * 2.0) / 3.0, uHighWalls);
         float y = vGround.y + (mid.r - 0.5) * 9.0;
         float up = normalize(vUp).y + (mid.g - 0.5) * 0.16;
@@ -263,9 +295,10 @@ const createGroundMaterial = (detail: Texture, { treeLine = TREE_LINE, snowLine 
         vec3 sand = vec3(0.70, 0.54, 0.31) * (0.84 + fine.g * 0.32);
         vec3 lawn = vec3(0.19, 0.265, 0.095) * (0.84 + 0.32 * fine.r);
 
+        ${tuff ? DRY_COUNTRY : ''}
         vec3 ground = mix(grass, woods, smoothstep(38.0, 85.0, y) * 0.75);
         ground = mix(ground, lawn, vLook.y);
-        ground = mix(ground, rock, max(smoothstep(0.88 - uHighWalls * 0.1, 0.76 - uHighWalls * 0.14, up), smoothstep(uTreeLine - 10.0, uTreeLine + 35.0, y)) * (1.0 - vLook.y));
+        ground = mix(ground, rock, max(smoothstep(0.88 - uHighWalls * 0.1, 0.76 - uHighWalls * 0.14, up), ${tuff ? 'smoothstep(420.0, 560.0, y)' : 'smoothstep(uTreeLine - 10.0, uTreeLine + 35.0, y)'}) * (1.0 - vLook.y));
         // Snow stays where it is not too steep, and the wind leaves some rock bare.
         float hold = smoothstep(0.42, 0.66, up + (cliff.r - 0.5) * 0.35);
         ground = mix(ground, vec3(0.80, 0.84, 0.90) * (0.86 + fine.r * 0.24), smoothstep(-70.0, 90.0, y - uSnowLine + (broad.r - 0.5) * 160.0) * hold);
@@ -273,6 +306,7 @@ const createGroundMaterial = (detail: Texture, { treeLine = TREE_LINE, snowLine 
         // Streets, yards and small gardens.
         vec3 paving = mix(vec3(0.21, 0.20, 0.19), vec3(0.36, 0.34, 0.31), smoothstep(0.35, 0.65, mid.g * 0.6 + fine.r * 0.4));
         paving = mix(paving, grass * 0.9, smoothstep(0.56, 0.68, mid.r));
+        ${tuff ? 'paving = mix(steppe, paving * vec3(1.5, 1.2, 0.95), 0.45);' : ''}
         ground = mix(ground, paving, vLook.z * smoothstep(1.0, 3.0, y));
         // Wet at the water line, darker and bluer below it.
         ground *= mix(0.6, 1.0, smoothstep(0.1, 2.0, vGround.y));
@@ -325,10 +359,12 @@ const createTrees = (terrain: Terrain, models: ModelLibrary): Wood[] => {
   const sites = Object.values(terrain.map.sites);
   const treeLine = terrain.map.treeLine ?? TREE_LINE;
   const alpine = terrain.map.snowLine !== undefined;
+  const { tuff: dry = false } = terrain.map;
+  const count = dry ? FEW_TREES : TREE_COUNT;
   /** Rise in metres over eight metres in both directions together. */
   const steepest = alpine ? 13 : 8;
   let planted = 0;
-  for (let tries = 0; tries < TREE_COUNT * 40 && planted < TREE_COUNT; tries++) {
+  for (let tries = 0; tries < TREE_COUNT * 40 && planted < count; tries++) {
     const x = (random() - 0.5) * terrain.size;
     const z = (random() - 0.5) * terrain.size;
     // Woods in the mountains, not in the foothills where nobody flies.
@@ -342,13 +378,14 @@ const createTrees = (terrain: Terrain, models: ModelLibrary): Wood[] => {
     // Clumps: dense woods with open meadows between them.
     const clump = Math.sin(x / 95) * Math.cos(z / 80) + Math.sin((x + z) / 170);
     if (clump < random() * 1.4 - 0.5) continue;
-    const kind = y > 55 || random() < 0.35 ? 'pine' : 'broadleaf';
+    const kind = !dry && (y > 55 || random() < 0.35) ? 'pine' : 'broadleaf';
     const key = `${kind}/${Math.floor(x / TREE_CHUNK)}/${Math.floor(z / TREE_CHUNK)}`;
     const size = 1.1 + random() * 1.1;
     const matrix = new Matrix4().compose(
       new Vector3(x, y - 0.4, z),
       new Quaternion().setFromAxisAngle(up, random() * Math.PI * 2),
-      new Vector3(size, size * (0.9 + random() * 0.35), size),
+      // Poplars are tall and slim.
+      dry ? new Vector3(size * 0.62, size * (1.15 + random() * 0.6), size * 0.62) : new Vector3(size, size * (0.9 + random() * 0.35), size),
     );
     const chunk = chunks.get(key) ?? [];
     chunk.push(matrix);
@@ -368,6 +405,7 @@ const createTrees = (terrain: Terrain, models: ModelLibrary): Wood[] => {
       // Every tree a little lighter, darker, yellower or bluer than its neighbour.
       const light = 0.72 + random() * 0.5;
       mesh.setColorAt(i, tint.setRGB(light * (0.88 + random() * 0.3), light, light * (0.8 + random() * 0.3)));
+      if (dry) mesh.setColorAt(i, tint.multiply(OLIVE));
     });
     mesh.castShadow = true;
     mesh.computeBoundingSphere();

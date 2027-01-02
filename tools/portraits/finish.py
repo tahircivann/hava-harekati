@@ -12,7 +12,9 @@ TARGET = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).parents[2] /
 WORLD = 8000  # metres from edge to edge
 SIZE = 1000  # pixels of a map
 LAND = ["#5f8a4a", "#7f9a55", "#b39a6a", "#9a8474", "#f4f4f2"]
+TUFF = ["#b3a06c", "#cbab7c", "#d2a780", "#c48d6c", "#b98468", "#b3826a", "#c9b5a6", "#f4f4f2", "#ffffff"]  # Cappadocia
 SHALLOW, DEEP, RUNWAY, HOUSE = "#1d5f86", "#123f63", "#0c2230", (217, 138, 98, 170)
+SPIRE, BALLOONS = (74, 52, 40, 235), ["#ff6a4d", "#ffc53d", "#fbf7ee"]
 
 
 def colour(code: str) -> np.ndarray:
@@ -42,8 +44,8 @@ def relief(name: str, place: dict) -> None:
     up = 1 / np.sqrt((east * steep) ** 2 + (south * steep) ** 2 + 1)
     light = np.clip(((east + south) * steep * 0.55 * up + up * 0.63) / 0.63, 0.25, 1.6)[..., None]
 
-    shades = np.array([colour(code) for code in LAND])
-    step = np.clip(height / max(120, np.percentile(height, 99.5)), 0, 1)[..., None] * (len(shades) - 1)
+    shades = np.array([colour(code) for code in (TUFF if name == "kapadokya" else LAND)])
+    step = np.clip(height / max(120, 640 if name == "kapadokya" else np.percentile(height, 99.5)), 0, 1)[..., None] * (len(shades) - 1)
     lower = np.clip(step.astype(int), 0, len(shades) - 2)
     land = shades[lower[..., 0]] * (1 - step + lower) + shades[lower[..., 0] + 1] * (step - lower)
     land = land * (0.2 + 0.8 * light)
@@ -57,6 +59,11 @@ def relief(name: str, place: dict) -> None:
     for x, z, width in place["buildings"]:
         half = max(1.2, width / metres / 2)
         draw.rectangle([at(x) - half, at(z) - half, at(x) + half, at(z) + half], fill=HOUSE)
+    for x, z, radius in place["spires"]:
+        half = max(1.6, radius / metres)
+        draw.ellipse([at(x) - half, at(z) - half, at(x) + half, at(z) + half], fill=SPIRE)
+    for i, (x, z) in enumerate(place["balloons"]):
+        draw.ellipse([at(x) - 5, at(z) - 5, at(x) + 5, at(z) + 5], fill=BALLOONS[i % 3], outline=RUNWAY)
     x, z, yaw = place["runway"]
     along, across = np.cos(yaw) * 300, np.sin(yaw) * 300
     draw.line([at(x + across), at(z + along), at(x - across), at(z - along)], fill=RUNWAY, width=7)

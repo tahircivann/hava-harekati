@@ -1,8 +1,10 @@
 import { clamp, lerp, smoothstep } from '../shared/math';
 import { buildCity, landmarkBlocks, placeLandmarks, type Block, type Building, type PlacedLandmark } from './city';
+import { balloonBlocks, flyBalloons, type Balloon } from './balloons';
 import { BAY } from './maps/bay';
 import { MAP_SIZE, SEA_FLOOR, type WorldMap } from './maps/WorldMap';
 import { createNoise } from './noise';
+import { raiseSpires, spireBlocks, type Spire } from './spires';
 
 const NOISE_SEED = 7;
 /** No grid point is closer to sea level than this. */
@@ -32,7 +34,9 @@ export class Terrain {
   readonly heights: Float32Array;
   readonly buildings: readonly Building[];
   readonly landmarks: readonly PlacedLandmark[];
-  /** Everything solid that stands on the ground. */
+  readonly spires: readonly Spire[];
+  readonly balloons: readonly Balloon[];
+  /** Everything solid but the ground itself. */
   readonly blocks: readonly Block[];
   /** Like `heights`, but with the roofs of whatever stands near each point. */
   private readonly roofs: Float32Array;
@@ -54,8 +58,11 @@ export class Terrain {
     }
     const heightAt = (x: number, z: number): number => this.heightAt(x, z);
     this.landmarks = placeLandmarks(map, heightAt);
-    this.buildings = buildCity(map, this.landmarks, heightAt);
-    this.blocks = [...this.buildings, ...this.landmarks.flatMap(landmarkBlocks)];
+    this.spires = raiseSpires(map, heightAt);
+    const standing = [...this.landmarks.flatMap(landmarkBlocks), ...this.spires.flatMap(spireBlocks)];
+    this.buildings = buildCity(map, standing, heightAt);
+    this.balloons = flyBalloons(map, this.spires, heightAt);
+    this.blocks = [...this.buildings, ...standing, ...this.balloons.flatMap(balloonBlocks)];
     this.roofs = this.traceRoofs();
   }
 

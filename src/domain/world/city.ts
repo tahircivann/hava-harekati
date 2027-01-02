@@ -1,10 +1,10 @@
 import { clamp } from '../shared/math';
 import { between, createRandom } from '../shared/random';
 import { LANDMARK_BOXES, type Landmark } from './landmarks';
-import type { WorldMap } from './maps/WorldMap';
+import type { Runway, WorldMap } from './maps/WorldMap';
 
-/** 'old': tiled roofs, close together. 'block': flat roofs. 'tower': glass high-rises. */
-export type BuildingStyle = 'old' | 'block' | 'tower';
+/** 'old': tiled roofs, close together. 'block': flat roofs. 'tower': glass high-rises. 'stone': cubes of a cave village. */
+export type BuildingStyle = 'old' | 'block' | 'tower' | 'stone';
 
 /** A round quarter whose buildings are generated. Where quarters overlap, the first one wins. */
 export interface District {
@@ -67,26 +67,26 @@ export const landmarkBlocks = (landmark: PlacedLandmark): Block[] =>
     };
   });
 
+/** True around the runway and along the way in and out, where nothing may be built. */
+export const nearRunway = (runway: Runway, x: number, z: number): boolean => {
+  const [ax, az] = [-Math.sin(runway.yaw), -Math.cos(runway.yaw)];
+  const along = (x - runway.x) * ax + (z - runway.z) * az;
+  const across = Math.abs((x - runway.x) * az - (z - runway.z) * ax);
+  const beyond = Math.hypot(along - clamp(along, -320, 320), across);
+  return beyond < RUNWAY_CLEARANCE || (Math.abs(along) < APPROACH_LENGTH && across < APPROACH_WIDTH);
+};
+
 /** Fills the districts of a map with buildings. Deterministic, so all players get the same city. */
 export const buildCity = (
   map: WorldMap,
-  landmarks: readonly PlacedLandmark[],
+  /** What stands there already. */
+  blocks: readonly Block[],
   heightAt: (x: number, z: number) => number,
 ): Building[] => {
   const buildings: Building[] = [];
   const random = createRandom(2024);
   const free = createOccupancy();
-  const { runway } = map;
-  const [ax, az] = [-Math.sin(runway.yaw), -Math.cos(runway.yaw)];
-
-  const nearRunway = (x: number, z: number): boolean => {
-    const along = (x - runway.x) * ax + (z - runway.z) * az;
-    const across = Math.abs((x - runway.x) * az - (z - runway.z) * ax);
-    const beyond = Math.hypot(along - clamp(along, -320, 320), across);
-    return beyond < RUNWAY_CLEARANCE || (Math.abs(along) < APPROACH_LENGTH && across < APPROACH_WIDTH);
-  };
-  const blocks = landmarks.flatMap(landmarkBlocks);
-  const nearLandmark = (x: number, z: number, room: number): boolean =>
+  const nearBlock = (x: number, z: number, room: number): boolean =>
     blocks.some((block) => {
       const dx = x - block.x;
       const dz = z - block.z;
@@ -117,7 +117,7 @@ export const buildCity = (
         const ground = [heightAt(x, z), ...corners];
         const lowest = Math.min(...ground);
         if (lowest < LOWEST_GROUND || Math.max(...ground) - lowest > STEEPEST) continue;
-        if (nearRunway(x, z) || nearLandmark(x, z, reach + 12) || !free(x, z, reach + 4)) continue;
+        if (nearRunway(map.runway, x, z) || nearBlock(x, z, reach + 12) || !free(x, z, reach + 4)) continue;
         // Most are low, a few stand out.
         const height = between(() => r3 * r5, ...district.heights);
         buildings.push({ x, z, y: lowest - 1, yaw, width, depth, height: height + Math.max(...ground) - lowest + 1, style });

@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { GameSimulation, TICK } from '../src/application/GameSimulation';
 import type { Aircraft } from '../src/domain/aircraft/Aircraft';
 import { PLAYER_MODELS, type PlayerModel } from '../src/domain/aircraft/AircraftSpec';
+import { FlightController } from '../src/domain/flight/FlightController';
 import { NEUTRAL_INPUT, type ControlInput } from '../src/domain/flight/ControlInput';
 import type { MissionDefinition } from '../src/domain/mission/MissionDefinition';
 import { ALL_MISSIONS, CAMPAIGN, DOGFIGHT, missionsOn, nextMission, rulesOf, STANDARD_RULES, TEAM_BATTLE, TOURNAMENT, findMission, withRules } from '../src/domain/mission/missions';
@@ -584,8 +585,8 @@ describe('EnemyAI', () => {
     expect(events.some((e) => e.type === 'aircraftHit' && e.id === 'p1')).toBe(true);
   }, 30_000);
 
-  it('finds its way among high mountains', () => {
-    const simulation = createSimulation(findMission('teams-kackar')!, 1, 3);
+  it.each(['kackar', 'kapadokya'])('finds its way among mountains, rock towers and balloons: %s', (map) => {
+    const simulation = createSimulation(findMission(`teams-${map}`)!, 1, 3);
     const events = run(simulation, 150, () => ({ ...NEUTRAL_INPUT, steerX: 0.3 }), () => {
       for (const { position, alive } of simulation.world.aircraft) {
         if (alive) expect(position.y).toBeGreaterThan(simulation.world.terrain.surfaceAt(position.x, position.z));
@@ -596,6 +597,15 @@ describe('EnemyAI', () => {
     // Six pilots fight for two and a half minutes. One mistake is human.
     expect(crashes.length).toBeLessThan(2);
   }, 60_000);
+
+  it('costs an aircraft to fly into a balloon', () => {
+    const simulation = createSimulation(findMission('dogfight-kapadokya')!);
+    const { x, y, z } = simulation.world.terrain.balloons[0]!;
+    const self = simulation.world.findAircraft('p1')!;
+    self.relaunch(FlightController.launch(vec3(x, y + 25, z + 120), 0, 90));
+    const events = run(simulation, 3, () => NEUTRAL_INPUT);
+    expect(events.find((e) => e.type === 'aircraftDestroyed' && e.id === 'p1')).toMatchObject({ by: null });
+  });
 
   it('does not fly into the ground on its own', () => {
     for (const definition of COOP) {

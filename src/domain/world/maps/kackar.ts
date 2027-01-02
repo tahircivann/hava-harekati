@@ -1,9 +1,7 @@
 import { clamp, lerp, smoothstep } from '../../shared/math';
 import type { Noise } from '../noise';
+import { createValleys, type Bend } from '../valleys';
 import { airfieldAround, type Runway, type WorldMap } from './WorldMap';
-
-/** Bend of a valley: how wide its floor is to each side, and how high it lies. Below 0 there is a lake. */
-type Bend = readonly [x: number, z: number, halfWidth: number, floor: number];
 
 /**
  * High mountains after the Kaçkar range above the Black Sea, freely arranged for dogfights. Six
@@ -48,38 +46,7 @@ const wall = (away: number): number => {
   return t * t * (3 - 2 * t) * 0.72 + t * 0.28;
 };
 
-/** The valleys as straight pieces, prepared for the hundred thousand points of the ground. */
-const PIECES = VALLEYS.map((bends) =>
-  bends.slice(1).map(([bx, bz, bWidth, bFloor], i) => {
-    const [ax, az, aWidth, aFloor] = bends[i]!;
-    const [dx, dz] = [bx - ax, bz - az];
-    return { ax, az, dx, dz, square: dx * dx + dz * dz, aWidth, widening: bWidth - aWidth, aFloor, climb: bFloor - aFloor };
-  }),
-);
-/** For the point in question: how far the floor of each valley is away, and how high it lies there. */
-const away = new Float64Array(PIECES.length);
-const floors = new Float64Array(PIECES.length);
-
-/** Fills `away` and `floors`. Returns the distance to the nearest valley floor. */
-const surveyValleys = (x: number, z: number): number => {
-  let closest = Infinity;
-  for (let v = 0; v < PIECES.length; v++) {
-    let nearest = Infinity;
-    for (const { ax, az, dx, dz, square, aWidth, widening, aFloor, climb } of PIECES[v]!) {
-      const t = clamp(((x - ax) * dx + (z - az) * dz) / square, 0, 1);
-      const px = x - ax - dx * t;
-      const pz = z - az - dz * t;
-      // Not Math.hypot, which is many times slower.
-      const gap = Math.sqrt(px * px + pz * pz) - aWidth - widening * t;
-      if (gap >= nearest) continue;
-      nearest = gap;
-      floors[v] = aFloor + climb * t;
-    }
-    away[v] = nearest;
-    closest = Math.min(closest, nearest);
-  }
-  return closest;
-};
+const { away, floors, survey: surveyValleys } = createValleys(VALLEYS);
 
 /** Sharp crests with broad flanks, 0..1. */
 const crest = (noise: Noise, x: number, z: number, octaves: number): number => clamp(1 - Math.abs(noise(x, z, octaves)) * 2.6, 0, 1);
