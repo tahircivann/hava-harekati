@@ -9,6 +9,8 @@ export interface VoiceLine {
   close(): void;
   /** Only while this is on can the others hear anything. */
   talk(on: boolean): void;
+  /** Reports whether the player speaks into the open microphone. Null stops that. */
+  listen(heard: ((speaking: boolean) => void) | null): void;
   /** Who else is in the room, by pilot id. */
   reach(pilotIds: readonly string[]): void;
 }

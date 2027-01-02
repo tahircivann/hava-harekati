@@ -38,7 +38,7 @@ export interface PackedScene {
   readonly others: readonly (readonly number[])[];
   readonly rockets: readonly (readonly [id: number, owner: Ref, faction: string, target: Ref | null, homing: 0 | 1, position: Triple, velocity: Triple])[];
   readonly markers: readonly Triple[];
-  readonly shots: readonly (readonly [by: Ref, origin: Triple, velocity: Triple])[];
+  readonly shots: readonly (readonly [by: Ref, origin: Triple, velocity: Triple, gunner?: 1])[];
   readonly hits: readonly (readonly [id: Ref, by: Ref])[];
 }
 
@@ -97,8 +97,12 @@ export class NameBook {
         tripleOf(velocity, TENTH),
       ]),
       markers: scene.markers.map((marker) => tripleOf(marker, 1)),
-      // The reader has already seen the own shots.
-      shots: scene.events.flatMap((e) => (e.type === 'gunFired' && e.by !== reader ? [[this.refer(e.by), tripleOf(e.origin, TENTH), tripleOf(e.velocity, TENTH)] as const] : [])),
+      // The reader has already seen the own shots, but not those of the own gunner.
+      shots: scene.events.flatMap((e): PackedScene['shots'] => {
+        if (e.type !== 'gunFired' || (e.by === reader && !e.gunner)) return [];
+        const [by, origin, velocity] = [this.refer(e.by), tripleOf(e.origin, TENTH), tripleOf(e.velocity, TENTH)];
+        return [e.gunner ? [by, origin, velocity, 1] : [by, origin, velocity]];
+      }),
       hits: scene.events.flatMap((e) => (e.type === 'aircraftHit' ? [[this.refer(e.id), this.refer(e.by)] as const] : [])),
     };
   }
@@ -120,7 +124,7 @@ export class NameBook {
       })),
       markers: packed.markers.map((marker) => vecOf(marker, 1)),
       events: [
-        ...packed.shots.map(([by, origin, velocity]) => ({ type: 'gunFired', by: this.lookUp(by), origin: vecOf(origin, TENTH), velocity: vecOf(velocity, TENTH) }) as const),
+        ...packed.shots.map(([by, origin, velocity, gunner]) => ({ type: 'gunFired', by: this.lookUp(by), origin: vecOf(origin, TENTH), velocity: vecOf(velocity, TENTH), ...(gunner ? { gunner: true } : {}) }) as const),
         ...packed.hits.map(([id, by]) => ({ type: 'aircraftHit', id: this.lookUp(id), by: this.lookUp(by) }) as const),
       ],
     };

@@ -1,10 +1,13 @@
 import type { MediaConnection, Peer } from 'peerjs';
 import type { VoiceLine } from '../../application/network';
+import { createSpeechGate, loudnessOf } from './speechGate';
 
 /** Lets the end of a word through after the button is released. */
 const TAIL = 180;
 const RETRY_AFTER = 4000;
 const MOST_TRIES = 6;
+/** ms between two looks at how loud the microphone is. */
+const LISTEN_EVERY = 80;
 
 const reasonFor = (error: unknown): string => {
   const name = error instanceof DOMException ? error.name : '';
@@ -26,6 +29,7 @@ export class PeerVoice implements VoiceLine {
   private readonly unknown = new Map<string, MediaConnection>();
   private readonly tries = new Map<string, number>();
   private closing: ReturnType<typeof setTimeout> | undefined;
+  private stopListening: () => void = () => {};
 
   constructor(
     private readonly peer: Peer,
@@ -59,6 +63,7 @@ export class PeerVoice implements VoiceLine {
   }
 
   close(): void {
+    this.listen(null);
     for (const track of this.microphone?.getTracks() ?? []) track.stop();
     this.microphone = null;
     const calls = [...this.calls.values()];
@@ -70,6 +75,27 @@ export class PeerVoice implements VoiceLine {
     clearTimeout(this.closing);
     if (on) this.setOpen(true);
     else this.closing = setTimeout(() => this.setOpen(false), TAIL);
+  }
+
+  listen(heard: ((speaking: boolean) => void) | null): void {
+    this.stopListening();
+    this.stopListening = () => {};
+    if (!heard || !this.microphone) return;
+    const context = new AudioContext();
+    void context.resume();
+    const ear = context.createAnalyser();
+    const samples = new Float32Array(ear.fftSize);
+    context.createMediaStreamSource(this.microphone).connect(ear);
+    const speaks = createSpeechGate();
+    const timer = setInterval(() => {
+      ear.getFloatTimeDomainData(samples);
+      heard(speaks(loudnessOf(samples), performance.now()));
+    }, LISTEN_EVERY);
+    this.stopListening = () => {
+      clearInterval(timer);
+      void context.close();
+      heard(false);
+    };
   }
 
   reach(pilotIds: readonly string[]): void {

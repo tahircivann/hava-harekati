@@ -67,7 +67,7 @@ export class ProjectileSystem {
     return this.projectiles;
   }
 
-  addBullet(ownerId: string, faction: Faction, position: Vec3, velocity: Vec3, damage: number, gun?: GunSpec): void {
+  addBullet(ownerId: string, faction: Faction, position: Vec3, velocity: Vec3, damage: number, gun?: Pick<GunSpec, 'range' | 'muzzleSpeed'>): void {
     const timeLeft = gun ? (gun.range * SPENT) / gun.muzzleSpeed : FLAK_SECONDS;
     this.add({ kind: 'bullet', ownerId, faction, position, velocity, damage, timeLeft });
   }

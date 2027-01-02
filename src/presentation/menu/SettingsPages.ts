@@ -1,7 +1,7 @@
 import { h, setText } from '../dom';
 import { LANGUAGES, t, type Language, type Phrase } from '../language/language';
 import type { RivalBook } from '../RivalBook';
-import type { Quality, Settings } from '../settings';
+import type { Quality, Settings, VoiceMode } from '../settings';
 import { version } from '../version';
 import type { Drawer } from './Drawer';
 import { button, choiceRow, copyButton, scrolling, switchRow } from './parts';
@@ -15,8 +15,8 @@ const KEYS: readonly (readonly [Phrase, Phrase])[] = [
   ['R', 'Smoke: hides you and shakes off rockets'],
   ['W / S', 'Throttle'],
   ['Q / E', 'Rudder: swing the nose left or right'],
-  ['Shift', 'Boost. When you fly alone, also Space'],
-  ['Space', 'With friends: hold to talk'],
+  ['Shift', 'Boost. Also Space, unless that is for talking'],
+  ['Space', 'With friends and push to talk: hold to talk'],
   ['X', 'Airbrake'],
   ['G', 'Flaps down or up: tighter turns when slow'],
   ['V', 'Change view'],
@@ -37,6 +37,12 @@ const TOUCH_KEYS: readonly (readonly [Phrase, Phrase])[] = [
   ['Talk', 'With friends and voice chat on: tap to start, tap to stop'],
   ['View', 'Change view'],
   ['Menu', 'Pause'],
+];
+
+const VOICES: readonly (readonly [VoiceMode, Phrase])[] = [
+  ['hold', 'Push to talk'],
+  ['open', 'Always on'],
+  ['off', 'Microphone off'],
 ];
 
 const QUALITIES: readonly (readonly [Quality, Phrase])[] = [
@@ -110,10 +116,22 @@ export class SettingsPages {
               actions.settingsChanged();
             },
           }),
+          choiceRow({
+            id: 'voice',
+            label: t('Voice chat'),
+            options: VOICES.map(([value, label]) => [value, t(label)] as const),
+            current: settings.voice,
+            hint: t('With friends. You hear them in any case'),
+            choose: (voice) => {
+              settings.voice = voice;
+              actions.settingsChanged();
+            },
+          }),
           slider('sensitivity', t('Mouse sensitivity'), 0.4, 2, settings.sensitivity, (v) => (settings.sensitivity = v)),
           slider('volume', t('Volume'), 0, 1, settings.volume, (v) => (settings.volume = v)),
           check('invert', touch ? t('Pulling the stick down raises the nose') : t('Mouse down raises the nose'), settings.invertY, (on) => (settings.invertY = on)),
           touch ? null : check('keys-turn', t('A and D turn the aircraft instead of rolling it'), settings.keysTurn, (on) => (settings.keysTurn = on)),
+          check('levelling', t('The aircraft levels itself'), settings.levelling, (on) => (settings.levelling = on)),
           check('flashes', t('Bright flash of explosions and lightning'), settings.flashes, (on) => (settings.flashes = on)),
           check('culprit', t('When shot down, show who did it'), settings.showCulprit, (on) => (settings.showCulprit = on)),
           check('speed', t('Show frames per second (FPS) while flying'), settings.showSpeed, (on) => (settings.showSpeed = on)),

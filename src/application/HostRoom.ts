@@ -96,6 +96,11 @@ export class HostRoom {
   /** Opens or closes the host's own microphone. */
   talk(on: boolean): void {
     this.network.voice.talk(on);
+    this.showTalking(on);
+  }
+
+  /** Tells the others who speaks, and leaves the microphone alone. */
+  showTalking(on: boolean): void {
     this.markTalking(this.host.id, on);
   }
 

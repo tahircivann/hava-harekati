@@ -116,7 +116,7 @@ export class App implements MenuActions {
       hint: (text) => this.hud.say(text),
       duck: (on) => this.sound.duck(on),
       showButton: (talking) => this.input.touch.showTalk(talking),
-    });
+    }, settings.voice);
     this.input.touch.onTalk = () => this.radio.toggle();
     this.menu = new Menu(settings, this, this.radio.panel, this.rivals, this.fullScreen.button);
     stage.replaceChildren(canvas, this.hud.root, this.input.touch.root, this.menu.root, this.radio.talkers, this.diagnostics.root);
@@ -396,6 +396,8 @@ export class App implements MenuActions {
     this.renderer.chooseQuality(this.settings.quality);
     this.renderer.flashes = this.settings.flashes;
     this.sound.setVolume(this.settings.volume);
+    this.radio.choose(this.settings.voice);
+    this.input.spaceTalks = this.radio.usesSpace;
     saveSettings(this.settings);
   }
 
@@ -412,7 +414,7 @@ export class App implements MenuActions {
     this.decided = false;
     this.paused = false;
     this.menu.hide();
-    this.input.spaceTalks = this.radio.inRoom;
+    this.input.spaceTalks = this.radio.usesSpace;
     this.hud.begin(WORLD_MAPS[session.definition.map]);
     this.hud.root.hidden = false;
     this.diagnostics.begin();

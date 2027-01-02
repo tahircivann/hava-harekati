@@ -22,6 +22,11 @@ export interface GunSpec {
   readonly muzzles: readonly Vec3[];
 }
 
+/** A second gun that somebody in the back seat aims, at whoever comes up from behind. */
+export interface GunnerSpec extends Omit<GunSpec, 'muzzles'> {
+  readonly muzzle: Vec3;
+}
+
 /** Metres per second. */
 export const ROCKET_SPEED = 290;
 
@@ -59,6 +64,7 @@ export interface AircraftSpec {
   /** How often it can hide in smoke. */
   readonly maxSmoke: number;
   readonly gun: GunSpec;
+  readonly gunner?: GunnerSpec;
   readonly flight: FlightProfile;
   /** Half extents of the hit box. Generous on purpose: hits should feel fair. */
   readonly hull: Vec3;
@@ -144,6 +150,8 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftModel, AircraftSpec>> = {
       spread: 0.0045,
       muzzles: [vec3(-0.5, -0.3, -5), vec3(0.5, -0.3, -5)],
     },
+    // Weaker than the guns in front: it makes staying behind a Heron costly, not impossible.
+    gunner: { damage: 2, roundsPerSecond: 9, muzzleSpeed: 440, range: 400, spread: 0.02, muzzle: vec3(0, 1.3, 2.4) },
     flight: {
       maxSpeed: 88,
       boostSpeed: 120,

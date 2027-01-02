@@ -120,11 +120,14 @@ export class SoundSystem {
       switch (event.type) {
         case 'gunFired': {
           const model = this.models.get(event.by);
-          const gun = model ? (GUNS[model] ?? 'machineGun') : 'cannon';
+          const gun = event.gunner ? 'machineGun' : model ? (GUNS[model] ?? 'machineGun') : 'cannon';
+          const { gunner, gun: pilotsGun } = AIRCRAFT_SPECS[model ?? 'kestrel'];
+          const rate = !model ? FLAK_RATE : ((event.gunner && gunner) || pilotsGun).roundsPerSecond;
+          const shooter = event.gunner ? `${event.by} gunner` : event.by;
           const now = this.context.currentTime;
-          const at = nextShot(this.bursts.get(event.by) ?? 0, now, 1 / (model ? AIRCRAFT_SPECS[model].gun.roundsPerSecond : FLAK_RATE));
-          this.bursts.set(event.by, at);
-          if (event.by === ownId) this.shot(gun, gun === 'cannon' ? 0.8 : 0.62, 1, 0, 16000, at - now);
+          const at = nextShot(this.bursts.get(shooter) ?? 0, now, 1 / rate);
+          this.bursts.set(shooter, at);
+          if (event.by === ownId) this.shot(gun, event.gunner ? 0.42 : gun === 'cannon' ? 0.8 : 0.62, 1, 0, 16000, at - now);
           else this.shotFrom(gun, 0.8, event.origin, listener, GUN, 1, at - now);
           break;
         }

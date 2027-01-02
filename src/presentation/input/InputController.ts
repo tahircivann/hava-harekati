@@ -59,7 +59,7 @@ export class InputController {
   /** True on phones and tablets, and from the first touch on machines that have both. */
   usesTouch = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
 
-  /** With friends the space bar is for talking, and only Shift is the boost. */
+  /** With friends the space bar may be for talking, and then only Shift is the boost. */
   spaceTalks = false;
 
   private engaged = false;
@@ -246,6 +246,7 @@ export class InputController {
       fire: this.touch.isHeld('fire') || this.fire || this.keys.has('KeyF'),
       bomb: this.touch.isHeld('rocket') || this.bomb || this.keys.has('KeyB'),
       smoke: this.touch.isHeld('smoke') || this.keys.has('KeyR'),
+      manual: !this.settings.levelling,
     };
   }
 

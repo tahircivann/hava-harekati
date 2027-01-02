@@ -9,6 +9,10 @@ import { LANGUAGES, type Language } from './language/language';
 /** 'auto' follows the frame rate. */
 export type Quality = 'auto' | 'high' | 'medium' | 'low';
 
+/** How friends hear the player. */
+export const VOICE_MODES = ['hold', 'open', 'off'] as const;
+export type VoiceMode = (typeof VOICE_MODES)[number];
+
 export interface Settings {
   language: Language;
   /** Empty until the player enters a name. */
@@ -28,6 +32,9 @@ export interface Settings {
   invertY: boolean;
   /** A and D turn the aircraft like the arrow keys instead of rolling it around its nose. */
   keysTurn: boolean;
+  /** The aircraft goes back to level flight by itself. */
+  levelling: boolean;
+  voice: VoiceMode;
   /** Shows frames per second and the delay to the host. */
   showSpeed: boolean;
   /** Explosions light up the whole picture for a moment. */
@@ -60,6 +67,8 @@ export const DEFAULTS: Omit<Settings, 'language'> = {
   sensitivity: 1,
   invertY: false,
   keysTurn: false,
+  levelling: true,
+  voice: 'hold',
   showSpeed: false,
   flashes: true,
   showCulprit: true,
@@ -91,6 +100,8 @@ export const loadSettings = (): Settings => {
       },
       rivalry: settings.rivalry !== false,
       flashes: settings.flashes !== false,
+      levelling: settings.levelling !== false,
+      voice: VOICE_MODES.find((mode) => mode === settings.voice) ?? 'hold',
       showCulprit: settings.showCulprit !== false,
       map: MAP_IDS.find((map) => map === settings.map) ?? 'bay',
     };

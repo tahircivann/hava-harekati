@@ -102,6 +102,8 @@ const AIM_SWING = 0.14;
 const AIM_GAIN = 3.3;
 /** Below about this angle to the aim point, small errors no longer call for a steep bank. */
 const AIM_FINE = 0.08;
+/** Without levelling, the wings stop rolling between these angles to the aim point, radians. */
+const HOLDS_BANK = [0.06, 0.2] as const;
 /** Up to this angle the aircraft pushes the nose down instead of rolling over. */
 const AIM_PUSH_RANGE = 0.7;
 
@@ -161,8 +163,10 @@ export class FlightController {
     const maxRoll = p.rollRate * clamp(state.speed / 62, 0.4, 1);
 
     const wanted = input.aim
-      ? flyTo(input.aim, input.rudder, state, { forward, right, up }, lift, maxRoll)
-      : flyByStick(input, state, lift, maxRoll);
+      ? flyTo(input.aim, input, state, { forward, right, up }, lift, maxRoll)
+      : input.manual
+        ? flyByHand(input, state, lift, maxRoll)
+        : flyByStick(input, state, lift, maxRoll);
     const wantedRoll = Math.abs(input.roll) > 0.05 ? -input.roll * maxRoll : wanted.roll;
     const wantedSwing = clamp(wanted.swing + input.rudder * RUDDER_TURN, -RUDDER_TURN, RUDDER_TURN);
 
@@ -220,6 +224,15 @@ const flyByStick = (input: ControlInput, { attitude }: FlightState, lift: number
   return { load, roll, swing: 0 };
 };
 
+/** The same without help: sideways rolls for as long as it is held, and the aircraft keeps the bank it is left in. */
+const flyByHand = ({ steerX, steerY, roll }: ControlInput, { attitude }: FlightState, lift: number, maxRoll: number): Handling => {
+  const upright = Math.max(0, Math.cos(attitude.bank));
+  const rolling = Math.abs(steerX) > 0.05 || Math.abs(roll) > 0.05;
+  // In a bank the wings pull enough to hold the height, up to 60 degrees. Beyond that the nose sinks.
+  const holding = Math.min(lift, Math.cos(attitude.pitch) * (rolling ? upright : upright / Math.max(0.5, upright) ** 2));
+  return { load: steerY >= 0 ? lerp(holding, lift, steerY) : lerp(holding, -PUSH * lift, -steerY), roll: -steerX * maxRoll, swing: 0 };
+};
+
 interface Axes {
   readonly forward: Vec3;
   readonly right: Vec3;
@@ -230,7 +243,7 @@ interface Axes {
  * Mouse and AI: flies the way a trained pilot would to bring the nose to a point. Works out which
  * way the wings have to pull, rolls there and pulls. Close to the point the rudder does the rest.
  */
-const flyTo = (aim: AimPoint, rudder: number, { speed }: FlightState, { forward, right, up }: Axes, lift: number, maxRoll: number): Handling => {
+const flyTo = (aim: AimPoint, { rudder, manual }: ControlInput, { speed }: FlightState, { forward, right, up }: Axes, lift: number, maxRoll: number): Handling => {
   const target = forwardOf({ ...aim, bank: 0 });
   const across = subtract(target, scale(forward, dot(target, forward)));
   const off = Math.acos(clamp(dot(target, forward), -1, 1));
@@ -249,6 +262,14 @@ const flyTo = (aim: AimPoint, rudder: number, { speed }: FlightState, { forward,
     if (height < 0.4) along = addScaled(pull, zenith, 0.4 - height);
   }
   const bankError = wrapAngle(Math.atan2(-dot(along, right), dot(along, up)) - rudder * RUDDER_LEAN);
+  if (manual) {
+    // The wings turn the nose around and then stay as they are. Wings and rudder together hold it there.
+    return {
+      load: clamp(dot(pull, up), -PUSH * lift, lift),
+      roll: clamp(bankError * BANK_GAIN, -maxRoll, maxRoll) * smoothstep(HOLDS_BANK[0], HOLDS_BANK[1], off),
+      swing: clamp((dot(pull, right) * GRAVITY) / speed, -RUDDER_TURN, RUDDER_TURN),
+    };
+  }
   const fine = 1 - smoothstep(0.15, 0.4, off);
   return {
     load: clamp(dot(pull, up), -PUSH * lift, lift),

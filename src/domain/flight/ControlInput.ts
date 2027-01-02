@@ -16,7 +16,7 @@ export interface ControlInput {
   readonly steerY: number;
   /** -1 close throttle .. 1 open throttle */
   readonly throttle: number;
-  /** -1 roll left .. 1 roll right. Held, the aircraft keeps rolling; released, it levels itself. */
+  /** -1 roll left .. 1 roll right. Held, the aircraft keeps rolling; released, it levels itself unless `manual`. */
   readonly roll: number;
   /** -1 left .. 1 right. Swings the nose sideways with the wings nearly level. */
   readonly rudder: number;
@@ -28,6 +28,8 @@ export interface ControlInput {
   /** Fires a rocket, or drops a bomb from aircraft that carry those. */
   readonly bomb: boolean;
   readonly smoke: boolean;
+  /** Nothing levels the aircraft: it stays in the bank the pilot leaves it in. */
+  readonly manual: boolean;
 }
 
 export const NEUTRAL_INPUT: ControlInput = {
@@ -43,6 +45,7 @@ export const NEUTRAL_INPUT: ControlInput = {
   fire: false,
   bomb: false,
   smoke: false,
+  manual: false,
 };
 
 const axis = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, -1, 1) : 0);
@@ -67,4 +70,5 @@ export const sanitizeInput = (raw: Partial<Record<keyof ControlInput, unknown>>)
   fire: raw.fire === true,
   bomb: raw.bomb === true,
   smoke: raw.smoke === true,
+  manual: raw.manual === true,
 });

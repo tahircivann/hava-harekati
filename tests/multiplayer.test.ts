@@ -28,6 +28,7 @@ class FakeVoice implements VoiceLine {
   talk(on: boolean): void {
     this.talking = on;
   }
+  listen(): void {}
   reach(pilotIds: readonly string[]): void {
     this.members = pilotIds;
   }
@@ -186,6 +187,7 @@ describe('protocol', () => {
       fire: false,
       bomb: true,
       smoke: true,
+      manual: true,
     };
     expect(unpackInput(packInput(input))).toEqual(input);
     const aim = unpackInput(packInput({ ...input, aim: { yaw: -2.1234, pitch: 0.5678 } })).aim!;
@@ -655,6 +657,13 @@ describe('friends in one battle', () => {
     room.talk(true);
     internet.pass(0.1);
     expect([...seen.at(-1)!].sort()).toEqual(['ann', 'host']);
+    // With an open microphone only the sign for the others goes on and off.
+    guestRoom.showTalking(false);
+    expect((guestRoom.voice as FakeVoice).talking).toBe(true);
+    internet.pass(0.1);
+    expect(heard.at(-1)).toEqual(['host']);
+    guestRoom.showTalking(true);
+    internet.pass(0.1);
     // Somebody who drops out while talking does not stay in the list.
     guestRoom.leave();
     internet.pass(0.1);

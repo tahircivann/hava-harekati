@@ -293,11 +293,13 @@ export class GuestSession implements GameSession {
   private play(events: readonly GameEvent[]): void {
     for (const event of events) {
       if (event.type === 'gunFired' || event.type === 'bombReleased') {
-        // The own shots were already fired by the local prediction.
-        if (event.by === this.pilotId) continue;
+        // The own shots were already fired by the local prediction. Those of the back seat are for the host to fire.
+        const byGunner = event.type === 'gunFired' && event.gunner === true;
+        if (event.by === this.pilotId && !byGunner) continue;
         const faction = this.world.factionOf(event.by) ?? event.by;
         if (event.type === 'gunFired') {
-          this.projectiles.addBullet(event.by, faction, event.origin, event.velocity, 0, this.world.findAircraft(event.by)?.spec.gun);
+          const spec = this.world.findAircraft(event.by)?.spec;
+          this.projectiles.addBullet(event.by, faction, event.origin, event.velocity, 0, byGunner ? spec?.gunner : spec?.gun);
         } else {
           this.projectiles.addBomb(event.by, faction, event.origin, event.velocity);
         }

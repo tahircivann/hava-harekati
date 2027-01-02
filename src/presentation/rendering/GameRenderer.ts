@@ -323,7 +323,7 @@ export class GameRenderer {
     switch (event.type) {
       case 'gunFired':
         this.gunfire.fire(event.by, event.origin, event.velocity, frame.aircraft.find((a) => a.id === event.by));
-        this.aircraft.get(event.by)?.motion.kick();
+        if (!event.gunner) this.aircraft.get(event.by)?.motion.kick();
         break;
       case 'bulletImpact':
         this.gunfire.hit(event.position, event.surface, this.lastFrame);

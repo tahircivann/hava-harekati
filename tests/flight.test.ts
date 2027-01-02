@@ -277,11 +277,66 @@ describe('airspace', () => {
   });
 });
 
+describe('without levelling', () => {
+  const manual = true;
+
+  it.each([
+    ['stick', { steerX: 1 }],
+    ['A and D', { roll: 1 }],
+  ])('keeps the bank it is left in: %s', (_how, input) => {
+    const banked = fly(0.3, { ...input, manual, throttle: 1 });
+    expect(Math.abs(banked.attitude.bank)).toBeGreaterThan(0.4);
+    const settled = fly(0.5, { manual, throttle: 1 }, banked);
+    const later = fly(4, { manual, throttle: 1 }, settled);
+    expect(later.attitude.bank).toBeCloseTo(settled.attitude.bank, 1);
+    // With levelling the wings are level by then.
+    expect(Math.abs(fly(4, { throttle: 1 }, settled).attitude.bank)).toBeLessThan(0.05);
+  });
+
+  it('keeps the nose where it is left', () => {
+    const climbing = fly(0.5, { manual, throttle: 1 }, FlightController.launch(vec3(0, 300, 0), 0, 90, 0.3));
+    expect(fly(3, { manual, throttle: 1 }, climbing).attitude.pitch).toBeCloseTo(climbing.attitude.pitch, 1);
+    expect(fly(3, { throttle: 1 }, climbing).attitude.pitch).toBeLessThan(climbing.attitude.pitch - 0.03);
+  });
+
+  it('rolls right round for as long as the stick is held', () => {
+    let turned = 0;
+    let state = start;
+    for (let i = 0; i < 300; i++) {
+      const next = fly(1 / 60, { steerX: 1, manual, throttle: 1 }, state);
+      turned += wrapAngle(next.attitude.bank - state.attitude.bank);
+      state = next;
+    }
+    expect(Math.abs(turned)).toBeGreaterThan(2 * Math.PI);
+  });
+
+  it.each([
+    ['to the side', { yaw: -1.2, pitch: 0 }, 3.5],
+    ['behind', { yaw: 2.9, pitch: 0 }, 6],
+    ['above', { yaw: 0.3, pitch: 0.5 }, 3],
+    ['below', { yaw: 0.2, pitch: -0.4 }, 3],
+  ])('still brings the nose to the mouse and holds it there: %s', (_where, aim, seconds) => {
+    let state = fly(seconds, { aim, manual, throttle: 1 });
+    for (let i = 0; i < 180; i++) {
+      state = fly(1 / 60, { aim, manual, throttle: 1 }, state);
+      expect(offAim(state.attitude, aim)).toBeLessThan(0.04);
+    }
+  });
+
+  it('leaves the wings as they are once the mouse is reached', () => {
+    const aim = { yaw: -1.2, pitch: 0 };
+    const settled = fly(4, { aim, manual, throttle: 1 });
+    expect(Math.abs(settled.attitude.bank)).toBeGreaterThan(0.3);
+    expect(fly(3, { aim, manual, throttle: 1 }, settled).attitude.bank).toBeCloseTo(settled.attitude.bank, 1);
+    expect(Math.abs(fly(4, { aim, throttle: 1 }, settled).attitude.bank)).toBeLessThan(0.1);
+  });
+});
+
 describe('sanitizeInput', () => {
   it('clamps and repairs what other machines send', () => {
     expect(
       sanitizeInput({ steerX: 99, steerY: Number.NaN, throttle: 'full', boost: 1, fire: true }),
-    ).toEqual({ aim: null, steerX: 1, steerY: 0, throttle: 0, roll: 0, rudder: 0, airbrake: false, flaps: false, boost: false, fire: true, bomb: false, smoke: false });
+    ).toEqual({ aim: null, steerX: 1, steerY: 0, throttle: 0, roll: 0, rudder: 0, airbrake: false, flaps: false, boost: false, fire: true, bomb: false, smoke: false, manual: false });
   });
   it('accepts an aim point only when it is complete', () => {
     expect(sanitizeInput({ aim: { yaw: 0.5, pitch: 9 } }).aim).toEqual({ yaw: 0.5, pitch: Math.PI / 2 });

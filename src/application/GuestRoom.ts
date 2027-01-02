@@ -55,9 +55,14 @@ export class GuestRoom {
 
   /** Opens or closes the own microphone. */
   talk(on: boolean): void {
+    this.network.voice.talk(on);
+    this.showTalking(on);
+  }
+
+  /** Tells the others who speaks, and leaves the microphone alone. */
+  showTalking(on: boolean): void {
     if (on === this.isTalking) return;
     this.isTalking = on;
-    this.network.voice.talk(on);
     this.network.send(encode({ type: 'talk', on }));
     this.announceTalking();
   }

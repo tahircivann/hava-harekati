@@ -5,6 +5,7 @@ import { DamageResolver } from '../domain/combat/DamageResolver';
 import { ProjectileSystem } from '../domain/combat/ProjectileSystem';
 import { AIM_ASSIST, WeaponSystem } from '../domain/combat/WeaponSystem';
 import { EnemyAI } from '../domain/enemy/EnemyAI';
+import { TailGunner } from '../domain/combat/TailGunner';
 import { TurretAI } from '../domain/enemy/TurretAI';
 import { NEUTRAL_INPUT, type ControlInput } from '../domain/flight/ControlInput';
 import type { FlightState } from '../domain/flight/FlightController';
@@ -60,6 +61,7 @@ export class GameSimulation {
   private readonly weapons: WeaponSystem;
   private readonly damage: DamageResolver;
   private readonly turrets: TurretAI;
+  private readonly gunners: TailGunner;
   private readonly lastInputs = new Map<string, ControlInput>();
   /** Ticks of service so far, for every aircraft over the base that needs any. */
   private readonly servicing = new Map<string, number>();
@@ -95,6 +97,7 @@ export class GameSimulation {
     this.weapons = new WeaponSystem(this.world, this.projectiles, random, emit);
     this.damage = new DamageResolver(this.world, emit);
     this.turrets = new TurretAI(this.world, this.projectiles, random, emit);
+    this.gunners = new TailGunner(this.world, this.projectiles, random, emit);
     this.ai = new EnemyAI(this.world, random);
     this.mission = new MissionManager(definition, this.world, this.ai, emit);
 
@@ -250,6 +253,7 @@ export class GameSimulation {
     }
     this.damage.step(TICK);
     this.turrets.step(TICK);
+    this.gunners.step(TICK);
     for (const impact of this.projectiles.step(TICK)) this.damage.resolveImpact(impact);
     this.resolveContacts();
     this.clearWrecks();

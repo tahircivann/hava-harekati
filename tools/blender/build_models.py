@@ -948,6 +948,11 @@ def heron():
         p.cylinder((x, 4.7, z), (x, 5.62, z), 0.045, 0.035, "Dark", 8)
     for x in (-0.2, 0.2):
         p.cylinder((x, 4.6, -0.4), (x, 5.5, -0.4), 0.06, 0.045, "Dark", 8)
+    # The twin guns of the back seat, above the end of the glasshouse
+    p.cylinder((0, -0.72, 0.95), (0, -0.98, 1.1), 0.1, 0.07, "Dark", 8)
+    for x in (-0.07, 0.07):
+        p.cylinder((x, -0.75, 1.1), (x, -1.35, 1.17), 0.05, 0.045, "Dark", 8)
+        p.cylinder((x, -1.35, 1.17), (x, -2.4, 1.3), 0.026, 0.02, "Dark", 6)
     p.fittings((0, -1.5, 0.62, 0.5), (-6.4, 1.2, 0.08), (7.74, 0.6, 0.29))
     p.finish()
     propeller("PropLeft", 3.88, x=-2.45, z=-0.02, radius=1.62, hub=0.33, nose=0.62)

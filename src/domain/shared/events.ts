@@ -5,7 +5,8 @@ export type ImpactSurface = 'aircraft' | 'structure' | 'ground' | 'water' | 'air
 
 /** Things that happened in the battle that sound, effects, HUD or remote players care about. */
 export type GameEvent =
-  | { readonly type: 'gunFired'; readonly by: string; readonly origin: Vec3; readonly velocity: Vec3 }
+  /** `gunner`: fired by the back seat and not by the pilot. */
+  | { readonly type: 'gunFired'; readonly by: string; readonly origin: Vec3; readonly velocity: Vec3; readonly gunner?: boolean }
   | { readonly type: 'bulletImpact'; readonly position: Vec3; readonly surface: ImpactSurface }
   | { readonly type: 'bombReleased'; readonly by: string; readonly origin: Vec3; readonly velocity: Vec3 }
   | { readonly type: 'bombExploded'; readonly position: Vec3; readonly onWater: boolean }

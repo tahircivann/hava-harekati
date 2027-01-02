@@ -8,7 +8,7 @@ import type { Pilot } from './GameSimulation';
 import type { Name, PackedScene } from './shorthand';
 
 /** Raise whenever messages or game rules change, so old and new builds do not meet in one room. */
-export const PROTOCOL_VERSION = 35;
+export const PROTOCOL_VERSION = 36;
 
 /** Where everything is. Goes out many times a second and may get lost, so nothing depends on a single one. */
 export interface Snapshot extends PackedScene {
@@ -86,7 +86,8 @@ export const packInput = (input: ControlInput): PackedInput => [
     (input.bomb ? 4 : 0) |
     (input.airbrake ? 8 : 0) |
     (input.flaps ? 16 : 0) |
-    (input.smoke ? 32 : 0),
+    (input.smoke ? 32 : 0) |
+    (input.manual ? 64 : 0),
   input.aim && Math.round(input.aim.yaw * AIM_STEPS),
   input.aim && Math.round(input.aim.pitch * AIM_STEPS),
 ];
@@ -105,6 +106,7 @@ export const unpackInput = (packed: PackedInput): ControlInput =>
     airbrake: (packed[5] & 8) !== 0,
     flaps: (packed[5] & 16) !== 0,
     smoke: (packed[5] & 32) !== 0,
+    manual: (packed[5] & 64) !== 0,
   });
 
 /** Text for the wire. Three decimals are millimetres and milliradians, more would be wasted. */

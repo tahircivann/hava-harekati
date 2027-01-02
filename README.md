@@ -18,8 +18,8 @@ Built with TypeScript, Three.js, Rapier and Vite. All models, sounds, missions a
 | R | Smoke: hides you and shakes off rockets |
 | W / S | Throttle up / down |
 | Q / E | Rudder: swing the nose left / right |
-| Shift | Boost: 5 seconds with a propeller, 9 in a jet. When you fly alone, also Space |
-| Space | With friends: hold to talk |
+| Shift | Boost: 5 seconds with a propeller, 9 in a jet. Also Space, unless that is for talking |
+| Space | With friends and push to talk: hold to talk |
 | X | Airbrake |
 | G | Flaps down / up: tighter turns at low speed, but more drag |
 | V | Change view: chase, far, nose |
@@ -58,7 +58,7 @@ You can choose between seven aircraft:
 | --- | --- |
 | Kestrel | Good at everything, 8 plain rockets |
 | Swift | Fast and nimble, but fragile. Has to come close (600 m), 4 plain rockets |
-| Heron | Tough and slow to turn. Its guns reach 800 m, and it carries 16 plain rockets |
+| Heron | Tough and slow to turn. Its guns reach 800 m, and it carries 16 plain rockets. A gunner in the back seat shoots without being asked at whoever follows within 400 m, but not at anybody ahead, beside or well below |
 | F-16 | Fast jet with four homing rockets. Light armour, and it turns wide |
 | Spitfire | Turns tightest of all and its cannon hit hard from up to 850 m. Light armour, little ammunition, 4 plain rockets |
 | Bf 109 | Gains speed quickly. One precise cannon in the nose that reaches 850 m, 4 plain rockets. Light armour, and it turns wider than a Spitfire |
@@ -88,7 +88,9 @@ The room code and the invite link are also in the menu during the battle (Esc), 
 
 **Nobody gets in?** **Fly with friends**, then **Test my connection** says whether your network lets games through, and whether a relay answers for networks that do not let each other in.
 
-**Voice chat:** press Space in the room, or choose **Turn on voice chat** there or in the flight menu, and allow the microphone. Friends hear you only while you hold Space (on a phone: tap **Talk** to start and again to stop). Listening needs no microphone.
+**Voice chat:** press Space in the room, or choose **Turn on voice chat** there or in the flight menu, and allow the microphone. Friends hear you only while you hold Space (on a phone: tap **Talk** to start and again to stop). Listening needs no microphone. **Settings**, then **Voice chat** has two other choices: **Always on**, where nobody has to hold a key (headphones avoid echo), and **Microphone off**. In both of them Space is the boost again.
+
+**Levelling:** when you let go of the controls, the aircraft goes back to level flight by itself. Switch off **The aircraft levels itself** under **Settings** and it stays in the bank you leave it in.
 
 **Another aircraft during the battle:** Menu, then **Change aircraft**. You get it at once low over the runway, otherwise after your next loss.
 
