@@ -43,9 +43,12 @@ export const drawSeeker = (pen: Pen, g: CanvasRenderingContext2D, frame: Frame, 
   if (!lock || !target?.inFront) return;
   const locked = lock.progress >= 1;
   const turn = (1 - lock.progress) * (Math.PI / 2);
-  pen.line(locked ? RED : GREEN, (locked ? 3.4 : 2.4) * size, diamond(target.x, target.y, (58 - lock.progress * 26) * size, turn));
+  pen.line(locked ? RED : GREEN, (locked ? 3.4 : 2.4) * size, diamond(target.x, target.y, seekerReach(lock.progress) * size, turn));
   if (locked) pen.call(t('Locked on'), nose.x, nose.y - r - 32 * size, 32 * size, RED);
 };
+
+/** px from the middle of the seeker's diamond to its tips. It closes around the target. */
+export const seekerReach = (progress: number): number => 58 - Math.min(1, progress) * 26;
 
 /** The enemy near the nose that the seeker could find soon. */
 const nearestAhead = (frame: Frame, { aircraft }: OwnFrame, most: number): AircraftFrame | undefined => {

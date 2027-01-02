@@ -43,6 +43,22 @@ export class Pen {
     g.fill();
   }
 
+  /** A fine line that fades out on its way. */
+  trail(colour: string, width: number, [ax, ay]: readonly [number, number], [bx, by]: readonly [number, number]): void {
+    const { g } = this;
+    g.beginPath();
+    g.moveTo(ax, ay);
+    g.lineTo(bx, by);
+    for (const [from, to, wide] of [['rgba(20, 18, 15, 0.3)', 'rgba(20, 18, 15, 0)', width + 1.4], [colour, `${colour}00`, width]] as const) {
+      const fading = g.createLinearGradient(ax, ay, bx, by);
+      fading.addColorStop(0, from);
+      fading.addColorStop(1, to);
+      g.strokeStyle = fading;
+      g.lineWidth = wide;
+      g.stroke();
+    }
+  }
+
   text(text: string, x: number, y: number, size: number, colour: string, align: CanvasTextAlign = 'center'): void {
     const { g } = this;
     g.font = TEXT.replace('{}', Math.max(size, SMALLEST_TEXT).toFixed(1));

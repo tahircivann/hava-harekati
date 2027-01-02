@@ -1,11 +1,13 @@
 import type { AircraftFrame, OwnFrame } from '../../application/Frame';
-import type { Vec3 } from '../../domain/shared/math';
-import { isJet, solveGunsight, type Solution } from './gunsight';
+import { distance, type Vec3 } from '../../domain/shared/math';
+import { isJet, solveGunsight, wingsAt, type Solution } from './gunsight';
 import { circle, GREEN, IVORY, RED, slashes, YELLOW, type Pen } from './Pen';
 import type { ScreenPoint, ViewProjection } from './MarkerLayer';
 
 const HIT_SECONDS = 0.14;
 const KILL_SECONDS = 0.6;
+/** px. Closer together than this, the ring is inside the crosshair. */
+const ON_TARGET = 12;
 
 /** The sight of the guns. */
 export class Reticle {
@@ -35,8 +37,15 @@ export class Reticle {
     this.hit = Math.max(0, this.hit - dt);
     this.kill = Math.max(0, this.kill - dt);
     const lead = solution && view(solution.lead);
-    if (solution && lead?.inFront) drawLead(pen, lead, view(solution.target.position), sightScale(size));
-    drawCrosshair(pen, nose, isJet(own.aircraft.model) ? GREEN : IVORY, sightScale(size));
+    const scale = sightScale(size);
+    let onTarget = false;
+    if (solution && lead?.inFront) {
+      const range = distance(solution.target.position, own.aircraft.position);
+      drawLead(pen, lead, view(solution.target.position), wingsAt(range) * size, scale);
+      onTarget = Math.hypot(lead.x - nose.x, lead.y - nose.y) < ON_TARGET * scale;
+    }
+    // Lights up when it is time to shoot.
+    drawCrosshair(pen, nose, onTarget ? YELLOW : isJet(own.aircraft.model) ? GREEN : IVORY, scale);
 
     const grave = this.kill > 0 && this.grave && view(this.grave);
     if (grave && grave.inFront) {
@@ -68,19 +77,14 @@ const drawCrosshair = (pen: Pen, { x, y }: ScreenPoint, colour: string, size: nu
   pen.shape(colour, circle(x, y, 1.8 * size));
 };
 
-/** The yellow circle ahead of an enemy. Whoever puts the crosshair on it hits. */
-const drawLead = (pen: Pen, { x, y }: ScreenPoint, target: ScreenPoint, size: number): void => {
-  const r = 8 * size;
+/** The fine ring ahead of an enemy. Whoever puts the crosshair on it hits. */
+const drawLead = (pen: Pen, { x, y }: ScreenPoint, target: ScreenPoint, wings: number, size: number): void => {
+  const r = 6.5 * size;
   const apart = Math.hypot(target.x - x, target.y - y);
-  // Tells whose circle it is.
-  if (apart > r) {
-    pen.faded(0.4, () =>
-      pen.line(YELLOW, 1.4 * size, (g) => {
-        g.moveTo(target.x, target.y);
-        g.lineTo(x + ((target.x - x) / apart) * r, y + ((target.y - y) / apart) * r);
-      }),
-    );
+  // Tells whose ring it is, and ends before the wings, so that the aircraft can be seen.
+  if (apart > r + wings) {
+    const towards = (reach: number): [number, number] => [x + ((target.x - x) / apart) * reach, y + ((target.y - y) / apart) * reach];
+    pen.faded(0.75, () => pen.trail(YELLOW, 1.3 * size, towards(r), towards(apart - wings)));
   }
-  pen.line(YELLOW, 2.2 * size, circle(x, y, r));
-  pen.shape(YELLOW, circle(x, y, 2 * size));
+  pen.line(YELLOW, 1.5 * size, circle(x, y, r));
 };

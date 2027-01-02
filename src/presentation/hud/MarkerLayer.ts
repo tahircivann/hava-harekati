@@ -5,8 +5,8 @@ import { h } from '../dom';
 import { liveryOf } from '../liveries';
 import { t } from '../language/language';
 import { isNemesis, tagOf } from '../rivalry';
-import { isJet } from './gunsight';
-import { drawFlightScales, drawSeeker } from './JetDisplay';
+import { isJet, wingsAt } from './gunsight';
+import { drawFlightScales, drawSeeker, seekerReach } from './JetDisplay';
 import { arrowHead, circle, diamond, IVORY, Pen, PINK, pointer, RED, YELLOW } from './Pen';
 import { Reticle, sightScale } from './Reticle';
 
@@ -131,9 +131,8 @@ export class MarkerLayer {
     if (!p.inFront || range > MARK_RANGE) return;
     const colour = isNemesis(mission.rivalry, target.id, own.aircraft.id) ? PINK : RED;
     // Above the wings, and above the diamond of the seeker if there is one.
-    const sought = own.lock?.targetId === target.id;
-    const above = sought ? 48 : clamp(3900 / range, 9, 40);
-    const tip = p.y - (above + 3) * size;
+    const seeker = own.lock?.targetId === target.id ? seekerReach(own.lock.progress) + 6 : 0;
+    const tip = p.y - Math.max(seeker, wingsAt(range)) * size;
     pen.shape(colour, pointer(p.x, tip, 14 * size));
     pen.faded(aimedAt ? 1 : BACKGROUND, () => {
       let y = tip - 22 * size;

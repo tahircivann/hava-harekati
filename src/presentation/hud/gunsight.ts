@@ -1,7 +1,7 @@
 import type { AircraftFrame, OwnFrame } from '../../application/Frame';
 import type { AircraftModel } from '../../domain/aircraft/AircraftSpec';
 import { interceptPoint } from '../../domain/shared/ballistics';
-import { distance, dot, forwardOf, normalize, subtract, type Vec3 } from '../../domain/shared/math';
+import { clamp, distance, dot, forwardOf, normalize, subtract, type Vec3 } from '../../domain/shared/math';
 
 /** Jets show everything on a green display. The others have round instruments. */
 export const isJet = (model: AircraftModel): boolean => model === 'f16' || model === 'kaan';
@@ -10,6 +10,9 @@ export const isJet = (model: AircraftModel): boolean => model === 'f16' || model
 const ATTENTION = 0.9;
 /** Another enemy has to be this much closer to the nose to take over. */
 const LOYALTY = 0.7;
+
+/** px from the middle of an aircraft to its wing tips on a screen of 1440 x 810, and a little more. */
+export const wingsAt = (range: number): number => clamp(3900 / range, 9, 40) + 3;
 
 export interface Solution {
   readonly target: AircraftFrame;
